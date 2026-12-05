@@ -6,6 +6,8 @@ What's new in NS2Bench, written for humans.
 
 ## Unreleased
 
+## 0.0.36
+
 - **The Bridge no longer locks the bench out after an interrupted controller-mode switch.** Before, it refused every connection until it was restarted. Now it lets the bench in and rebuilds the controller by itself. A switch that is still running when the bench disconnects now finishes. A switch that gets stuck no longer leaves a second one running alongside it; the Bridge tells you to restart the board instead. *(Tested on this computer; not yet on a board.)*
 - **Console tiles now say "asleep"**, not only the side panel and the status pills.
 - **A Bridge that keeps dropping while the console is on now warns you on the first drop**, not only after a long connection. A console that slept earlier no longer hides later real drops.
