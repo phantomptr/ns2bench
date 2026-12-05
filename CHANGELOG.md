@@ -6,6 +6,24 @@ What's new in NS2Bench, written for humans.
 
 ## Unreleased
 
+- **The Bridge no longer locks the bench out after an interrupted controller-mode switch.** Before, it refused every connection until it was restarted. Now it lets the bench in and rebuilds the controller by itself. A switch that is still running when the bench disconnects now finishes. A switch that gets stuck no longer leaves a second one running alongside it; the Bridge tells you to restart the board instead. *(Tested on this computer; not yet on a board.)*
+- **Console tiles now say "asleep"**, not only the side panel and the status pills.
+- **A Bridge that keeps dropping while the console is on now warns you on the first drop**, not only after a long connection. A console that slept earlier no longer hides later real drops.
+- **Picking a console on screen no longer moves the controller just because the other console slept and woke.** The controller only switches over when its cable really moves.
+- **After the engine restarts, the Logs panel loads the new lines** instead of showing nothing new. The ↻ button reconnects right away while the engine is away.
+- **Sound keeps playing when the console on screen changes by itself**, for example when the controller moves (Mac app).
+- **Capture never changes a card's format while another app (like OBS) is using it**, whatever size that app picked.
+- **Bug reports also hide console network names** in the form the network helper logs them.
+- **Smaller fixes:**
+  - The network settings no longer briefly show an old state after you stop the shared network.
+  - The Network pane no longer fails when a helper on another computer sends partial data.
+  - Your display choices are saved even if the engine was away when the page opened.
+  - Windows: a card whose MJPEG pass-through fails now falls back to raw video.
+  - Closed video and sound connections are cleaned up.
+  - Mouse movement no longer piles up and jumps when the console catches up.
+  - The Bridge installer checks its scripts correctly and rolls all of them back on failure.
+- **Updated parts:** the security scanner, the web address library (fixes a crash on crafted addresses), cookies and other libraries.
+
 ## 0.0.35
 
 - **Updated parts:** the desktop app framework (Tauri 2.12.7), compression, regex and other libraries, the Pico firmware's buffer library (fixes a possible overflow when adding data), and the security scanner.

@@ -56,8 +56,11 @@ export const prefsReady = new Promise((r) => { done = () => { window.__ns2benchP
 
 // At start: the saved file wins. If this browser had something else (a new browser, cleared
 // storage, or changes made in another window), take the saved values and load once more.
-if (!hasUiKey) done();
-else apiFetch('/api/prefs').then((r) => (r.ok ? r.json() : null)).then((saved) => {
+let loading = false;
+function load() {
+  if (loading || ready) return;
+  loading = true;
+  apiFetch('/api/prefs').then((r) => (r.ok ? r.json() : null)).then((saved) => {
   if (!saved) return done();
   ready = true;
   for (const [k, v] of Object.entries(saved)) if (mine(k)) sent[k] = v;
@@ -74,4 +77,8 @@ else apiFetch('/api/prefs').then((r) => (r.ok ? r.json() : null)).then((saved) =
     for (const k of differs) Storage.prototype.setItem.call(localStorage, k, saved[k]);
   } catch { return done(); }
   if (!again) location.reload(); else done();
-}).catch(() => done());
+}).catch(() => done()).finally(() => { loading = false; });
+}
+if (!hasUiKey) done(); else load();
+/** The first load failed (the engine was away): try again, so changes get saved from then on. */
+export function retryPrefs() { if (hasUiKey) load(); }

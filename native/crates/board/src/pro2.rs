@@ -200,7 +200,7 @@ impl Proto {
         let mut data = vec![0xFFu8; len];
         for (base, block) in &self.flash {
             for (i, d) in data.iter_mut().enumerate() {
-                let a = addr + i as u32;
+                let a = addr.wrapping_add(i as u32);
                 if *base <= a && a < base + block.len() as u32 {
                     *d = block[(a - base) as usize];
                 }

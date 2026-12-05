@@ -244,11 +244,16 @@ pub async fn ws_audio(State(b): State<S>, ws: WebSocketUpgrade) -> Response {
 async fn audio_socket(c: std::sync::Arc<crate::console::Console>, sock: WebSocket) {
     let (mut tx, mut rx) = sock.split();
     let mut chunks = c.audio.tx.subscribe();
-    let reader = tokio::spawn(async move { while let Some(Ok(_)) = rx.next().await {} });
+    let mut reader = tokio::spawn(async move { while let Some(Ok(_)) = rx.next().await {} });
     let hello = json!({"rate": RATE, "channels": CHANNELS, "format": "s16le"});
     if tx.send(Message::Text(hello.to_string().into())).await.is_ok() {
         loop {
-            match chunks.recv().await {
+            // (the page left: stop here too, even while no sound is coming to notice it by)
+            let got = tokio::select! {
+                c = chunks.recv() => c,
+                _ = &mut reader => break,
+            };
+            match got {
                 Ok(c) => {
                     if tx.send(Message::Binary(c)).await.is_err() {
                         break;

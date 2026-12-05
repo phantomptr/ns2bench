@@ -353,7 +353,11 @@ fn scrub_with(text: &str, home: &str, computer: &str) -> String {
     let mac = MAC.get_or_init(|| Regex::new(r"\b([0-9A-Fa-f]{2}[:-][0-9A-Fa-f]{2}[:-][0-9A-Fa-f]{2})(?:[:-][0-9A-Fa-f]{2}){3}\b").unwrap());
     out = mac.replace_all(&out, "$1:xx:xx:xx").into_owned();
     let host = HOST.get_or_init(|| Regex::new(r#"("hostname"\s*:\s*)"[^"]*""#).unwrap());
-    host.replace_all(&out, r#"$1"***""#).into_owned()
+    out = host.replace_all(&out, r#"$1"***""#).into_owned();
+    // ...and as the log writes it ("dhcp-rx hostname=Annas Switch ip=..."): up to the next key=
+    static HOST_TEXT: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    let host_text = HOST_TEXT.get_or_init(|| Regex::new(r"(?m)\b(hostname=)[^\n]*?(\s[A-Za-z_]+=|$)").unwrap());
+    host_text.replace_all(&out, "${1}***${2}").into_owned()
 }
 
 pub fn zip(files: Vec<(String, Vec<u8>)>) -> anyhow::Result<Vec<u8>> {
@@ -439,6 +443,8 @@ mod tests {
         assert!(t.starts_with("exe: ~/.ns2bench/bin/x"), "{t}");
         assert!(!t.contains("anna") && !t.contains("Annas-MacBook") && !t.contains("12:34:56") && !t.contains("Annas-Switch"), "{t}");
         assert!(t.contains("98:b6:e9:xx:xx:xx") && t.contains(r#""hostname": "***""#) && t.contains("192.168.5.2"), "{t}");
+        let t = super::scrub_with("dhcp-rx hostname=Annas Switch ip=192.168.5.2 mac=x\nnext hostname=Bob", "", "");
+        assert_eq!(t, "dhcp-rx hostname=*** ip=192.168.5.2 mac=x\nnext hostname=***");
         assert_eq!(super::scrub_with(r"C:\Users\Anna\AppData and c:/users/anna/x", r"C:\Users\Anna", ""), if cfg!(windows) { r"~\AppData and ~/x" } else { r"~\AppData and c:/users/anna/x" });
         let z = super::zip(vec![("a.txt".into(), b"hello".to_vec()), ("b/c.jpg".into(), vec![1, 2, 3])]).unwrap();
         let mut r = zip::ZipArchive::new(std::io::Cursor::new(z)).unwrap();

@@ -161,3 +161,42 @@ fn auth_exclusivity_validation_reports_and_watchdog() {
     send(&mut again, json!({"hello":"synthetic-test-token-1234"}));
     assert_eq!(reply(&mut again)["ok"], "ready");
 }
+
+/// Devices that won't open (a rebuild cut short) must not lock the bench out: the login is
+/// accepted with the problem said, so the bench can still ask for a mode switch, ping and logs.
+#[test]
+fn login_is_accepted_when_the_devices_are_missing() {
+    let reserve = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = reserve.local_addr().unwrap();
+    drop(reserve);
+    let dir = std::env::temp_dir().join(format!("ns2bench-hidd-missing-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("token"), "synthetic-test-token-1234").unwrap();
+    let gone = dir.join("no-such-device");
+    let child = Command::new(env!("CARGO_BIN_EXE_ns2bench-board"))
+        .args(["hidd", "--bind", "127.0.0.1", "--port", &addr.port().to_string(),
+               "--token-file", dir.join("token").to_str().unwrap(),
+               "--pad", gone.to_str().unwrap(), "--kbd", gone.to_str().unwrap(),
+               "--mouse", gone.to_str().unwrap(), "--kmsg", "/nonexistent"])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let _daemon = Daemon { child, dir };
+    let deadline = Instant::now() + Duration::from_secs(3);
+    let mut s = loop {
+        match TcpStream::connect(addr) {
+            Ok(s) => { s.set_read_timeout(Some(Duration::from_secs(3))).unwrap(); break BufReader::new(s); }
+            Err(_) => { assert!(Instant::now() < deadline); std::thread::sleep(Duration::from_millis(10)); }
+        }
+    };
+    send(&mut s, json!({"hello":"synthetic-test-token-1234"}));
+    let hello = reply(&mut s);
+    assert_eq!(hello["ok"], "ready");
+    assert_eq!(hello["devices"], json!([]));
+    assert!(hello["devices_error"].as_str().is_some_and(|e| e.contains("opening devices")), "{hello}");
+    send(&mut s, json!({"ping":9}));
+    // (the rebuild it starts to bring the devices back may report first)
+    let pong = (0..5).map(|_| reply(&mut s)).find(|v| v.get("pong").is_some()).expect("pong");
+    assert_eq!(pong["pong"], 9);
+}

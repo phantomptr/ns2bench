@@ -120,11 +120,11 @@ func configure(_ d: AVCaptureDevice, width: Int32, height: Int32, fps: Double, c
     let isMjpeg = { (x: AVCaptureDevice.Format) in pixel(x) == "dmb1" }
     let pick = compressed ? candidates.first(where: isMjpeg)
         : candidates.first(where: { pixel($0) == "420v" }) ?? candidates.first(where: { !isMjpeg($0) })
-    // Never under another app's feet (OBS may own the card): when the card is in use and already
-    // gives the asked size, its format stays exactly as that app set it.
+    // Never under another app's feet (OBS may own the card): while the card is in use, its format
+    // stays exactly as that app set it, whatever size it is (the picture is scaled from there).
     let now = CMVideoFormatDescriptionGetDimensions(d.activeFormat.formatDescription)
-    if d.isInUseByAnotherApplication && now.width == width && now.height == height {
-        FileHandle.standardError.write("ns2capture: the card is in use by another app at \(width)x\(height); sharing its format\n".data(using: .utf8)!)
+    if d.isInUseByAnotherApplication {
+        FileHandle.standardError.write("ns2capture: the card is in use by another app at \(now.width)x\(now.height); sharing its format\n".data(using: .utf8)!)
         return
     }
     guard let f = pick ?? candidates.first else {
@@ -144,6 +144,19 @@ func configure(_ d: AVCaptureDevice, width: Int32, height: Int32, fps: Double, c
     } catch {
         FileHandle.standardError.write("ns2capture: device busy (another app owns its format); sharing current format\n".data(using: .utf8)!)
     }
+}
+
+/// A sample's bytes. (Copied piece by piece when the buffer isn't one block: reading the whole
+/// length from the first block's pointer would read past it.)
+func blockBytes(_ block: CMBlockBuffer) -> Data? {
+    var here = 0, total = 0
+    var ptr: UnsafeMutablePointer<CChar>?
+    guard CMBlockBufferGetDataPointer(block, atOffset: 0, lengthAtOffsetOut: &here, totalLengthOut: &total,
+                                      dataPointerOut: &ptr) == noErr else { return nil }
+    if let ptr, here == total { return Data(bytes: ptr, count: total) }
+    var out = Data(count: total)
+    let st = out.withUnsafeMutableBytes { CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: total, destination: $0.baseAddress!) }
+    return st == noErr ? out : nil
 }
 
 final class Snapper: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
@@ -262,11 +275,9 @@ final class Streamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
 
     /// AVCC sample -> Annex B access unit; keyframes get SPS/PPS in front.
     static func annexB(_ sb: CMSampleBuffer) -> Data? {
-        guard let block = CMSampleBufferGetDataBuffer(sb) else { return nil }
-        var length = 0
-        var ptr: UnsafeMutablePointer<CChar>?
-        guard CMBlockBufferGetDataPointer(block, atOffset: 0, lengthAtOffsetOut: nil, totalLengthOut: &length,
-                                          dataPointerOut: &ptr) == noErr, let ptr else { return nil }
+        guard let block = CMSampleBufferGetDataBuffer(sb), let data = blockBytes(block) else { return nil }
+        let bytes = [UInt8](data)
+        let length = bytes.count
         let start: [UInt8] = [0, 0, 0, 1]
         var out = Data()
         let attachments = CMSampleBufferGetSampleAttachmentsArray(sb, createIfNecessary: false) as? [[CFString: Any]]
@@ -286,13 +297,11 @@ final class Streamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
         }
         var off = 0
         while off + 4 <= length {
-            var nal: UInt32 = 0
-            memcpy(&nal, ptr + off, 4)
-            let n = Int(UInt32(bigEndian: nal))
+            let n = Int(bytes[off]) << 24 | Int(bytes[off + 1]) << 16 | Int(bytes[off + 2]) << 8 | Int(bytes[off + 3])
             off += 4
-            if off + n > length { break }
+            if n > length - off { break }
             out.append(contentsOf: start)
-            out.append(Data(bytes: ptr + off, count: n))
+            out.append(contentsOf: bytes[off..<off + n])
             off += n
         }
         return out
@@ -336,13 +345,9 @@ final class Streamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
             let pts = CMSampleBufferGetPresentationTimeStamp(sb)
             let status = VTCompressionSessionEncodeFrame(s, imageBuffer: px, presentationTimeStamp: pts,
                 duration: .invalid, frameProperties: nil, infoFlagsOut: nil) { [weak self] st, _, enc in
-                guard st == noErr, let enc, let block = CMSampleBufferGetDataBuffer(enc) else { return }
-                var length = 0
-                var ptr: UnsafeMutablePointer<CChar>?
-                guard CMBlockBufferGetDataPointer(block, atOffset: 0, lengthAtOffsetOut: nil,
-                                                  totalLengthOut: &length, dataPointerOut: &ptr) == noErr,
-                      let ptr else { return }
-                self?.emit(Data(bytes: ptr, count: length), kind: 1)
+                guard st == noErr, let enc, let block = CMSampleBufferGetDataBuffer(enc),
+                      let data = blockBytes(block) else { return }
+                self?.emit(data, kind: 1)
             }
             if status == noErr { return }
             vtFailed = true
@@ -358,12 +363,8 @@ final class Streamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
 final class AudioPipe: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate {
     let out = FileHandle.standardOutput
     func captureOutput(_ o: AVCaptureOutput, didOutput sb: CMSampleBuffer, from c: AVCaptureConnection) {
-        guard let block = CMSampleBufferGetDataBuffer(sb) else { return }
-        var length = 0
-        var ptr: UnsafeMutablePointer<CChar>?
-        guard CMBlockBufferGetDataPointer(block, atOffset: 0, lengthAtOffsetOut: nil, totalLengthOut: &length,
-                                          dataPointerOut: &ptr) == noErr, let ptr else { return }
-        do { try out.write(contentsOf: Data(bytes: ptr, count: length)) } catch { exit(0) }
+        guard let block = CMSampleBufferGetDataBuffer(sb), let data = blockBytes(block) else { return }
+        do { try out.write(contentsOf: data) } catch { exit(0) }
     }
 }
 
@@ -432,7 +433,8 @@ case "stream" where (5...8).contains(args.count) && args.count != 6, "stream2" w
     o.alwaysDiscardsLateVideoFrames = true
     let s = Streamer(fps: fps, quality: q / 100, typed: args[1] == "stream2")
     keep = s
-    o.setSampleBufferDelegate(s, queue: DispatchQueue(label: "stream"))
+    let streamQueue = DispatchQueue(label: "stream")
+    o.setSampleBufferDelegate(s, queue: streamQueue)
     session.addOutput(o)
     session.startRunning()
     // macOS resets the device format to the session preset when the input is added,
@@ -442,7 +444,8 @@ case "stream" where (5...8).contains(args.count) && args.count != 6, "stream2" w
     }
     // (set before any frame is looked at, from the card's own rate; `report` keeps it right after)
     let dur = dev.activeVideoMinFrameDuration
-    if dur.isValid && dur.seconds > 0 && 1.0 / dur.seconds > fps + 1 { s.throttle = true }
+    // (on the queue that reads it: frames are already arriving)
+    if dur.isValid && dur.seconds > 0 && 1.0 / dur.seconds > fps + 1 { streamQueue.sync { s.throttle = true } }
 case "audio" where args.count == 3:
     signal(SIGPIPE, SIG_IGN)
     addInput(session, device(args[2], "audio"))

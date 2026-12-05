@@ -294,7 +294,7 @@ async fn logs(State(b): State<S>, Query(q): Query<HashMap<String, String>>) -> J
         q.get("limit").and_then(|v| v.parse().ok()).unwrap_or(200),
         q.get("contains").map(String::as_str).filter(|s| !s.is_empty()),
         q.get("level").map(String::as_str).filter(|s| crate::logs::LEVELS.contains(s)));
-    Json(json!({"sources": b.logs.sources(), "levels": b.logs.level_counts(), "entries": entries}))
+    Json(json!({"run": b.logs.run, "sources": b.logs.sources(), "levels": b.logs.level_counts(), "entries": entries}))
 }
 
 pub fn encode_image(jpeg: &[u8], fmt: &str, max_width: Option<u32>) -> Result<(Vec<u8>, &'static str)> {

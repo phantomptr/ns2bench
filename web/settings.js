@@ -101,15 +101,20 @@ function networkFields() {
       : 'No local network services. USB input and HDMI capture still work. NS2Bench cannot verify an unmanaged console network is offline.';
 }
 $('#network-topology').onchange = networkFields;
+// (several can be under way at once — the 5 s refresh, a tab opening, after Stop: only the
+// newest answer is drawn, an older one landing later must not bring back what changed)
+let networkSeq = 0;
 async function network(loadForm = true) {
   const revision = networkRevision;
+  const seq = ++networkSeq;
   const n = await api('/api/network');
-  if (loadForm && revision === networkRevision && !n.error) {
+  if (seq !== networkSeq) return;
+  if (loadForm && revision === networkRevision && !n.error && n.controls) {
     $('#network-topology').value = n.controls.topology || 'direct';
     for (const key of ['dhcp', 'dns', 'connectivity']) $(`#network-${key}`).checked = n.controls[key] === true;
     networkFields();
   }
-  const actual = n.daemon;
+  const actual = n.daemon || {};
   const where = n.helper ? `${t('Network helper')} ${n.helper}` : t('Local service');
   const onOff = (v) => (v ? t('on') : t('off'));
   $('#network-status').textContent = n.error ? `${n.error}. ${t('Check that the helper is running and that network.helper.token_file matches its control token.')}` : n.online
@@ -119,7 +124,7 @@ async function network(loadForm = true) {
   const running = !n.error && n.online;
   $('#network-status').className = `status ${n.error ? 'bad' : running ? 'ok' : 'info'}`;
   // Controls stay editable: saved settings apply as soon as the service starts.
-  $('#network-leases').textContent = Object.entries(n.leases).map(([mac, lease]) => `${mac}  ${lease.ip}  ${lease.hostname || ''}`).join('\n') || t('No DHCP leases recorded');
+  $('#network-leases').textContent = Object.entries(n.leases || {}).map(([mac, lease]) => `${mac}  ${lease.ip}  ${lease.hostname || ''}`).join('\n') || t('No DHCP leases recorded');
   renderShared(n, loadForm && revision === networkRevision);
   if (loadForm) loadInterfaces(n.shared?.interface).catch((e) => message(e.message));
 }
@@ -791,9 +796,12 @@ async function redraw(id, fieldName) {
   (want && !want.disabled ? want : box?.querySelector(`[data-field="${other}"]`))?.focus();
 }
 
+let consolesSeq = 0;
 async function consolesPane() {
+  const seq = ++consolesSeq;
   const r = await api('/api/consoles');
   const cards = await captureCards();
+  if (seq !== consolesSeq) return;              // a newer draw is under way
   const used = new Map(r.consoles.filter((c) => c.video?.device).map((c) => [c.video.device, c.name]));
   const models = r.models || [];
   // what the shared controller does for each type: that's why the type matters

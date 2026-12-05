@@ -81,6 +81,10 @@ async fn watch_power(b: Arc<crate::Bench>, c: Arc<crate::console::Console>) {
         if b.controller_console().is_some_and(|x| x.id == c.id) {
             let since = c.power.lock().unwrap().1;
             b.hub.backend.status.lock().unwrap().console_asleep = (state == "asleep").then(|| (c.name(), since));
+        } else {
+            // no longer the controller's (moved, or its place unknown): what it said is stale
+            let mut s = b.hub.backend.status.lock().unwrap();
+            if s.console_asleep.as_ref().is_some_and(|(n, _)| *n == c.name()) { s.console_asleep = None; }
         }
     }
 }
@@ -128,8 +132,13 @@ async fn watch_controller(b: Arc<crate::Bench>) {
         // (a switch just finished, or the board just connected: is it what its console needs?)
         if connected && b.hub.mode_check.swap(false, std::sync::atomic::Ordering::SeqCst) && !b.hub.switching_mode() { b.apply_mode(); }
         let mut moved = false;
+        // the board came back while its console slept and woke (it powers the board): that
+        // proves nothing about the cable, so a console picked on screen meanwhile waits on
+        let mut slept = false;
+        let mut unplug_seen = false;     // (the board saw its cable out and in: a real move)
         if was_connected == Some(true) && !connected { down_since = Some(std::time::Instant::now()); }
         if was_connected == Some(false) && connected {
+            slept = down_since.is_some_and(|d| b.controller_slept_since(d));
             // The board reconnected: anything could have happened meanwhile, unless the person
             // already said where it is while it was away (moved the cable, then clicked).
             // ...told while it was away, and only just: the person moved the cable and said so a
@@ -144,7 +153,7 @@ async fn watch_controller(b: Arc<crate::Bench>) {
         }
         if connected {
             if usb == "not attached" { unplugged = true; }
-            else if unplugged && usb.starts_with("configured") { unplugged = false; moved = true; }
+            else if unplugged && usb.starts_with("configured") { unplugged = false; moved = true; unplug_seen = true; }
         }
         // first sight of the board since start, or one console's board back: the mode its console needs
         if connected && (was_connected.is_none() || (moved && b.list().len() == 1)) { b.apply_mode(); }
@@ -168,7 +177,7 @@ async fn watch_controller(b: Arc<crate::Bench>) {
         if moved && b.list().len() > 1 && b.controller_console().is_some() {
             // The person picked another console on screen while the cable was still in this one,
             // and now the cable moved: that is where it went.
-            if let Some(c) = b.take_pending_follow() {
+            if let Some(c) = if slept && !unplug_seen { None } else { b.take_pending_follow() } {
                 if b.set_controller_on(Some(&c.id)).is_ok() {
                     b.logs.add("bench", format!("controller: its cable moved; now on {} (the console picked on screen)", c.name()));
                     continue;

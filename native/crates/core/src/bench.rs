@@ -244,10 +244,10 @@ impl Bench {
         // its mode under the console it is really in, and send this console's presses there.
         // Remembered instead: when the cable is seen to move, the controller goes here by itself
         // (and the board is told to start as what this console needs, so that is quick).
+        // (the board isn't told to start as this console's mode yet: it powers from the console
+        // it is in, and that one sleeping and waking would restart it in the wrong mode there)
         if let (Some(o), true) = (&on, self.cable_still_in()) {
             *self.hub.pending_follow.lock().unwrap() = Some((c.id.clone(), std::time::Instant::now()));
-            let want = crate::console::mode_for(&c.model.lock().unwrap(), &c.controller.lock().unwrap());
-            if !(st["usb_mode"] == "hori" && want == "standard") { let _ = self.hub.backend.send(crate::inputs::Msg::BootMode(want.to_string())); }
             self.logs.add("bench", format!("controller: {} picked on screen, but the cable is still in {}; it switches over when the cable is moved", c.name(), o.name()));
             bail!(crate::inputs::Conflict(format!("the controller is still plugged into {}: move its cable to {} and NS2Bench switches to it by itself", o.name(), c.name())));
         }
@@ -269,6 +269,15 @@ impl Bench {
         let event = *self.hub.cable_event.lock().unwrap();
         // (never placed in this run, e.g. taken from the last one at start: nothing is certain)
         self.hub.placed_sure.load(std::sync::atomic::Ordering::SeqCst) && placed.is_some_and(|p| event.is_none_or(|e| e <= p))
+    }
+
+    /// The controller's console slept (or woke) since `down`: the board it powers went away and
+    /// came back because of that, not because its cable moved.
+    pub fn controller_slept_since(&self, down: std::time::Instant) -> bool {
+        self.controller_console().is_some_and(|c| {
+            let (state, since) = *c.power.lock().unwrap();
+            state == "asleep" || (state == "on" && since >= down)
+        })
     }
 
     /// The cable was seen to move: the console picked on screen while it was still in another one
@@ -447,6 +456,11 @@ impl Bench {
         self.consoles.write().unwrap().retain(|x| x.id != c.id);
         {
             let mut on = self.controller_on.lock().unwrap();
+            {
+                // (its sleep no longer explains anything about the Bridge)
+                let mut s = self.hub.backend.status.lock().unwrap();
+                if s.console_asleep.as_ref().is_some_and(|(n, _)| *n == c.name()) { s.console_asleep = None; }
+            }
             if on.as_deref() == Some(c.id.as_str()) {
                 self.hub.release_all();
                 *on = None;
@@ -658,6 +672,26 @@ mod tests {
         assert!(b.follow_view("switch-1").unwrap());
         assert!(!b.cable_still_in());
         assert!(b.follow_view("switch-2").unwrap(), "a guess doesn't hold the controller in place");
+    }
+
+    #[tokio::test]
+    async fn a_board_back_from_its_console_sleeping_is_not_the_cable_moving() {
+        let b = bench();
+        b.add_console(&json!({"name": "Switch 1", "model": "switch1"})).unwrap();
+        b.set_controller_on(Some("switch-1")).unwrap();
+        let c = b.controller_console().unwrap();
+        let down = std::time::Instant::now();
+        assert!(!b.controller_slept_since(down), "nothing known about its power");
+        *c.power.lock().unwrap() = ("asleep", down);
+        assert!(b.controller_slept_since(down), "asleep now");
+        *c.power.lock().unwrap() = ("on", std::time::Instant::now());
+        assert!(b.controller_slept_since(down), "woke while the board was away");
+        let later = std::time::Instant::now() + std::time::Duration::from_millis(1);
+        assert!(!b.controller_slept_since(later), "on since before the board went: no sleep");
+        // a removed console's sleep says nothing about the Bridge any more
+        b.hub.backend.status.lock().unwrap().console_asleep = Some((c.name(), down));
+        b.remove_console("switch-1").unwrap();
+        assert!(b.hub.backend.status.lock().unwrap().console_asleep.is_none());
     }
 
     #[tokio::test]

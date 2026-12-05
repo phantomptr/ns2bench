@@ -43,16 +43,28 @@ history() {            # never fails (it runs inside the boot trap; a full or re
     return 0
 }
 # One build at a time: boot's second run, a switch asked by the bench and a run by hand must not
-# take the USB side apart under each other. A lock left by a run that died is taken over after 30 s.
+# take the USB side apart under each other. A lock left by a run that died is taken over.
 LOCK=/run/ns2bench-gadget.lock
 LOCKED=0
+lock_owner_alive() {
+    [ -d "/proc/$1" ] || return 1
+    # (a zombie: exited, its parent not told yet)
+    case "$(sed -n 's/^State:[[:space:]]*\([A-Z]\).*/\1/p' "/proc/$1/status" 2>/dev/null)" in Z|X) return 1 ;; esac
+    grep -q gadget.sh "/proc/$1/cmdline" 2>/dev/null
+}
 lock() {
-    local i=0 owner
+    local i=0 owner gone
     while ! mkdir "$LOCK" 2>/dev/null; do
         owner=$(cat "$LOCK/pid" 2>/dev/null || true)
         i=$((i + 1))
-        # its owner is gone (stopped, or the power went mid-build on a board whose /run is kept): take over now
-        if { [ -n "$owner" ] && [ ! -d "/proc/$owner" ]; } || [ "$i" -gt 150 ]; then
+        # Taken over only when its owner is gone: stopped (or a zombie not reaped yet), another
+        # program reusing the pid after a power cut on a board whose /run is kept, or no owner
+        # written after 30 s. A live build is never run alongside, even a stuck one: it would only
+        # take the USB side apart under it (the Bridge says to restart the board instead).
+        if [ -n "$owner" ] && ! lock_owner_alive "$owner"; then gone=1
+        elif [ -z "$owner" ] && [ "$i" -gt 150 ]; then gone=1
+        else gone=0; fi
+        if [ "$gone" = 1 ]; then
             # Moved aside in one step, so only one waiter takes it over; and only if it is still
             # the lock that was looked at (another waiter may have taken it over and made its own).
             if mv "$LOCK" "$LOCK.old.$$" 2>/dev/null; then

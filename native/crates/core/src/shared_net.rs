@@ -312,6 +312,8 @@ pub async fn watch(b: S) {
         let mut rows = vec![];
         for ip in consoles {
             let on = tokio::task::spawn_blocking(move || present(ip)).await.ok().flatten();
+            // (stopped while looking: nothing to say about a network no longer shared)
+            if !is_shared(&b) { break; }
             let rec = if fresh { status["consoles"][ip.to_string()].clone() } else { json!({}) };
             let state = judge(&rec, on, now, up_since.map(|u| now - u));
             let key = ip.to_string();
@@ -326,7 +328,9 @@ pub async fn watch(b: S) {
             rows.push(json!({"console": key, "state": state, "on_network": on,
                 "last_dns": rec["last_dns"], "last_ctest": rec["last_ctest"], "lookups": rec["lookups"], "refused": rec["refused"]}));
         }
-        *WATCH.lock().unwrap() = Some(json!({"checked": now, "helper_running": fresh, "consoles": rows}));
+        // (checked under the lock: a stop between the check and the write clears it after)
+        let mut w = WATCH.lock().unwrap();
+        *w = is_shared(&b).then(|| json!({"checked": now, "helper_running": fresh, "consoles": rows}));
     }
 }
 

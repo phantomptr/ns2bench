@@ -34,6 +34,9 @@ pub struct FrameHub {
     pub error: Mutex<Option<String>>,
     pub source: Mutex<Option<String>>,
     seq: Mutex<u64>,
+    /// (Windows) the last capture passed the card's own MJPEG on: a failure then may be that,
+    /// and the raw output is worth a try (see `supervise`).
+    mjpeg_passthrough: std::sync::atomic::AtomicBool,
 }
 
 impl FrameHub {
@@ -43,6 +46,7 @@ impl FrameHub {
         Arc::new(FrameHub {
             latest, h264, h264_config: Mutex::new(None), times: Mutex::new(VecDeque::new()),
             error: Mutex::new(None), source: Mutex::new(None), seq: Mutex::new(0),
+            mjpeg_passthrough: false.into(),
         })
     }
 
@@ -394,6 +398,7 @@ async fn run_ffmpeg(cfg: &Value, hub: &Arc<FrameHub>) -> Result<()> {
             // (decoding and encoding it again cost about a core per console at 1080p60)
             let mjpeg = formats.iter().any(|x| x["width"] == w && x["height"] == h && x["pixel"] == "mjpeg");
             cfg["_mjpeg"] = (mjpeg && cfg["_device_default"] != true && cfg["_raw"] != true).into();
+            hub.mjpeg_passthrough.store(cfg["_mjpeg"] == true, std::sync::atomic::Ordering::Relaxed);
         }
     }
     let cfg = &cfg;
@@ -550,7 +555,9 @@ pub async fn supervise(cfg: Arc<Mutex<Value>>, hub: Arc<FrameHub>, logs: LogHub,
             // not for errors that name another cause.)
             let text = e.to_string().to_lowercase();
             let other_cause = ["busy", "no such file", "no such device", "permission denied"].iter().any(|w| text.contains(w));
-            if (cfg!(target_os = "linux") || (cfg!(windows) && c["_mjpeg"] == true)) && name == "ffmpeg" && c["ffmpeg_input"].is_null() && c["h264_encoder"].is_null()
+            // (Windows: only a card whose MJPEG was passed on, or one already tried raw)
+            let win = cfg!(windows) && (hub.mjpeg_passthrough.load(std::sync::atomic::Ordering::Relaxed) || c["_raw"] == true);
+            if (cfg!(target_os = "linux") || win) && name == "ffmpeg" && c["ffmpeg_input"].is_null() && c["h264_encoder"].is_null()
                 && started.elapsed() < Duration::from_secs(8) && !other_cause {
                 let mut g = cfg.lock().unwrap();
                 if g["_raw"] == true { g["_raw"] = false.into(); g["_raw_tried"] = true.into(); }

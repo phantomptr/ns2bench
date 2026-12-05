@@ -1,5 +1,5 @@
 import { apiFetch as fetch, authURL } from './client.js';
-import './prefs.js';
+import { retryPrefs } from './prefs.js';
 import './settings.js';
 import { t } from './i18n.js';
 import { fromLog } from './notify.js';
@@ -167,7 +167,9 @@ setInterval(() => {
   if (lastOk && lastOk !== idleState) ws.send(lastOk);
   if (mouse.buttons) ws.send(JSON.stringify({ t: 'mouse', dx: 0, dy: 0, wheel: 0, buttons: mouse.buttons }));
 }, 1000);
+let wsRetry = 0;
 function connect() {
+  clearTimeout(wsRetry);
   ws = new WebSocket(authURL('/ws').replace(/^http/, 'ws'));
   ws.onmessage = (e) => {
     const m = JSON.parse(e.data);
@@ -178,8 +180,8 @@ function connect() {
     else if (m.t === 'error') addEvent({ source: 'error', action: m.error, t: Date.now() / 1000 });
   };
   // slower each time (at most every 15 s) while the engine is away or refuses the page
-  ws.onclose = () => { bridgeStatus = null; releaseAll(); engineLost(); setTimeout(connect, Math.min(15000, 1000 * ++wsFails)); };
-  ws.onopen = () => { wsFails = 0; lastSent = ''; lastOk = ''; if (logsLoaded) loadLogs(); };
+  ws.onclose = () => { bridgeStatus = null; releaseAll(); engineLost(); clearTimeout(wsRetry); wsRetry = setTimeout(connect, Math.min(15000, 1000 * ++wsFails)); };
+  ws.onopen = () => { wsFails = 0; lastSent = ''; lastOk = ''; if (logsLoaded) loadLogs(); retryPrefs(); };
 }
 const send = (obj) => {
   const reason = inputUnavailable();
@@ -892,14 +894,25 @@ $('#log-copy').addEventListener('click', (e) => copyText(e.currentTarget, logTex
 function reconnectMedia() {
   if (live.mode === 'mjpeg' && !document.hidden) $('#video').src = authURL(`/stream.mjpg?r=${Date.now()}`);
   live.reconnect();
-  if (audioCtx) { soundOff(); soundOn().catch(() => { soundOff(); setSoundButton(false); }); }
+  // (the sound context stays: WebKit keeps a context made outside a click suspended)
+  if (audioCtx && audioNode) {
+    const gen = ++audioGen;
+    clearTimeout(audioRetry);
+    if (audioWs) { audioWs.onclose = null; audioWs.close(); }
+    audioWs = null; audioFails = 0;
+    audioNode.port.postMessage('flush');
+    openAudio(gen);
+  }
 }
 // Reconnect everything the page listens to (after sleep, a cable change or an engine restart).
 $('#btn-refresh').addEventListener('click', (e) => {
   const b = e.currentTarget;
   b.classList.remove('spin'); void b.offsetWidth; b.classList.add('spin');
   reconnectMedia();
-  ws?.close();                                   // reopens by itself and reloads status and missed logs
+  // an open socket reopens by itself when closed (and reloads status and missed logs); a closed
+  // one is waiting out its retry delay: try now
+  if (ws?.readyState === WebSocket.OPEN || ws?.readyState === WebSocket.CONNECTING) ws.close();
+  else connect();
 });
 $('#btn-update').addEventListener('click', () => document.dispatchEvent(new CustomEvent('ns2bench:settings', { detail: 'updates' })));
 $('#btn-help').addEventListener('click', () => document.dispatchEvent(new CustomEvent('ns2bench:settings', { detail: 'help' })));
@@ -926,10 +939,18 @@ $('#log-download').addEventListener('click', () => {
 // Lines are kept in order and once each (the socket may deliver some of the same ones).
 let logsLoaded = false;
 let lastShown = '';
+let logRun = null;            // which engine start the lines came from (numbers restart with it)
 
 function loadLogs() {
   const last = logState.entries.reduce((m, e) => Math.max(m, e.seq ?? 0), 0);
   return fetch(`/api/logs?limit=2000&level=debug${last ? `&after=${last}` : ''}`).then((r) => r.json()).then((d) => {
+    if (d.run != null && logRun != null && d.run !== logRun) {
+      // the engine restarted: its numbers start again, so the old lines can't be merged by
+      // number. Start over with the new run's history.
+      logRun = d.run; logState.entries = [];
+      return loadLogs();
+    }
+    if (d.run != null) logRun = d.run;
     const have = new Set(logState.entries.map((e) => e.seq));
     const fresh = d.entries.filter((e) => !have.has(e.seq));
     fresh.forEach((e) => fromLog(e, false));     // earlier notifications fill the bell's list

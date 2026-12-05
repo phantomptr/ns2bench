@@ -417,7 +417,8 @@ async fn run_board(
                     }
                     // (back already, with the console on: a blip, not worth a warning)
                     None if back => lg.add("bench", format!("NS2Bench Bridge: dropped for a moment and came back ({d})")),
-                    None if st.lock().unwrap().console_asleep.is_none() && repeats >= 1 => lg.add("bench",
+                    // (the first short one is a warning: a link that keeps dropping is a fault)
+                    None if st.lock().unwrap().console_asleep.is_none() && repeats >= 2 => lg.add("bench",
                         format!("NS2Bench Bridge: lost again after {lasted} s ({repeats} short connections in a row)")),
                     None => lg.warn("bench", format!("NS2Bench Bridge: lost while the console is on ({d})")),
                 }

@@ -11,8 +11,10 @@ sync
 # every script must be there, not empty (a power cut empties unsynced files), and parse
 for f in gadget.sh.new ns2bench-hidd.sh.new swap.sh.new restore-default-gadget.sh.new S98ns2bench-swap.new S45ns2bench-early.new quirks/*.new; do
   [ -s "$f" ] || { echo "upload incomplete: $f is missing or empty; run the install again" >&2; exit 1; }
-  case "$f" in restore-default-gadget.sh.new) ;; *) sh -n "$f" ;; esac
+  # (each with the shell it runs in: gadget.sh is a bash script)
+  case "$f" in restore-default-gadget.sh.new|gadget.sh.new) ;; *) sh -n "$f" ;; esac
 done
+bash -n gadget.sh.new
 [ -s ns2bench-board.new ] || { echo "upload incomplete: ns2bench-board.new is missing or empty" >&2; exit 1; }
 bash -n restore-default-gadget.sh.new
 chmod 755 ns2bench-board.new
@@ -51,7 +53,7 @@ if ! ./ns2bench-hidd.sh start; then
   echo "the new Bridge did not start: putting the previous version back" >&2
   # (through a temp file that is on storage before it replaces the live one: copying over the
   # live file and losing power then would leave it empty)
-  for f in ns2bench-board gadget.sh ns2bench-hidd.sh; do
+  for f in ns2bench-board gadget.sh ns2bench-hidd.sh swap.sh restore-default-gadget.sh quirks/*.sh; do
     [ -s "$f.bak" ] || continue
     cp -p "$f.bak" "$f.tmp" && sync && mv -f "$f.tmp" "$f"
   done

@@ -68,10 +68,15 @@ async fn video_socket(c: std::sync::Arc<crate::console::Console>, sock: WebSocke
     let (mut tx, mut rx) = sock.split();
     let mut aus = c.frames.h264.subscribe();
     // drain client messages (close/pings)
-    let reader = tokio::spawn(async move { while let Some(Ok(_)) = rx.next().await {} });
+    let mut reader = tokio::spawn(async move { while let Some(Ok(_)) = rx.next().await {} });
     let mut started = false;
     loop {
-        let au = match aus.recv().await {
+        // (the page left: stop here too, even while no picture is coming to notice it by)
+        let got = tokio::select! {
+            a = aus.recv() => a,
+            _ = &mut reader => break,
+        };
+        let au = match got {
             Ok(a) => a,
             Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
                 started = false; // fell behind: resync at the next keyframe

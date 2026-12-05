@@ -75,7 +75,7 @@ fn spi(addr: u32, len: usize) -> Vec<u8> {
                    0xC7, 0x79, 0x9C, 0x33, 0x36, 0x63]),
     ];
     (0..len as u32).map(|i| {
-        let a = addr + i;
+        let a = addr.wrapping_add(i);
         BLOCKS.iter().find_map(|(base, data)| (a >= *base && ((a - base) as usize) < data.len()).then(|| data[(a - base) as usize]))
             .unwrap_or(0xFF)
     }).collect()

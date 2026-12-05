@@ -305,6 +305,10 @@ fn run(
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         command.creation_flags(CREATE_NO_WINDOW);
     }
+    // In a process group of its own, so a timeout stops what it started too (a login shell's
+    // child, the node behind an npm wrapper), not only the program itself.
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut command, 0);
     let mut child = command.spawn().map_err(|e| e.to_string())?;
     let stdout = read_in_background(child.stdout.take());
     let stderr = read_in_background(child.stderr.take());
@@ -313,6 +317,9 @@ fn run(
         match child.try_wait().map_err(|e| e.to_string())? {
             Some(status) => break status,
             None if started.elapsed() >= deadline => {
+                // SAFETY: a signal to the group this child leads (its pid, not reaped yet).
+                #[cfg(unix)]
+                unsafe { libc::kill(-(child.id() as libc::pid_t), libc::SIGKILL); }
                 let _ = child.kill();
                 let _ = child.wait();
                 return Err("timed_out".to_string());
@@ -516,6 +523,24 @@ pub async fn agent_action(action: String, agent: Option<String>) -> Result<serde
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A timeout stops what the program started too, not only the program.
+    #[cfg(unix)]
+    #[test]
+    fn a_timeout_stops_the_whole_group() {
+        let dir = std::env::temp_dir().join(format!("ns2bench-agents-group-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let pidfile = dir.join("pid");
+        let script = format!("sleep 30 & echo $! > '{}'; wait", pidfile.display());
+        let r = run(Path::new("/bin/sh"), &["-c".into(), script], None, &dir, Duration::from_millis(500));
+        assert_eq!(r.err().as_deref(), Some("timed_out"));
+        let pid: i32 = std::fs::read_to_string(&pidfile).unwrap().trim().parse().unwrap();
+        std::thread::sleep(Duration::from_millis(100));
+        // SAFETY: signal 0 only checks whether the process exists.
+        let alive = unsafe { libc::kill(pid, 0) } == 0;
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(!alive, "the grandchild {pid} is still running");
+    }
 
     const URL: &str = "http://127.0.0.1:7630/mcp";
 

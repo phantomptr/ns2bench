@@ -111,6 +111,9 @@ pub struct LogHub {
     inner: Arc<Mutex<Inner>>,
     pub tx: broadcast::Sender<Entry>,
     files: Vec<(String, PathBuf)>,
+    /// Differs each time the engine starts: log numbers start again at 1, so a page that saw an
+    /// earlier run must reload its history rather than ask for "after" an old number.
+    pub run: u64,
 }
 
 impl LogHub {
@@ -129,6 +132,7 @@ impl LogHub {
             inner: Arc::new(Mutex::new(Inner { seq: 0, entries: VecDeque::new(), counts: HashMap::new(), levels: [0; 4], throttle: HashMap::new(), disk: None })),
             tx,
             files,
+            run: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0),
         }
     }
 

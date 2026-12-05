@@ -19,6 +19,7 @@ use std::io::{ErrorKind, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::os::fd::{AsRawFd, RawFd};
 use std::os::unix::net::UnixDatagram;
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 const WATCHDOG: Duration = Duration::from_secs(1);
@@ -28,6 +29,8 @@ const KEEPALIVE: Duration = Duration::from_millis(500);
 const PRO_RETRY: Duration = Duration::from_millis(10);
 const MAX_LINE: usize = 4096;
 /// Longest a USB mode switch (gadget.sh) may take before it is stopped.
+/// Most mouse motion held back for the console (four full reports' worth).
+const MOUSE_BACKLOG: i64 = 127 * 4;
 const SWITCH_LIMIT: Duration = Duration::from_secs(25);
 const MODE_FILE: &str = "/etc/ns2bench-usb-mode";
 const ACTIVE_MODE_FILE: &str = "/run/ns2bench-usb-mode";
@@ -239,9 +242,10 @@ impl Dev {
             Dev::Pro1 { state, .. } => *state = v,     // (sent with the next 8 ms report)
             Dev::Mouse { buttons, dx, dy, wheel, pending, .. } => {
                 *buttons = v[0] as u8;
-                *dx += v[1];
-                *dy += v[2];
-                *wheel += v[3];
+                // (capped: motion the console didn't read while away must not replay as one jump)
+                *dx = (*dx + v[1]).clamp(-MOUSE_BACKLOG, MOUSE_BACKLOG);
+                *dy = (*dy + v[2]).clamp(-MOUSE_BACKLOG, MOUSE_BACKLOG);
+                *wheel = (*wheel + v[3]).clamp(-MOUSE_BACKLOG, MOUSE_BACKLOG);
                 *pending = true;
             }
         }
@@ -448,7 +452,33 @@ struct Session<'a> {
     /// The last "could not reopen" reason said (said once, not twice a second).
     reopen_error: String,
     checked: Instant,
+    /// Rebuilds that were forced to stop but haven't exited (stuck in the kernel): reaped when
+    /// they do. While one is left, no new switch starts (it would only wait behind it).
+    stuck: Vec<std::process::Child>,
 }
+
+/// What a closed session leaves to the next one: a mode switch still running (its client went
+/// away mid-switch: it finishes, and the next client gets the devices it built) and rebuilds
+/// still to be reaped.
+#[derive(Default)]
+struct Leftover {
+    switching: Option<(std::process::Child, Instant)>,
+    stuck: Vec<std::process::Child>,
+}
+
+impl Leftover {
+    /// Reap what has finished (no session to tell).
+    fn reap(&mut self) {
+        self.stuck.retain_mut(|c| matches!(c.try_wait(), Ok(None)));
+        if self.switching.as_mut().is_some_and(|(c, _)| !matches!(c.try_wait(), Ok(None))) { self.switching = None; }
+    }
+}
+
+/// The build lock gadget.sh holds while it rebuilds the USB side (a build under way that this
+/// daemon didn't start: boot's, or one by hand).
+const GADGET_LOCK: &str = "/run/ns2bench-gadget.lock";
+/// When a rebuild was last started to repair a USB side whose devices would not open.
+static REPAIRED: Mutex<Option<Instant>> = Mutex::new(None);
 
 /// A client that leaves this much unread has stopped reading: it is dropped.
 const MAX_UNREAD: usize = 1 << 20;
@@ -529,6 +559,9 @@ impl<'a> Session<'a> {
 
     /// A mode switch finished: reopen the devices of the mode really running, and say so.
     fn poll_switch(&mut self) {
+        self.stuck.retain_mut(|c| matches!(c.try_wait(), Ok(None)));
+        // (a switch carried over from a closed session: told to this one once it has logged in)
+        if !self.authed { return; }
         let Some((child, since)) = self.switching.as_mut() else { return };
         let mut done = child.try_wait();
         // A rebuild that hangs (the kernel can wait forever unbinding) must not leave this
@@ -549,6 +582,9 @@ impl<'a> Session<'a> {
             if self.stopping == 1 && late > Duration::from_secs(2) { let _ = child.kill(); self.stopping = 2; return; }
             if late < Duration::from_secs(3) { return; }
             done = Err(std::io::Error::other("stopped"));       // gone or not: go on without it
+            // (kept to be reaped when it does exit: dropped, it would stay a zombie that still
+            // looks like the build lock's living owner)
+            if let Some((c, _)) = self.switching.take() { self.stuck.push(c); }
         }
         self.stopping = 0;
         match done {
@@ -572,7 +608,13 @@ impl<'a> Session<'a> {
         }
     }
 
-    fn close(mut self) {
+    /// `stopping`: the daemon is stopping (a switch still running is stopped too). Otherwise a
+    /// switch under way goes on and is handed to the next session.
+    fn close(mut self, stopping: bool) -> Leftover {
+        if !stopping {
+            for (_, d) in std::mem::take(&mut self.devices) { d.close(); }
+            return Leftover { switching: self.switching.take(), stuck: std::mem::take(&mut self.stuck) };
+        }
         // (a switch still running gets a moment to finish; the daemon must not hang on it)
         if let Some((mut c, _)) = self.switching.take() {
             let until = Instant::now() + Duration::from_secs(3);
@@ -587,6 +629,40 @@ impl<'a> Session<'a> {
         for (_, d) in std::mem::take(&mut self.devices) {
             d.close();
         }
+        Leftover::default()
+    }
+
+    /// Start gadget.sh rebuilding the USB side in `mode` (detached; `poll_switch` follows it).
+    /// `no_save`: the board keeps starting in the mode it had.
+    fn start_switch(&mut self, mode: &str, no_save: bool) -> std::io::Result<()> {
+        let keep = if no_save { "NS2BENCH_NO_SAVE=1 " } else { "" };
+        let here = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.to_path_buf()))
+            .unwrap_or_else(|| "/opt/ns2bench".into());
+        let here = here.display();
+        // This daemon stays and so does the bench's connection: let go of everything and close
+        // the devices the rebuild removes, rebuild, then reopen (see `poll_switch`). Only the
+        // console sees the controller change (a different USB device can't appear otherwise).
+        for (_, d) in std::mem::take(&mut self.devices) { d.close(); }
+        // (`exec`: the script takes this shell's place, so a signal sent to the child reaches it)
+        let script = format!("NS2BENCH_GADGET_LOGGED=1 {keep}exec {here}/gadget.sh {mode} >> /tmp/ns2bench-gadget.log 2>&1");
+        let mut cmd = std::process::Command::new("/bin/sh");
+        cmd.arg("-c").arg(script).stdin(std::process::Stdio::null());
+        // This daemon runs with real-time priority; the rebuild (and the Pro Controller
+        // process it starts) must not inherit it.
+        // SAFETY: only an async-signal-safe system call between fork and exec; a zeroed
+        // sched_param is priority 0, the only one SCHED_OTHER takes.
+        #[cfg(target_os = "linux")]
+        unsafe {
+            std::os::unix::process::CommandExt::pre_exec(&mut cmd, || {
+                let p: libc::sched_param = std::mem::zeroed();
+                libc::sched_setscheduler(0, libc::SCHED_OTHER, &p);
+                Ok(())
+            });
+        }
+        match cmd.spawn() {
+            Ok(child) => { self.switching = Some((child, Instant::now())); Ok(()) }
+            Err(e) => { log(format!("could not start the mode switch: {e}")); Err(e) }
+        }
     }
 
     /// false = end the session
@@ -599,14 +675,38 @@ impl<'a> Session<'a> {
                 self.send(json!({"error": "auth"}));
                 return false;
             }
-            if let Err(e) = self.open_devices() {
-                self.send(json!({"error": format!("opening devices: {e}")}));
-                return false;
-            }
             self.authed = true;
+            // Logged in even when the devices can't be opened: a refused login would leave the
+            // bench no way to ask for the rebuild that brings them back (only a reboot would).
+            let mut problem = None;
+            if self.switching.is_some() {
+                // a switch started for the last client is still rebuilding: its devices follow
+                self.mode = usb_mode();
+            } else if let Err(e) = self.open_devices() {
+                for (_, d) in std::mem::take(&mut self.devices) { d.close(); }
+                self.built = None;
+                log(format!("opening devices: {e}"));
+                problem = Some(format!("opening devices: {e}"));
+            }
             let devices: Vec<&str> = self.devices.keys().copied().collect();
-            self.send(json!({"ok": "ready", "udc": udc_state(), "watchdog_s": WATCHDOG.as_secs_f64(),
-                             "devices": devices, "log_seq": logbuf::seq(), "mode": self.mode, "host": host()}));
+            let mut hello = json!({"ok": "ready", "udc": udc_state(), "watchdog_s": WATCHDOG.as_secs_f64(),
+                             "devices": devices, "log_seq": logbuf::seq(), "mode": self.mode, "host": host()});
+            if let Some(p) = &problem { hello["devices_error"] = json!(p); }
+            self.send(hello);
+            // Nothing being built, and the devices of the mode it says it is in aren't there (a
+            // rebuild cut short): build that mode again. (Not while a build runs: its devices are
+            // opened when it's done. At most once a minute: a board that can't build it would
+            // otherwise rebuild at every reconnect.)
+            if problem.is_some() && self.stuck.is_empty() && std::fs::symlink_metadata(GADGET_LOCK).is_err() {
+                let mut last = REPAIRED.lock().unwrap_or_else(|e| e.into_inner());
+                if last.is_none_or(|t| t.elapsed() > Duration::from_secs(60)) {
+                    *last = Some(Instant::now());
+                    drop(last);
+                    let mode = usb_mode();
+                    log(format!("rebuilding the USB side in {mode} mode to bring its devices back"));
+                    if let Err(e) = self.start_switch(&mode, false) { log(format!("could not start the rebuild: {e}")); }
+                }
+            }
             log(format!("client {} ready", self.peer));
             return true;
         }
@@ -663,36 +763,13 @@ impl<'a> Session<'a> {
                 self.send(json!({"error": "a USB mode switch is already under way"}));
                 return true;
             }
-            let here = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.to_path_buf()))
-                .unwrap_or_else(|| "/opt/ns2bench".into());
-            let here = here.display();
-            // This daemon stays and so does the bench's connection: let go of everything and close
-            // the devices the rebuild removes, rebuild, then reopen (see `poll_switch`). Only the
-            // console sees the controller change (a different USB device can't appear otherwise).
-            for (_, d) in std::mem::take(&mut self.devices) { d.close(); }
-            // (`exec`: the script takes this shell's place, so a signal sent to the child reaches it)
-            let script = format!("NS2BENCH_GADGET_LOGGED=1 {keep}exec {here}/gadget.sh {mode} >> /tmp/ns2bench-gadget.log 2>&1");
-            let mut cmd = std::process::Command::new("/bin/sh");
-            cmd.arg("-c").arg(script).stdin(std::process::Stdio::null());
-            // This daemon runs with real-time priority; the rebuild (and the Pro Controller
-            // process it starts) must not inherit it.
-            // SAFETY: only an async-signal-safe system call between fork and exec; a zeroed
-            // sched_param is priority 0, the only one SCHED_OTHER takes.
-            #[cfg(target_os = "linux")]
-            unsafe {
-                std::os::unix::process::CommandExt::pre_exec(&mut cmd, || {
-                    let p: libc::sched_param = std::mem::zeroed();
-                    libc::sched_setscheduler(0, libc::SCHED_OTHER, &p);
-                    Ok(())
-                });
+            if !self.stuck.is_empty() {
+                self.send(json!({"error": "the last USB mode switch is stuck in the board's kernel: restart the board (unplug it and plug it back in)"}));
+                return true;
             }
-            match cmd.spawn() {
-                Ok(child) => {
-                    self.switching = Some((child, Instant::now()));
-                    self.send(json!({"ok": format!("switching to {mode}"), "stays": true}));
-                }
+            match self.start_switch(mode, !keep.is_empty()) {
+                Ok(()) => self.send(json!({"ok": format!("switching to {mode}"), "stays": true})),
                 Err(e) => {
-                    log(format!("could not start the mode switch: {e}"));
                     let _ = self.open_devices();
                     self.send(json!({"error": format!("mode switch: {e}")}));
                 }
@@ -796,11 +873,17 @@ pub fn main(argv: &[String]) -> Result<(), String> {
     log(format!("listening {}:{} (NS2Bench Bridge {})", args.bind, args.port, env!("CARGO_PKG_VERSION")));
     let kmsg = KernelLog::open(&args.kmsg);
     let mut session: Option<Session> = None;
+    let mut left = Leftover::default();
     loop {
         if STOP.load(std::sync::atomic::Ordering::SeqCst) {
             if let Some(s) = session.take() {
                 log(format!("stopping: releasing client {}", s.peer));
-                s.close();
+                s.close(true);
+            } else if let Some((mut c, _)) = left.switching.take() {
+                // (a switch left by the last client: same as a session's, a moment to finish)
+                let until = Instant::now() + Duration::from_secs(3);
+                while matches!(c.try_wait(), Ok(None)) && Instant::now() < until { std::thread::sleep(Duration::from_millis(50)); }
+                if matches!(c.try_wait(), Ok(None)) { let _ = c.kill(); let _ = c.try_wait(); }
             }
             log("stopped");
             return Ok(());
@@ -838,12 +921,13 @@ pub fn main(argv: &[String]) -> Result<(), String> {
                     session = Some(Session {
                         conn, peer: peer.ip().to_string(), args: &args, buf: vec![], authed: false,
                         devices: BTreeMap::new(), mode: String::new(), last_rx: now, accepted: now, out: vec![],
-                        switching: None, built: None, checked: now, stopping: 0, reopen_error: String::new(),
+                        switching: left.switching.take(), built: None, checked: now, stopping: 0, reopen_error: String::new(),
+                        stuck: std::mem::take(&mut left.stuck),
                     });
                 }
             }
         }
-        let Some(s) = session.as_mut() else { continue };
+        let Some(s) = session.as_mut() else { left.reap(); continue };
         s.poll_switch();
         s.follow_rebuild(now);
         let mut ok = true;
@@ -881,7 +965,8 @@ pub fn main(argv: &[String]) -> Result<(), String> {
         }
         if !ok {
             log(format!("client {} closed", s.peer));
-            session.take().unwrap().close();
+            left = session.take().unwrap().close(false);
+            if left.switching.is_some() { log("the mode switch under way goes on"); }
         }
     }
 }

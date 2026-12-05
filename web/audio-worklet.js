@@ -7,6 +7,8 @@ class PcmPlayer extends AudioWorkletProcessor {
     this.buffered = 0;        // samples per channel waiting
     this.started = false;
     this.port.onmessage = (e) => {
+      // another console's sound follows: drop what's left of this one, wait for a new cushion
+      if (e.data === 'flush') { this.queue = []; this.offset = 0; this.buffered = 0; this.started = false; return; }
       const i16 = new Int16Array(e.data);
       const f = new Float32Array(i16.length);
       for (let i = 0; i < i16.length; i++) f[i] = i16[i] / 32768;

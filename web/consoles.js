@@ -95,6 +95,7 @@ function thumb(c) {
   return tile;
 }
 
+let pendingFocus = null;
 /** Open Settings → Consoles at this console (or at the add form): its name field, in view. */
 export function editConsole(id) {
   const focus = () => {
@@ -102,7 +103,10 @@ export function editConsole(id) {
     if (f?.offsetParent) { f.scrollIntoView({ block: 'center' }); f.focus(); }
   };
   // after the pane has drawn its fresh list (focusing an older copy is lost when it's replaced)
-  document.addEventListener('ns2bench:consoles-shown', focus, { once: true });
+  // (one waiting at a time: an earlier click whose list never drew must not fire later)
+  if (pendingFocus) document.removeEventListener('ns2bench:consoles-shown', pendingFocus);
+  pendingFocus = () => { pendingFocus = null; focus(); };
+  document.addEventListener('ns2bench:consoles-shown', pendingFocus, { once: true });
   document.dispatchEvent(new CustomEvent('ns2bench:settings', { detail: 'consoles' }));
 }
 
@@ -251,10 +255,14 @@ function alertText(e) {
   n.hidden = false; n.className = 'console-note warn'; n.textContent = String(e.message || e);
 }
 
+// What a tile shows: a change in any of it redraws the strip.
+const tileKey = (c) => [c.id, c.name, c.color, c.controller_here, c.model_name, c.video?.device,
+  c.video_status?.age_s != null && c.video_status.age_s < 3, c.power?.state];
+
 /** From each status: the consoles, and where the controller is. */
 export function updateConsoles(status) {
   if (!Array.isArray(status.consoles)) return;
-  const before = JSON.stringify([consoles.map((c) => [c.id, c.name, c.color, c.controller_here, c.model_name, c.video?.device, c.video_status?.age_s != null && c.video_status.age_s < 3]), controllerOn]);
+  const before = JSON.stringify([consoles.map(tileKey), controllerOn]);
   consoles = status.consoles;
   controllerOn = status.controller_on ?? null;
   const wasDetecting = detecting;
@@ -263,7 +271,7 @@ export function updateConsoles(status) {
   if (wasDetecting !== detecting) render();
   // a console that was removed: show the one with the controller
   if (currentConsole() && !consoles.some((c) => c.id === currentConsole())) setConsole('');
-  const after = JSON.stringify([consoles.map((c) => [c.id, c.name, c.color, c.controller_here, c.model_name, c.video?.device, c.video_status?.age_s != null && c.video_status.age_s < 3]), controllerOn]);
+  const after = JSON.stringify([consoles.map(tileKey), controllerOn]);
   if (before !== after) render();
   follow();
 }
