@@ -118,11 +118,18 @@ function pick(c) {
   if (moving && consoles.length > 1) post({ action: 'follow', id: c.id }).catch((e) => alertText(e));
 }
 
+// While a tile is dragged, status updates don't redraw the strip (a redraw replaces the dragged
+// tile and the drop is lost): drawn once when the drag ends.
+let dragging = false, redrawAfterDrag = false;
+const dragDone = () => { if (!dragging) return; dragging = false; if (redrawAfterDrag) { redrawAfterDrag = false; render(); } };
+document.addEventListener('dragend', dragDone);
+document.addEventListener('drop', () => setTimeout(dragDone));
+
 // Drag a console onto another to put it there (pictures or name chips alike).
 function dragToReorder(tile, c) {
   tile.draggable = true;
   tile.dataset.console = c.id;
-  tile.addEventListener('dragstart', (e) => { e.dataTransfer.setData(DRAG_TYPE, c.id); e.dataTransfer.setData('text/plain', c.name); tile.classList.add('dragging'); });
+  tile.addEventListener('dragstart', (e) => { dragging = true; e.dataTransfer.setData(DRAG_TYPE, c.id); e.dataTransfer.setData('text/plain', c.name); tile.classList.add('dragging'); });
   tile.addEventListener('dragend', () => tile.classList.remove('dragging'));
   // (only a console tile can be dropped here: not selected text, a file or a link)
   tile.addEventListener('dragover', (e) => { if (![...e.dataTransfer.types].includes(DRAG_TYPE)) return; e.preventDefault(); tile.classList.add('drop'); });
@@ -135,6 +142,7 @@ function dragToReorder(tile, c) {
     const after = all.indexOf(from) < all.indexOf(c.id);     // dragged rightwards: lands after the target
     const ids = all.filter((x) => x !== from);
     ids.splice(ids.indexOf(c.id) + (after ? 1 : 0), 0, from);
+    dragging = false; redrawAfterDrag = false;
     consoles.sort((a, b2) => ids.indexOf(a.id) - ids.indexOf(b2.id)); render();
     post({ action: 'order', ids }).catch((err) => alertText(err));
   });
@@ -268,11 +276,11 @@ export function updateConsoles(status) {
   const wasDetecting = detecting;
   detecting = !!status.controller_detecting;
   viewOnly = status.input?.backend === 'none';        // (no controller at all: nothing to ask about)
-  if (wasDetecting !== detecting) render();
+  if (wasDetecting !== detecting) { if (dragging) redrawAfterDrag = true; else render(); }
   // a console that was removed: show the one with the controller
   if (currentConsole() && !consoles.some((c) => c.id === currentConsole())) setConsole('');
   const after = JSON.stringify([consoles.map(tileKey), controllerOn]);
-  if (before !== after) render();
+  if (before !== after) { if (dragging) redrawAfterDrag = true; else render(); }
   follow();
 }
 

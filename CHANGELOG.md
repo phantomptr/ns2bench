@@ -6,6 +6,9 @@ What's new in NS2Bench, written for humans.
 
 ## Unreleased
 
+- **Dragging a console tile to reorder no longer gets lost** when the console's status changes mid-drag.
+- **Updated parts:** the JSON library (fixes a crash on deeply nested input), Windows system libraries, checksums and the release tools.
+
 ## 0.0.36
 
 - **The Bridge no longer locks the bench out after an interrupted controller-mode switch.** Before, it refused every connection until it was restarted. Now it lets the bench in and rebuilds the controller by itself. A switch that is still running when the bench disconnects now finishes. A switch that gets stuck no longer leaves a second one running alongside it; the Bridge tells you to restart the board instead. *(Tested on this computer; not yet on a board.)*
