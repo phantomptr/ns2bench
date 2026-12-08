@@ -29,6 +29,7 @@ impl Ext {
 
 pub fn start(b: Arc<crate::Bench>) {
     tokio::spawn(crate::shared_net::watch(b.clone()));
+    tokio::spawn(keep_awake(b.clone()));
     tokio::spawn(watch_controller(b));
 }
 
@@ -44,6 +45,39 @@ pub fn start_console(b: Arc<crate::Bench>, c: Arc<crate::console::Console>) {
     ];
     // owned by the console: removing it stops all of them
     c.tasks.lock().unwrap().extend(tasks);
+}
+
+/// After this long with no input, the controller's console gets a keep-awake nudge (the
+/// shortest TV-mode auto-sleep is an hour, but the screen dims after about 5 minutes).
+const KEEP_AWAKE_AFTER: Duration = Duration::from_secs(4 * 60);
+
+/// Keep the controller's console awake while the person has it turned on (Settings → Consoles):
+/// after 4 minutes without input, a small stick nudge (left, then right the next time). Only a
+/// console that is on: one already asleep is left asleep (it was put to sleep, or slept before
+/// this was turned on), and nothing is sent while its place or the Bridge isn't sure.
+pub async fn keep_awake(b: Arc<crate::Bench>) {
+    let mut last: Option<std::time::Instant> = None;
+    let mut dir: i8 = 1;
+    let mut told = false;
+    loop {
+        tokio::time::sleep(Duration::from_secs(15)).await;
+        if !crate::console::KEEP_AWAKE.load(std::sync::atomic::Ordering::Relaxed) { told = false; continue; }
+        let Some(c) = b.controller_console() else { continue };
+        if c.power.lock().unwrap().0 != "on" { continue; }
+        if !b.hub.backend.status.lock().unwrap().connected { continue; }
+        if b.hub.idle_for() < KEEP_AWAKE_AFTER || last.is_some_and(|t| t.elapsed() < KEEP_AWAKE_AFTER) { continue; }
+        match b.hub.nudge(dir).await {
+            Ok(true) => {
+                last = Some(std::time::Instant::now());
+                dir = -dir;
+                // (said once a stretch, then only in the debug log: every 4 minutes would fill it)
+                if !told { b.logs.add("bench", format!("keep awake: nudging {}'s stick every 4 minutes without input", c.name())); told = true; }
+                else { b.logs.debug("bench", format!("keep awake: nudged {}", c.name())); }
+            }
+            Ok(false) => {}
+            Err(e) => b.logs.debug("bench", format!("keep awake: not now ({e})")),
+        }
+    }
 }
 
 /// Is the console on or asleep? Told by its picture: a sleeping console sends no picture, and its

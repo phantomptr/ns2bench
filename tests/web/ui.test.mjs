@@ -581,3 +581,21 @@ test('right panel follows the shown console: its card, the controller chain, its
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+test('keep the console awake: off by default, a switch under the shared controller, saved', async () => {
+  const { p, errors, ctx } = await page();
+  const awake = async () => (await (await fetch(`${BASE}/api/consoles`)).json()).keep_awake;
+  assert.equal(await awake(), false);
+  await p.click('#btn-settings');
+  await p.click('[data-tab="consoles"]');
+  const toggle = p.locator('.console-shared label', { hasText: 'Keep the console awake' }).locator('input');
+  await toggle.waitFor();
+  assert.equal(await toggle.isChecked(), false);
+  await toggle.click();
+  await waitFor(async () => (await awake()) === true);
+  if (process.env.NS2BENCH_SHOT) await p.locator('.console-shared').screenshot({ path: process.env.NS2BENCH_SHOT });
+  await toggle.click();
+  await waitFor(async () => (await awake()) === false);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});

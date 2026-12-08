@@ -184,6 +184,7 @@ pub fn load(raw: &Value) -> (Vec<Value>, Option<String>) {
             .filter(|c| c["id"].as_str().is_some_and(|s| !s.is_empty())).collect();
         if !list.is_empty() {
             FOLLOW_VIEW.store(v["controller_follows_view"].as_bool().unwrap_or(true), std::sync::atomic::Ordering::Relaxed);
+            KEEP_AWAKE.store(v["keep_awake"].as_bool().unwrap_or(false), std::sync::atomic::Ordering::Relaxed);
             set_active(v["active"].as_str().or(v["controller_on"].as_str()).map(str::to_string));
             return (list, v["controller_on"].as_str().map(str::to_string));
         }
@@ -193,6 +194,10 @@ pub fn load(raw: &Value) -> (Vec<Value>, Option<String>) {
     let id = slug(name);
     (vec![json!({"id": id, "name": name, "model": model, "color": "#e60012"})], Some(id))
 }
+
+/// Keep the controller's console from going to sleep: a small stick nudge after a few minutes
+/// with no input (see `features::keep_awake`). Off unless the person turns it on.
+pub static KEEP_AWAKE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Switching to a console (on the page) moves the shared controller there too.
 pub static FOLLOW_VIEW: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
@@ -222,6 +227,7 @@ pub fn save(consoles: &[Arc<Console>], controller_on: Option<&str>) -> std::io::
     if cfg!(test) { return Ok(()); }
     write_json(&file(), &json!({"consoles": consoles.iter().map(|c| c.entry()).collect::<Vec<_>>(), "controller_on": controller_on,
         "controller_follows_view": FOLLOW_VIEW.load(std::sync::atomic::Ordering::Relaxed),
+        "keep_awake": KEEP_AWAKE.load(std::sync::atomic::Ordering::Relaxed),
         "active": active()}))
 }
 

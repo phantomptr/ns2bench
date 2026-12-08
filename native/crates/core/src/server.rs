@@ -549,6 +549,7 @@ async fn get_consoles(State(b): State<S>) -> Json<Value> {
     let on = b.controller_on.lock().unwrap().clone();
     Json(json!({"consoles": b.list().iter().map(|c| c.info(on.as_deref() == Some(c.id.as_str()))).collect::<Vec<_>>(),
         "controller_on": on, "controller_follows_view": crate::console::FOLLOW_VIEW.load(std::sync::atomic::Ordering::Relaxed),
+        "keep_awake": crate::console::KEEP_AWAKE.load(std::sync::atomic::Ordering::Relaxed),
         "models": crate::console::MODELS.iter().map(|m| json!({"id": m.0, "name": m.1, "mode": m.2})).collect::<Vec<_>>()}))
 }
 
@@ -576,6 +577,11 @@ async fn post_consoles(State(b): State<S>, h: HeaderMap, Json(v): Json<Value>) -
             if let Some(f) = v["controller_follows_view"].as_bool() {
                 crate::console::FOLLOW_VIEW.store(f, std::sync::atomic::Ordering::Relaxed);
                 b.save_consoles()?;
+            }
+            if let Some(k) = v["keep_awake"].as_bool() {
+                crate::console::KEEP_AWAKE.store(k, std::sync::atomic::Ordering::Relaxed);
+                b.save_consoles()?;
+                b.logs.add("bench", if k { "keep awake: on (the controller's console gets a small stick nudge after 4 minutes without input)" } else { "keep awake: off" });
             }
             Ok(Json(json!({"ok": true})))
         }

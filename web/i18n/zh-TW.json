@@ -722,5 +722,7 @@
   "asleep with the console": "隨主機休眠",
   "console asleep": "主機休眠中",
   "The console is asleep: the capture card shows its “No Signal” screen. Wake the console to see it again.": "主機正在休眠：擷取卡顯示的是它自己的「No Signal」畫面。喚醒主機即可再次看到畫面。",
-  "The console the Bridge is plugged into is asleep. It powers the Bridge, so the Bridge is off too, and comes back when the console wakes.": "Bridge 所連接的主機正在休眠。Bridge 由主機供電，所以也一起關閉了，主機喚醒後會自動恢復。"
+  "The console the Bridge is plugged into is asleep. It powers the Bridge, so the Bridge is off too, and comes back when the console wakes.": "Bridge 所連接的主機正在休眠。Bridge 由主機供電，所以也一起關閉了，主機喚醒後會自動恢復。",
+  "Keep the console awake": "讓主機保持喚醒",
+  "After 4 minutes without input, the console the controller is plugged into gets a tiny left-stick nudge, too small to move anything. A console already asleep is left asleep. Simplest of all: set the console’s own System Settings → Sleep Mode → Auto-Sleep to Never.": "4 分鐘沒有操作時，會向插著控制器的主機送出一次極輕微的左搖桿推動，小到不會移動任何東西。已經睡眠的主機會保持睡眠。最簡單的辦法：在主機的設定 → 睡眠模式中，把自動睡眠設為「不睡眠」。"
 }

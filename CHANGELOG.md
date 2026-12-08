@@ -6,6 +6,8 @@ What's new in NS2Bench, written for humans.
 
 ## Unreleased
 
+- **Keep the console awake.** New switch under Settings → Consoles → Shared controller, off by default. After 4 minutes without input, the console the controller is plugged into gets a tiny left-stick nudge, too small to move anything. A console that is already asleep is left asleep. The simplest way is still the console's own setting: System Settings → Sleep Mode → Auto-Sleep → Never. *(Not tested on a console yet.)*
+
 - **Dragging a console tile to reorder no longer gets lost** when the console's status changes mid-drag.
 - **Updated parts:** the JSON library (fixes a crash on deeply nested input), Windows system libraries, checksums and the release tools.
 

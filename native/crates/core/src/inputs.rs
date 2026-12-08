@@ -484,6 +484,8 @@ struct HubState {
     ui_down: HashMap<(char, u32), Instant>,
     ui_want: (u32, u8, Option<[u8; 4]>, u8, Vec<u8>),
     ui_timer: bool,
+    /// When what the console is sent last changed (anyone's input; not a keep-awake nudge).
+    last_input: Instant,
 }
 
 pub struct InputHub {
@@ -543,7 +545,7 @@ impl InputHub {
         Arc::new(InputHub {
             st: Mutex::new(HubState {
                 ui: Layer::default(), agent: Layer::default(), last_pad: NEUTRAL_PAD, last_kbd: NEUTRAL_KBD,
-                ui_mouse: 0, agent_mouse: 0, ui_down: HashMap::new(), ui_want: (0, 0, None, 0, vec![]), ui_timer: false,
+                ui_mouse: 0, agent_mouse: 0, ui_down: HashMap::new(), ui_want: (0, 0, None, 0, vec![]), ui_timer: false, last_input: Instant::now(),
             }),
             backend,
             manual_only: false.into(),
@@ -594,6 +596,7 @@ impl InputHub {
             let mut st = self.st.lock().unwrap();
             let (pad, kbd) = Self::merged(&st);
             let changed = pad != st.last_pad;
+            if changed || kbd != st.last_kbd { st.last_input = Instant::now(); }
             st.last_pad = pad;
             st.last_kbd = kbd;
             (pad, kbd, changed, [st.agent.buttons, st.agent.dpad as u32])
@@ -609,6 +612,32 @@ impl InputHub {
             let _ = self.tx.send(Push::Pad { pad, agent });
         }
         self.backend.send(Msg::State(pad, kbd))
+    }
+
+    /// How long nothing the console is sent has changed.
+    pub fn idle_for(&self) -> Duration { self.st.lock().unwrap().last_input.elapsed() }
+
+    /// Keep the console awake: tilt the left stick a little (`dir`: +1 right, -1 left) for a moment
+    /// and back, only while nothing at all is held and no agent is pressing. Small enough to stay
+    /// inside a stick's dead zone in menus and most games. Not counted as input (`idle_for`).
+    /// Ok(false): skipped (something is held or an agent is busy).
+    pub async fn nudge(&self, dir: i8) -> Result<bool> {
+        let Ok(_agents) = self.agent_lock.try_lock() else { return Ok(false) };
+        let pad = {
+            let st = self.st.lock().unwrap();
+            let (pad, kbd) = Self::merged(&st);
+            if pad != NEUTRAL_PAD || kbd != NEUTRAL_KBD || st.ui_mouse | st.agent_mouse != 0 { return Ok(false); }
+            let mut p = pad;
+            p[2] = (CENTER as i32 + 16 * dir.signum() as i32) as u32;   // left stick x: 12% off centre
+            p
+        };
+        if let Some(why) = self.paused.lock().unwrap().clone() { bail!(Conflict(why)); }
+        self.check_switching()?;
+        self.backend.send(Msg::State(pad, NEUTRAL_KBD))?;
+        // (held long enough for a Switch 2 to see it: it misses changes shorter than ~50 ms)
+        tokio::time::sleep(Duration::from_millis(120)).await;
+        let _ = self.flush();
+        Ok(true)
     }
 
     /// After a reconnect: the device starts neutral, so send what is held now, mouse included.
@@ -1074,6 +1103,25 @@ pub(crate) mod tests {
         let hub = InputHub::new(backend, LogHub::new(None));
         hub.min_press_ms.store(0, std::sync::atomic::Ordering::Relaxed);
         (hub, rx)
+    }
+
+    #[tokio::test]
+    async fn a_keep_awake_nudge_is_small_goes_back_and_is_not_input() {
+        let (hub, mut rx) = fake();
+        let idle = hub.idle_for();
+        assert!(hub.nudge(-1).await.unwrap());
+        let mut sent = vec![];
+        while let Ok(Msg::State(p, _)) = rx.try_recv() { sent.push(p); }
+        let mut tilted = NEUTRAL_PAD; tilted[2] = 112;
+        assert_eq!(sent.first(), Some(&tilted), "a small tilt left: {sent:?}");
+        assert_eq!(sent.last(), Some(&NEUTRAL_PAD), "and back to the centre: {sent:?}");
+        assert!(hub.idle_for() >= idle, "a nudge doesn't count as someone's input");
+        // something held: no nudge (it would change what the person is doing)
+        hub.hold(&["A".to_string()], "agent").unwrap();
+        while rx.try_recv().is_ok() {}
+        assert!(!hub.nudge(1).await.unwrap());
+        assert!(rx.try_recv().is_err(), "nothing sent");
+        assert!(hub.idle_for() < Duration::from_secs(1), "a press is input");
     }
 
     #[tokio::test]

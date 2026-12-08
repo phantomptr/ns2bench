@@ -722,5 +722,7 @@
   "asleep with the console": "em repouso com o console",
   "console asleep": "console em repouso",
   "The console is asleep: the capture card shows its “No Signal” screen. Wake the console to see it again.": "O console está em repouso: a placa de captura mostra a tela “No Signal”. Acorde o console para vê-lo de novo.",
-  "The console the Bridge is plugged into is asleep. It powers the Bridge, so the Bridge is off too, and comes back when the console wakes.": "O console em que o Bridge está ligado está em repouso. Ele alimenta o Bridge, então o Bridge também está desligado e volta quando o console acordar."
+  "The console the Bridge is plugged into is asleep. It powers the Bridge, so the Bridge is off too, and comes back when the console wakes.": "O console em que o Bridge está ligado está em repouso. Ele alimenta o Bridge, então o Bridge também está desligado e volta quando o console acordar.",
+  "Keep the console awake": "Manter o console acordado",
+  "After 4 minutes without input, the console the controller is plugged into gets a tiny left-stick nudge, too small to move anything. A console already asleep is left asleep. Simplest of all: set the console’s own System Settings → Sleep Mode → Auto-Sleep to Never.": "Depois de 4 minutos sem comandos, o console em que o controle está conectado recebe um toque mínimo no direcional analógico esquerdo, pequeno demais para mover qualquer coisa. Um console que já está em repouso continua em repouso. O mais simples: nas Configurações do console, Modo de repouso, defina o repouso automático como “Nunca”."
 }

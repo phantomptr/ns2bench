@@ -722,5 +722,7 @@
   "asleep with the console": "спит вместе с консолью",
   "console asleep": "консоль спит",
   "The console is asleep: the capture card shows its “No Signal” screen. Wake the console to see it again.": "Консоль в режиме сна: карта захвата показывает свой экран «No Signal». Разбудите консоль, чтобы снова её видеть.",
-  "The console the Bridge is plugged into is asleep. It powers the Bridge, so the Bridge is off too, and comes back when the console wakes.": "Консоль, к которой подключён Bridge, спит. Она питает Bridge, поэтому он тоже выключен и вернётся, когда консоль проснётся."
+  "The console the Bridge is plugged into is asleep. It powers the Bridge, so the Bridge is off too, and comes back when the console wakes.": "Консоль, к которой подключён Bridge, спит. Она питает Bridge, поэтому он тоже выключен и вернётся, когда консоль проснётся.",
+  "Keep the console awake": "Не давать консоли засыпать",
+  "After 4 minutes without input, the console the controller is plugged into gets a tiny left-stick nudge, too small to move anything. A console already asleep is left asleep. Simplest of all: set the console’s own System Settings → Sleep Mode → Auto-Sleep to Never.": "После 4 минут без ввода консоль, к которой подключён контроллер, получает крошечное движение левого стика — слишком малое, чтобы что-то сдвинуть. Уже спящая консоль остаётся спать. Проще всего: в настройках консоли, в разделе «Спящий режим», установите автоматический переход в спящий режим на «Никогда»."
 }

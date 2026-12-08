@@ -828,10 +828,20 @@ async function consolesPane() {
   });
   const followRow = Object.assign(document.createElement('label'), { className: 'row' });
   followRow.append(follow, document.createTextNode(` ${t('When I switch consoles, the shared controller switches too (move its cable to that console)')}`));
+  // keep the console the controller is in from going to sleep
+  const awake = Object.assign(document.createElement('input'), { type: 'checkbox', checked: r.keep_awake === true });
+  awake.setAttribute('switch', '');
+  awake.onchange = run(async () => {
+    try { await consoleApi({ action: 'settings', keep_awake: awake.checked }); }
+    catch (e) { awake.checked = !awake.checked; throw e; }
+  });
+  const awakeRow = Object.assign(document.createElement('label'), { className: 'row' });
+  awakeRow.append(awake, document.createTextNode(` ${t('Keep the console awake')}`));
+  const awakeHint = Object.assign(document.createElement('p'), { className: 'hint', textContent: t('After 4 minutes without input, the console the controller is plugged into gets a tiny left-stick nudge, too small to move anything. A console already asleep is left asleep. Simplest of all: set the console’s own System Settings → Sleep Mode → Auto-Sleep to Never.') });
   const shared = Object.assign(document.createElement('div'), { className: 'group console-shared' });
   shared.append(Object.assign(document.createElement('h3'), { textContent: t('Shared controller') }),
     Object.assign(document.createElement('p'), { className: 'hint', textContent: t('One controller board (NS2Bench Bridge) plugged into one console at a time. Each console’s type decides how it acts there.') }),
-    followRow);
+    followRow, awakeRow, awakeHint);
   $('#consoles-list').replaceChildren(shared, ...r.consoles.map((c) => {
     const box = Object.assign(document.createElement('div'), { className: 'group console-card' });
     box.dataset.console = c.id;

@@ -722,5 +722,7 @@
   "asleep with the console": "本体と一緒にスリープ中",
   "console asleep": "本体スリープ中",
   "The console is asleep: the capture card shows its “No Signal” screen. Wake the console to see it again.": "本体はスリープ中です。キャプチャーボードは「No Signal」画面を表示しています。本体を起動すると再び映ります。",
-  "The console the Bridge is plugged into is asleep. It powers the Bridge, so the Bridge is off too, and comes back when the console wakes.": "Bridge をつないでいる本体がスリープ中です。Bridge は本体から給電されているため一緒に止まり、本体が起動すると戻ります。"
+  "The console the Bridge is plugged into is asleep. It powers the Bridge, so the Bridge is off too, and comes back when the console wakes.": "Bridge をつないでいる本体がスリープ中です。Bridge は本体から給電されているため一緒に止まり、本体が起動すると戻ります。",
+  "Keep the console awake": "本体をスリープさせない",
+  "After 4 minutes without input, the console the controller is plugged into gets a tiny left-stick nudge, too small to move anything. A console already asleep is left asleep. Simplest of all: set the console’s own System Settings → Sleep Mode → Auto-Sleep to Never.": "4分間操作がないと、コントローラーをつないだ本体に左スティックをごくわずかに傾ける入力を送ります。何かが動くほどではありません。すでにスリープ中の本体はそのままです。いちばん簡単なのは、本体の設定 → スリープ → 自動スリープを「しない」にすることです。"
 }
