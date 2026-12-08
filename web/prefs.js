@@ -19,6 +19,12 @@ const local = () => {
   return out;
 };
 const dirty = new Set();
+// Changes sent but not yet confirmed saved, kept for this tab: a change made just before a reload
+// is sent as the page goes away, and the reloaded page can read the file before that send lands.
+// The reloaded page keeps these (and sends them again) rather than taking the file's older value.
+const PENDING = 'ns2bench.prefs.pending';
+const pending = () => { try { return JSON.parse(sessionStorage.getItem(PENDING) || '{}') || {}; } catch { return {}; } };
+const setPending = (m) => { try { if (Object.keys(m).length) sessionStorage.setItem(PENDING, JSON.stringify(m)); else sessionStorage.removeItem(PENDING); } catch { /* blocked */ } };
 const sent = {};                       // what the file holds, as far as this page knows
 let timer = 0, ready = false, refused = false;
 const save = () => {
@@ -33,8 +39,15 @@ const save = () => {
   dirty.clear();
   if (!Object.keys(change).length) return Promise.resolve();
   Object.assign(sent, change);
+  setPending({ ...pending(), ...change });
   return apiFetch('/api/prefs', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(change) })
-    .then((r) => { if (r.status === 403) refused = true; })
+    .then((r) => {
+      if (r.status === 403) refused = true;
+      // saved (or refused for good): no longer waiting, unless changed again meanwhile
+      const p = pending();
+      for (const k in change) if (p[k] === change[k]) delete p[k];
+      setPending(p);
+    })
     .catch(() => { for (const k in change) { dirty.add(k); delete sent[k]; } });
 };
 // Nothing is saved before the file has been read: the defaults a fresh browser writes while
@@ -67,8 +80,11 @@ function load() {
   const here = local();
   // first run, or choices only this browser has: send them
   for (const k of Object.keys(here)) if (!(k in saved)) dirty.add(k);
+  // changed here just before a reload, maybe not in the file yet: this tab's value wins
+  const waiting = pending();
+  for (const k of Object.keys(waiting)) if (mine(k) && waiting[k] === (here[k] ?? null) && saved[k] !== waiting[k]) { dirty.add(k); delete sent[k]; }
   if (dirty.size) later([...dirty][0]);
-  const differs = Object.keys(saved).filter((k) => mine(k) && here[k] !== saved[k]);
+  const differs = Object.keys(saved).filter((k) => mine(k) && here[k] !== saved[k] && !(k in waiting && waiting[k] === (here[k] ?? null)));
   let again = false;
   try {
     if (!differs.length) { sessionStorage.removeItem('ns2bench.prefs.loaded'); return done(); }

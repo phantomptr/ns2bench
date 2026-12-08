@@ -599,3 +599,32 @@ test('keep the console awake: off by default, a switch under the shared controll
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+test('a choice made just before a reload survives a save that lands late', async () => {
+  const { p, ctx } = await page();
+  // the save is held back: the reloaded page reads the file before it lands
+  let hold = false;
+  await ctx.route('**/api/prefs', async (route) => {
+    if (hold && route.request().method() === 'POST') await new Promise((r) => setTimeout(r, 2500));
+    await route.continue().catch(() => {});
+  });
+  await p.click('#btn-settings');
+  await p.click('[data-tab="appearance"]');
+  // the file already holds another size (the race only matters then)
+  await p.click('[data-scale="1.1"]');
+  await waitFor(async () => Object.values(await (await fetch(`${BASE}/api/prefs`)).json()).includes('1.1'));
+  hold = true;
+  await p.click('[data-scale="1.25"]');
+  await p.waitForTimeout(700);           // its save is on its way (held back), not in the file yet
+  await p.reload();
+  await p.waitForFunction(() => window.__ns2benchPrefs === 'ready', null, { timeout: 15000 });
+  assert.equal(await p.evaluate(() => document.documentElement.style.zoom), '1.25');
+  // and the file gets it in the end
+  await waitFor(async () => Object.values(await (await fetch(`${BASE}/api/prefs`)).json()).includes('1.25'));
+  await ctx.unroute('**/api/prefs');
+  await p.click('#btn-settings'); await p.click('[data-tab="appearance"]');
+  await p.click('[data-scale="1"]');
+  assert.equal(await p.evaluate(() => document.documentElement.style.zoom), '');
+  await waitFor(async () => !Object.values(await (await fetch(`${BASE}/api/prefs`)).json()).includes('1.25'));
+  await ctx.close();
+});
