@@ -182,14 +182,20 @@ function addTile() {
 }
 
 // Refresh the thumbnails' pictures every 2 s (only while they're on screen, the page is visible
-// and the console has a picture: no requests for a console that sends none).
+// and the console has a picture: no requests for a console that sends none). A sleeping
+// console's tile only every 30 s: it shows the card's "No Signal" screen.
 let refreshing = false;
+const asleepPic = new Map();          // console -> when its picture was last fetched while asleep
 function refreshPictures() {
   if (refreshing || document.hidden || $('#console-bar')?.hidden || stripStyle === 'names') return;
   refreshing = true;
   const imgs = [...document.querySelectorAll('.console-thumb img')].filter((i) => {
     const c = consoles.find((x) => x.id === i.dataset.console);
-    return c?.video_status?.age_s != null && c.video_status.age_s < 3;
+    if (!(c?.video_status?.age_s != null && c.video_status.age_s < 3)) return false;
+    if (c.power?.state !== 'asleep') { asleepPic.delete(c.id); return true; }
+    if (performance.now() - (asleepPic.get(c.id) ?? -Infinity) < 30000) return false;
+    asleepPic.set(c.id, performance.now());
+    return true;
   });
   let left = imgs.length;
   if (!left) { refreshing = false; return; }

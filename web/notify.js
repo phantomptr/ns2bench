@@ -10,7 +10,7 @@ const store = {
   set(k, v) { try { localStorage.setItem(`ns2bench.notify.${k}`, String(v)); } catch { /* private mode */ } },
 };
 export const KINDS = {
-  bridge: ['Bridge connected', 'Bridge disconnected'],
+  bridge: ['Bridge connected', 'Bridge disconnected', 'Bridge not answering'],
   video: ['No picture', 'Picture is back'],
   tasks: ['Test passed', 'Test failed', 'Clip saved'],
   agent: ['An agent is driving'],

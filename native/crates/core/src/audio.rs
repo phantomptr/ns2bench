@@ -43,6 +43,8 @@ pub struct AudioHub {
     keep_s: f64,
     /// Bumped when the capture settings change: the running capture stops and starts again.
     generation: std::sync::atomic::AtomicU64,
+    /// The console is asleep: its sound device is closed (open, it also keeps the computer awake).
+    paused: std::sync::atomic::AtomicBool,
 }
 
 impl AudioHub {
@@ -50,7 +52,7 @@ impl AudioHub {
         let (tx, _) = broadcast::channel(64);
         Arc::new(AudioHub {
             enabled: cfg.and_then(|c| c["enabled"].as_bool()).unwrap_or(true),
-            tx, st: Mutex::default(), ring: Mutex::default(), keep_s, generation: 0.into(),
+            tx, st: Mutex::default(), ring: Mutex::default(), keep_s, generation: 0.into(), paused: false.into(),
         })
     }
 
@@ -71,6 +73,16 @@ impl AudioHub {
         self.generation.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     }
 
+    /// Close the sound device while its console sleeps, and open it again when it wakes.
+    pub fn set_paused(&self, on: bool) {
+        if self.paused.swap(on, std::sync::atomic::Ordering::Relaxed) != on && on { self.restart(); }
+    }
+
+    /// Nothing audible for at least this long (or never).
+    pub fn silent_for(&self, d: Duration) -> bool {
+        self.st.lock().unwrap().last_sound.is_none_or(|t| crate::logs::now() - t >= d.as_secs_f64())
+    }
+
     fn error(&self, e: impl Into<String>) {
         self.st.lock().unwrap().error = Some(e.into());
     }
@@ -82,6 +94,10 @@ impl AudioHub {
         let mut delay = 2u64;
         let mut last = String::new();
         loop {
+            if self.paused.load(std::sync::atomic::Ordering::Relaxed) {
+                { let mut s = self.st.lock().unwrap(); s.level_db = None; s.peak_db = None; }
+                while self.paused.load(std::sync::atomic::Ordering::Relaxed) { tokio::time::sleep(Duration::from_millis(250)).await; }
+            }
             let started = std::time::Instant::now();
             let r = self.clone().once(&video_cfg, &logs).await;
             if started.elapsed() > Duration::from_secs(30) || r.is_ok() { delay = 2; }

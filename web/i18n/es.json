@@ -59,6 +59,7 @@
   "Bridge board (Linux)": "Placa Bridge (Linux)",
   "Bridge connected": "Bridge conectado",
   "Bridge disconnected": "Bridge desconectado",
+  "Bridge not answering": "Bridge no responde",
   "Bridge management can use the computer’s existing LAN. The console’s network is configured separately and must stay isolated from the internet.": "La gestión del Bridge puede usar la LAN existente del equipo. La red de la consola se configura por separado y debe permanecer aislada de internet.",
   "Bridge port": "Puerto del Bridge",
   "Bridge token file": "Archivo de token del Bridge",

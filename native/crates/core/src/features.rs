@@ -80,26 +80,72 @@ pub async fn keep_awake(b: Arc<crate::Bench>) {
     }
 }
 
+/// How long the picture must have been dark and unchanged, with no sound and no input, before
+/// its capture goes on standby. (A dark scene in a game moves, sounds or is being played.)
+const STANDBY_AFTER: Duration = Duration::from_secs(60);
+/// A console whose card stopped sending is still taken for asleep this long.
+const ASLEEP_KEPT: Duration = Duration::from_secs(600);
+
+/// Decides when a capture goes on standby and when it comes back (see `watch_power`).
+#[derive(Default)]
+struct Standby { last: Option<image::GrayImage>, still_since: Option<std::time::Instant> }
+
+impl Standby {
+    /// One look at the picture. `quiet`: no sound, and no input to this console, for STANDBY_AFTER.
+    fn step(&mut self, now: std::time::Instant, img: image::GrayImage, asleep: bool, quiet: bool) -> bool {
+        let same = self.last.as_ref().is_some_and(|l| l.dimensions() == img.dimensions() && crate::calib::diff(l, &img) < 2.0);
+        self.last = Some(img);
+        if !(asleep && same) { self.still_since = None; return false; }
+        // (both minutes run side by side: still, and quiet)
+        now.duration_since(*self.still_since.get_or_insert(now)) >= STANDBY_AFTER && quiet
+    }
+}
+
 /// Is the console on or asleep? Told by its picture: a sleeping console sends no picture, and its
 /// capture card then shows black or its own "No Signal" screen (frames still come). Dark for 8
 /// seconds is asleep (a fade to black in a game is shorter); any picture is on. A console that is
 /// switched off looks the same as one asleep. Every 2 seconds, from a small grey copy of the
 /// latest frame (no colour, no full decode). The controller's console's state also goes to the
 /// Bridge connection, which then knows a lost Bridge is the console sleeping, not a fault.
+/// Asleep for a minute, its capture goes on standby: two pictures a second, no live-view encoding,
+/// the sound device closed. Each of those pictures is looked at, so a console that wakes (or an
+/// input to it) is back at full speed within about half a second.
 async fn watch_power(b: Arc<crate::Bench>, c: Arc<crate::console::Console>) {
     let mut dark_since: Option<std::time::Instant> = None;
+    let mut standby = Standby::default();
+    let mut frames = c.frames.latest.subscribe();
     loop {
-        tokio::time::sleep(Duration::from_secs(2)).await;
+        if c.frames.idle() {
+            frames.borrow_and_update();
+            let _ = tokio::time::timeout(Duration::from_secs(2), frames.changed()).await;
+        } else {
+            tokio::time::sleep(Duration::from_secs(2)).await;
+        }
         let now = std::time::Instant::now();
         let current = c.power.lock().unwrap().0;
-        let state = match c.frames.latest().filter(|f| f.at.elapsed() < Duration::from_secs(3)) {
-            None => { dark_since = None; "unknown" }
-            Some(f) => match crate::calib::small(&f).await {
-                Ok(img) if crate::power::dark(&img) => {
-                    let d = *dark_since.get_or_insert(now);
-                    if now.duration_since(d) >= Duration::from_secs(8) { "asleep" } else { current }
+        let latest = c.frames.latest();
+        let state = match latest.as_ref().filter(|f| f.at.elapsed() < Duration::from_secs(3)) {
+            // (cards stop sending for a while when their console sleeps: that is no news, and
+            // forgetting it made the console "fall asleep" again hundreds of times a day)
+            None => {
+                dark_since = None;
+                if current == "asleep" && latest.is_some_and(|f| f.at.elapsed() < ASLEEP_KEPT) { "asleep" } else { "unknown" }
+            }
+            Some(f) => match crate::calib::small(f).await {
+                Ok(img) => {
+                    let state = if crate::power::dark(&img) {
+                        let d = *dark_since.get_or_insert(now);
+                        if now.duration_since(d) >= Duration::from_secs(8) { "asleep" } else { current }
+                    } else { dark_since = None; "on" };
+                    let here = b.controller_console().is_none_or(|x| x.id == c.id);
+                    let quiet = c.audio.silent_for(STANDBY_AFTER) && !(here && b.hub.idle_for() < STANDBY_AFTER);
+                    let idle = standby.step(now, img, state == "asleep", quiet);
+                    c.audio.set_paused(idle);
+                    if c.frames.set_idle(idle) {
+                        b.logs.debug("bench", format!("{}: {}", c.name(), if idle { "capture on standby while it sleeps" } else { "capture back at full speed" }));
+                    }
+                    state
                 }
-                Ok(_) => { dark_since = None; "on" }
                 Err(_) => current,
             },
         };
@@ -154,11 +200,15 @@ async fn watch_controller(b: Arc<crate::Bench>) {
                 // Looked at again every 20 s: the console may wake while the board stays away.
                 away_since = Some(std::time::Instant::now());
                 let mut console_on = false;
-                for c in b.list() {
+                // (the console it is plugged into, when that is known: another one being on
+                // says nothing about a board whose own console sleeps)
+                let at = b.controller_console().map_or_else(|| b.list(), |c| vec![c]);
+                for c in at {
                     if crate::power::showing_picture(&b, &c.id).await { console_on = true; break; }
                 }
                 if !console_on { continue; }
                 told_away = true;
+                b.hub.backend.status.lock().unwrap().loss_told = true;
                 b.logs.notify("bench", "warn", "Bridge not answering",
                     "NS2Bench Bridge: no answer for 20 s while a console is on. Check the board's network cable and its USB cable to the console (it powers the board)");
             }
@@ -230,7 +280,8 @@ async fn watch_controller(b: Arc<crate::Bench>) {
                 } else {
                     let _ = b.set_controller_on(Some(&a.id));
                 }
-                b.logs.add("bench", format!("controller: the board came back; it stays on {} (the console picked on screen)", a.name()));
+                let text = format!("controller: the board came back; it stays on {} (the console picked on screen)", a.name());
+                if slept { b.logs.debug("bench", text); } else { b.logs.add("bench", text); }
                 continue;
             }
             let _ = b.set_controller_on(None);
@@ -307,9 +358,14 @@ fn detect_step(b: &Arc<crate::Bench>, detector: &mut Option<crate::detect::Detec
     }
 }
 
+/// A picture gone this long is worth a notification. (Longer than it takes to see that the
+/// console went to sleep, which is none.)
+const NO_PICTURE_AFTER: f64 = 15.0;
+
 /// Watch the picture and say when it stops, comes back or runs slow, in plain words.
 async fn watch_health(b: Arc<crate::Bench>, c: Arc<crate::console::Console>) {
     let mut stalled = false;
+    let mut told = false;            // this stall was a notification: so is its end
     let mut slow_since: Option<std::time::Instant> = None;
     let mut slow_logged = false;
     let mut seen_frame = false;
@@ -320,13 +376,23 @@ async fn watch_health(b: Arc<crate::Bench>, c: Arc<crate::console::Console>) {
         let v = c.frames.status();
         let Some(age) = v["age_s"].as_f64() else { continue };
         if !seen_frame { seen_frame = true; b.logs.add("bench", format!("{who}video: first picture received")); }
+        // While the console sleeps its card has no picture to send, only a "No Signal" screen that
+        // may stutter and stop (with every burst of power the console gives its USB port): that
+        // is no fault, and nobody is looking.
+        let asleep = c.power.lock().unwrap().0 == "asleep";
         if age > 5.0 && !stalled {
             stalled = true;
+            b.logs.debug("bench", format!("{who}video: no new picture for {age:.0} s"));
+        }
+        if stalled && !told && !asleep && age > NO_PICTURE_AFTER {
+            told = true;
             b.logs.notify("bench", "warn", "No picture", format!("{who}video: no new picture for {age:.0} s. The console may be asleep, or the HDMI cable or capture card was unplugged; it comes back by itself"));
         } else if age < 1.0 && stalled {
             stalled = false;
-            b.logs.notify("bench", "info", "Picture is back", format!("{who}video: the picture is back"));
+            let text = format!("{who}video: the picture is back");
+            if std::mem::take(&mut told) && !asleep { b.logs.notify("bench", "info", "Picture is back", text); } else { b.logs.debug("bench", text); }
         }
+        if asleep { slow_since = None; slow_logged = false; continue; }
         let want = c.video_cfg.lock().unwrap()["fps"].as_f64().unwrap_or(30.0);
         let fps = v["fps"].as_f64().unwrap_or(0.0);
         if !stalled && fps > 0.0 && fps < want * 0.5 {
@@ -806,5 +872,29 @@ mod redact_tests {
         let mut u = serde_json::json!({"network":{"helper":{"url":"http://me:pw@10.0.0.2:7632"}}});
         super::redact(&mut u);
         assert_eq!(u["network"]["helper"]["url"], "http://***@10.0.0.2:7632");
+    }
+}
+
+#[cfg(test)]
+mod standby_tests {
+    use super::*;
+    use image::{GrayImage, Luma};
+
+    #[test]
+    fn standby_only_for_a_still_dark_quiet_picture_and_back_at_once() {
+        let t = std::time::Instant::now();
+        let at = |s: u64| t + Duration::from_secs(s);
+        let dark = GrayImage::from_pixel(160, 90, Luma([8]));
+        let mut moved = dark.clone();
+        for y in 0..15 { for x in 0..20 { moved.put_pixel(x, y, Luma([30])); } }
+        let mut s = Standby::default();
+        for i in 0..=30 { assert!(!s.step(at(i * 2), dark.clone(), true, true), "not before a minute ({i})"); }
+        assert!(s.step(at(64), dark.clone(), true, true), "asleep, still and quiet for a minute");
+        assert!(!s.step(at(65), moved.clone(), true, true), "something moved in the dark: full speed at once");
+        assert!(!s.step(at(66), moved.clone(), true, true), "and a minute again before the next standby");
+        assert!(s.step(at(130), moved.clone(), true, true));
+        assert!(!s.step(at(131), moved.clone(), true, false), "input or sound");
+        assert!(s.step(at(133), moved.clone(), true, true), "quiet again: it was still all along");
+        assert!(!s.step(at(134), moved, false, true), "awake");
     }
 }

@@ -49,10 +49,8 @@ pub fn codec_string(au: &[u8]) -> Option<String> {
 
 /// Called by the capture source for every H.264 access unit.
 pub fn push(hub: &crate::video::FrameHub, au: Bytes) {
-    if is_keyframe(&au) {
-        *hub.h264_config.lock().unwrap() = Some(au.clone());
-    }
-    let _ = hub.h264.send(au);
+    let key = is_keyframe(&au);
+    hub.push_h264(au, key);
 }
 
 /// Non-macOS sources start their own H.264 output here (see video.rs); nothing to do on macOS.
@@ -67,6 +65,7 @@ pub async fn ws_video(State(b): State<S>, ws: WebSocketUpgrade) -> Response {
 async fn video_socket(c: std::sync::Arc<crate::console::Console>, sock: WebSocket) {
     let (mut tx, mut rx) = sock.split();
     let mut aus = c.frames.h264.subscribe();
+    let _viewer = c.frames.watch_h264();      // (encoded only while someone watches)
     // drain client messages (close/pings)
     let mut reader = tokio::spawn(async move { while let Some(Ok(_)) = rx.next().await {} });
     let mut started = false;

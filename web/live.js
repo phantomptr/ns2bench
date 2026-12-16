@@ -8,17 +8,18 @@ export function startLive(img, onMode = () => {}) {
   canvas.hidden = true;
   img.after(canvas);
   const ctx = canvas.getContext('2d', { alpha: false, desynchronized: true });
-  let ws = null, dec = null, mode = 'mjpeg', failures = 0, ts = 0, latest = null, needKey = false, retry = 0, painting = false;
+  let ws = null, dec = null, mode = 'mjpeg', failures = 0, ts = 0, latest = null, needKey = false, retry = 0, painting = false, away = false, awayTimer = 0;
 
   const mjpeg = (why) => {
     if (mode !== 'mjpeg') console.info('[live] MJPEG fallback:', why);
     mode = 'mjpeg';
     canvas.hidden = true; img.hidden = false;
-    if (!img.src.includes('stream.mjpg')) img.src = authURL(`/stream.mjpg?r=${Date.now()}`);
+    // (a hidden page downloads nothing: app.js asks for it when the page is shown again)
+    if (!img.src.includes('stream.mjpg') && !document.hidden) img.src = authURL(`/stream.mjpg?r=${Date.now()}`);
     onMode(mode);
   };
 
-  // One paint loop at a time (each reconnect used to start another).
+  // One paint per new picture (a sleeping console sends none: nothing runs then).
   const paint = () => {
     if (latest) {
       if (canvas.width !== latest.displayWidth || canvas.height !== latest.displayHeight) {
@@ -27,8 +28,7 @@ export function startLive(img, onMode = () => {}) {
       ctx.drawImage(latest, 0, 0);
       latest.close(); latest = null;
     }
-    painting = mode === 'h264';
-    if (painting) requestAnimationFrame(paint);
+    painting = false;
   };
   const release = () => {
     if (dec && dec.state !== 'closed') dec.close();
@@ -43,13 +43,17 @@ export function startLive(img, onMode = () => {}) {
     if (!ok.supported) throw new Error(`codec ${init.codec} unsupported`);
     dec?.state !== 'closed' && dec?.close();
     dec = new VideoDecoder({
-      output: (f) => { latest?.close(); latest = f; },   // only the newest frame is painted
+      output: (f) => {                                   // only the newest frame is painted
+        latest?.close(); latest = f;
+        if (!painting) { painting = true; requestAnimationFrame(paint); }
+      },
       error: (e) => { console.warn('[live] decoder', e); ws?.close(); },
     });
     dec.configure(config);
   }
 
   function connect() {
+    if (away) return;                                     // connected again when the page is shown
     if (!('VideoDecoder' in window)) return mjpeg('browser has no WebCodecs');
     let configured = false;
     // Frames that arrive while the decoder is being set up (the engine sends a keyframe right
@@ -74,7 +78,6 @@ export function startLive(img, onMode = () => {}) {
         mode = 'h264'; img.hidden = true; canvas.hidden = false;
         img.removeAttribute('src');                         // stop the MJPEG download
         onMode(mode);
-        if (!painting) { painting = true; requestAnimationFrame(paint); }
         const waiting = early; early = [];
         for (const d of waiting) feed(d);
         return;
@@ -107,6 +110,26 @@ export function startLive(img, onMode = () => {}) {
       retry = setTimeout(connect, Math.min(15000, 1000 * ++failures));
     };
   }
+
+  // Hidden for 10 s: hang up, so the engine stops encoding and sending what nobody sees. Shown
+  // again, the MJPEG picture fills in until the first keyframe (what the canvas held is old).
+  const visibility = () => {
+    clearTimeout(awayTimer);
+    if (document.hidden) {
+      awayTimer = setTimeout(() => {
+        away = true;
+        clearTimeout(retry);
+        if (ws) { ws.onclose = null; ws.close(); ws = null; }
+        release();
+      }, 10000);
+    } else if (away) {
+      away = false; failures = 0;
+      mjpeg('page shown again');
+      connect();
+    }
+  };
+  document.addEventListener('visibilitychange', visibility);
+  visibility();
 
   connect();
   return {

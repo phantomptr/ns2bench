@@ -59,6 +59,7 @@
   "Bridge board (Linux)": "Плата Bridge (Linux)",
   "Bridge connected": "Bridge подключён",
   "Bridge disconnected": "Bridge отключён",
+  "Bridge not answering": "Bridge не отвечает",
   "Bridge management can use the computer’s existing LAN. The console’s network is configured separately and must stay isolated from the internet.": "Для управления Bridge можно использовать существующую LAN компьютера. Сеть консоли настраивается отдельно и должна быть изолирована от интернета.",
   "Bridge port": "Порт Bridge",
   "Bridge token file": "Файл токена Bridge",

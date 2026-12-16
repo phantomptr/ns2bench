@@ -180,6 +180,11 @@ pub struct BackendStatus {
     /// The sleep (its start) already said to have taken the Bridge with it: said once a sleep.
     #[serde(skip)]
     pub sleep_told: Option<Instant>,
+    /// The person was notified that the Bridge is gone ("Bridge not answering", said by
+    /// crate::features::watch_controller): its return is then worth a notification too.
+    /// Any other return (a console that woke, a blip, the start) is only a log line.
+    #[serde(skip)]
+    pub loss_told: bool,
 }
 
 pub struct Backend {
@@ -243,6 +248,9 @@ fn spawn_backend(cfg: &Value, logs: LogHub, on_connect: mpsc::UnboundedSender<()
     Backend { status, tx: Mutex::new(tx), worker: Mutex::new(worker), on_connect: notify }
 }
 
+/// How often a Bridge that went away with its sleeping console is looked for.
+const ASLEEP_RETRY: Duration = Duration::from_secs(5);
+
 async fn run_board(
     link: crate::transport::Link,
     token: Option<String>,
@@ -281,9 +289,11 @@ async fn run_board(
                     .unwrap_or_else(|| vec!["pad".into(), "kbd".into()]);
                 let text = format!("NS2Bench Bridge connected: {} usb={} mode={} devices={}",
                     link.describe(), s.usb.clone().unwrap_or_default(), s.usb_mode.clone().unwrap_or_default(), s.devices.join(","));
-                // (a notification only for a real return: while a sleeping console powers the
-                // board in short bursts, each of its minute-long visits is just a log line)
-                if short_drops == 0 { logs.notify("bench", "info", "Bridge connected", text); } else { logs.add("bench", text); }
+                // (a notification only when its loss was one, and not for the minute-long visits
+                // of a board whose console powers it in bursts: see the two-minute check below)
+                if s.console_asleep.is_some() { logs.debug("bench", text); }
+                else if s.loss_told && short_drops == 0 { s.loss_told = false; logs.notify("bench", "info", "Bridge connected", text); }
+                else { logs.add("bench", text); }
             }
             log_seq = h["log_seq"].as_u64().unwrap_or(0).saturating_sub(50);
             delay = Duration::from_millis(300);
@@ -316,7 +326,14 @@ async fn run_board(
                         // held for two minutes is the real return: said once, now.
                         if short_drops > 0 && up_since.is_some_and(|t| t.elapsed() >= Duration::from_secs(120)) {
                             short_drops = 0;
-                            logs.notify("bench", "info", "Bridge connected", format!("NS2Bench Bridge is back and staying connected: {}", link.describe()));
+                            let text = format!("NS2Bench Bridge is back and staying connected: {}", link.describe());
+                            let mut s = status.lock().unwrap();
+                            // (a sleeping console can keep the board powered for minutes: nothing came back)
+                            let (told, asleep) = (std::mem::take(&mut s.loss_told), s.console_asleep.is_some());
+                            drop(s);
+                            if asleep { logs.debug("bench", text); }
+                            else if told { logs.notify("bench", "info", "Bridge connected", text); }
+                            else { logs.add("bench", text); }
                         }
                         if last_pong.elapsed() >= Duration::from_secs(3) {
                             bail!("NS2Bench Bridge heartbeat timed out; reconnecting");
@@ -346,6 +363,9 @@ async fn run_board(
                             // the difference between the board's "now" and ours
                             let ours = crate::logs::now();
                             let shift = m["now"].as_f64().map_or(0.0, |b| ours - b);
+                            // (the board boots again at every power burst of a sleeping console:
+                            // the same start-up lines hundreds of times a day, details then)
+                            let asleep = status.lock().unwrap().console_asleep.is_some();
                             for e in entries {
                                 let seq = e[0].as_u64().unwrap_or(0);
                                 log_seq = log_seq.max(seq);
@@ -353,7 +373,9 @@ async fn run_board(
                                 // (an older Bridge stamps with a wall clock that jumps during boot: a line that
                                 // lands weeks away or in the future is given the time it arrived)
                                 let t = e[1].as_f64().map(|t| t + shift).filter(|t| *t <= ours + 5.0 && *t > ours - 14.0 * 86400.0);
-                                logs.add_guess(src, e[3].as_str().unwrap_or(""), t);
+                                let text = e[3].as_str().unwrap_or("");
+                                let level = crate::logs::guess_level(text);
+                                logs.add_full(src, text, t, if asleep && level == "info" { "debug" } else { level });
                             }
                         } else if m["stays"] == true {
                             // a newer Bridge switches without restarting: no disconnect to expect
@@ -432,6 +454,12 @@ async fn run_board(
         if wrong_token { tokio::time::sleep(Duration::from_secs(10)).await; }
         tokio::time::sleep(delay).await;
         delay = (delay * 2).min(Duration::from_millis(500));
+        // The console that powers the board is asleep: nothing to hurry for. Asked every 5 s
+        // instead of twice a second, and at once when its picture is back.
+        let waited = Instant::now();
+        while waited.elapsed() < ASLEEP_RETRY && status.lock().unwrap().console_asleep.is_some() {
+            tokio::time::sleep(Duration::from_millis(250)).await;
+        }
     }
 }
 
@@ -1070,6 +1098,34 @@ pub(crate) mod tests {
         task.abort();
         drop(tx);
         assert!(matches!(recovered, Ok(Some(()))), "replacement board did not become ready");
+    }
+
+    /// The console powers the board: asleep, it comes and goes all day. Only a return from a loss
+    /// the person was told about is a notification.
+    #[tokio::test]
+    async fn only_a_return_from_a_loss_that_was_told_is_a_notification() {
+        async fn connect_with(set: impl FnOnce(&mut BackendStatus)) -> Vec<crate::logs::Entry> {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let (_tx, rx) = mpsc::unbounded_channel();
+            let (connected, mut events) = mpsc::unbounded_channel();
+            let mut st = BackendStatus::default();
+            set(&mut st);
+            let logs = LogHub::new(None);
+            let task = tokio::spawn(run_board(crate::transport::Link::Tcp { host: "127.0.0.1".into(), port },
+                None, rx, Arc::new(Mutex::new(st)), logs.clone(), connected));
+            let (mut s, _) = listener.accept().await.unwrap();
+            s.write_all(b"{\"ok\":\"ready\",\"udc\":\"configured\"}\n").await.unwrap();
+            events.recv().await.unwrap();
+            task.abort();
+            logs.all().into_iter().filter(|e| e.text.contains("Bridge connected")).collect()
+        }
+        let start = connect_with(|_| {}).await;
+        assert!(start.len() == 1 && start[0].notify.is_none() && start[0].level == "info", "{start:?}");
+        let told = connect_with(|s| s.loss_told = true).await;
+        assert_eq!(told[0].notify.as_deref(), Some("Bridge connected"));
+        let asleep = connect_with(|s| { s.loss_told = true; s.console_asleep = Some(("Switch 2".into(), Instant::now())); }).await;
+        assert!(asleep[0].notify.is_none() && asleep[0].level == "debug", "{asleep:?}");
     }
 
     #[test]

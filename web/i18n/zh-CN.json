@@ -59,6 +59,7 @@
   "Bridge board (Linux)": "Bridge 开发板（Linux）",
   "Bridge connected": "Bridge 已连接",
   "Bridge disconnected": "Bridge 已断开",
+  "Bridge not answering": "Bridge 无响应",
   "Bridge management can use the computer’s existing LAN. The console’s network is configured separately and must stay isolated from the internet.": "Bridge 管理可使用电脑现有的局域网。主机网络需单独配置，并且必须与互联网隔离。",
   "Bridge port": "Bridge 端口",
   "Bridge token file": "Bridge 令牌文件",

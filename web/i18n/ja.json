@@ -59,6 +59,7 @@
   "Bridge board (Linux)": "Bridge ボード（Linux）",
   "Bridge connected": "Bridge が接続されました",
   "Bridge disconnected": "Bridge が切断されました",
+  "Bridge not answering": "Bridge が応答しません",
   "Bridge management can use the computer’s existing LAN. The console’s network is configured separately and must stay isolated from the internet.": "Bridge の管理にはコンピューターの既存の LAN を使用できます。本体のネットワークは別途設定し、インターネットから隔離しておく必要があります。",
   "Bridge port": "Bridge ポート",
   "Bridge token file": "Bridge トークンファイル",

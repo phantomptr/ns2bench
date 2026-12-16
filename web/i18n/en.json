@@ -84,6 +84,7 @@
   "Bridge connected": "Bridge connected",
   "Bridge disconnected": "Bridge disconnected",
   "Bridge management can use the computer’s existing LAN. The console’s network is configured separately and must stay isolated from the internet.": "Bridge management can use the computer’s existing LAN. The console’s network is configured separately and must stay isolated from the internet.",
+  "Bridge not answering": "Bridge not answering",
   "Bridge port": "Bridge port",
   "Bridge token file": "Bridge token file",
   "Bug report saved to your Downloads folder.": "Bug report saved to your Downloads folder.",

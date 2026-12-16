@@ -35,8 +35,9 @@ pub async fn run(b: &Bench, probe: bool) -> Value {
         _ => {
             let want = b.target().map(|c| c.video_cfg.lock().unwrap()["fps"].as_f64().unwrap_or(30.0)).unwrap_or(30.0);
             let fps = v["fps"].as_f64().unwrap_or(0.0);
-            let ok = fps >= want * 0.75;
-            out.push(check("video", if ok { "ok" } else { "warn" }, format!("{} {fps} fps (asked {want})", v["source"].as_str().unwrap_or("?")),
+            let idle = v["idle"] == true;
+            let ok = idle || fps >= want * 0.75;
+            out.push(check("video", if ok { "ok" } else { "warn" }, if idle { "on standby while the console sleeps".into() } else { format!("{} {fps} fps (asked {want})", v["source"].as_str().unwrap_or("?")) },
                 if ok { "" } else { "Another app may own the card format (OBS), or the machine is busy." }));
         }
     }

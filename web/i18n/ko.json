@@ -59,6 +59,7 @@
   "Bridge board (Linux)": "Bridge 보드 (Linux)",
   "Bridge connected": "Bridge 연결됨",
   "Bridge disconnected": "Bridge 연결 끊김",
+  "Bridge not answering": "Bridge 응답 없음",
   "Bridge management can use the computer’s existing LAN. The console’s network is configured separately and must stay isolated from the internet.": "Bridge 관리는 컴퓨터의 기존 LAN을 사용할 수 있습니다. 본체 네트워크는 별도로 설정되며 인터넷과 격리되어야 합니다.",
   "Bridge port": "Bridge 포트",
   "Bridge token file": "Bridge 토큰 파일",

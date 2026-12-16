@@ -9,6 +9,7 @@
 //   ns2capture snap   <video> <out.png|out.jpg>
 //   ns2capture stream <video> <fps> <quality> [width height] ([u32 len][jpeg] to stdout)
 //   ns2capture stream2 ...same args...  ([u8 kind][u32 len][data]: 1 = JPEG, 2 = H.264 Annex B access unit)
+//       stdin, one line at each change: "full|idle h264|jpeg" (idle: 2 frames a second, no H.264)
 //   ns2capture record <video> <audioUniqueID|-> <seconds> <out.mov>
 //   ns2capture ocr [fast]       (image bytes on stdin -> JSON lines with text, confidence, box)
 //   ns2capture audio <audioUniqueID|name>   (48 kHz stereo s16le PCM to stdout, shared with OBS)
@@ -199,6 +200,17 @@ final class Streamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     var h264: VTCompressionSession?
     var h264Size = (0, 0)
     var h264Failed = false
+    // What the engine asked for (changed on the stream queue, like everything the frames read).
+    var idle = false, h264On = true, keyNext = false, idleNext = 0.0
+    func want(_ line: String) {
+        let w = line.split(separator: " ")
+        guard w.count == 2 else { return }
+        let (wasSending, nowIdle) = (h264On && !idle, w[0] == "idle")
+        idle = nowIdle; h264On = w[1] == "h264"
+        // (a viewer can only start, or go on after a gap, from a keyframe)
+        if !wasSending && h264On && !idle { keyNext = true }
+        idleNext = 0
+    }
     init(fps: Double, quality: Double, typed: Bool = false) {
         interval = 1.0 / fps; self.quality = quality; self.typed = typed
     }
@@ -216,7 +228,8 @@ final class Streamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
         // (the card's real rate decides, also when another app changes it later: clearly faster
         // than asked is thinned out, at or under the asked rate every frame is kept)
         throttle = delivered + lost > asked * 1.1
-        if now - saidAt > 60 {
+        // (a sleeping console's card stutters, and its picture isn't wanted at full speed)
+        if !idle && now - saidAt > 60 {
             if lost >= 1 && delivered + lost >= asked * 0.9 {
                 saidAt = now
                 FileHandle.standardError.write(String(format: "ns2capture: this computer could not keep up: %.0f of %.0f frames a second were skipped\n", lost, delivered + lost).data(using: .utf8)!)
@@ -265,9 +278,11 @@ final class Streamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     }
 
     func encodeH264(_ px: CVPixelBuffer, pts: CMTime) {
-        guard let s = h264Session(for: px, fps: 1.0 / interval) else { return }
+        guard h264On, !idle, let s = h264Session(for: px, fps: 1.0 / interval) else { return }
+        let force = keyNext ? [kVTEncodeFrameOptionKey_ForceKeyFrame: kCFBooleanTrue!] as CFDictionary : nil
+        keyNext = false
         VTCompressionSessionEncodeFrame(s, imageBuffer: px, presentationTimeStamp: pts, duration: .invalid,
-                                        frameProperties: nil, infoFlagsOut: nil) { [weak self] st, _, enc in
+                                        frameProperties: force, infoFlagsOut: nil) { [weak self] st, _, enc in
             guard st == noErr, let enc, let self, let au = Streamer.annexB(enc) else { return }
             self.emit(au, kind: 2)
         }
@@ -332,7 +347,10 @@ final class Streamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
         // doesn't add up; a frame may be up to a quarter interval early.
         let now = CACurrentMediaTime()
         got += 1
-        if throttle {
+        if idle {
+            if now < idleNext { report(now); return }
+            idleNext = now + 0.49
+        } else if throttle {
             if next == 0 { next = now }
             if now < next - interval * 0.25 { report(now); return }
             next = max(next + interval, now - interval)
@@ -435,6 +453,10 @@ case "stream" where (5...8).contains(args.count) && args.count != 6, "stream2" w
     keep = s
     let streamQueue = DispatchQueue(label: "stream")
     o.setSampleBufferDelegate(s, queue: streamQueue)
+    if args[1] == "stream2" {
+        // (its end says nothing: started by hand, there is no one to ask for anything)
+        Thread.detachNewThread { while let line = readLine() { streamQueue.async { s.want(line) } } }
+    }
     session.addOutput(o)
     session.startRunning()
     // macOS resets the device format to the session preset when the input is added,

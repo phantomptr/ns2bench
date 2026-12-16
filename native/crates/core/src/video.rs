@@ -26,10 +26,26 @@ pub struct Frame {
     pub jpeg: Bytes,
 }
 
+/// What is asked of a capture right now (the macOS helper is told; other sources are thinned out
+/// in the hub).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Want {
+    /// The console is asleep: two pictures a second are enough to see it wake.
+    pub idle: bool,
+    /// Someone watches the H.264 live view: without a viewer it isn't encoded.
+    pub h264: bool,
+}
+
+/// While idle, pictures closer together than this are dropped (the helper sends one every 500 ms).
+const IDLE_GAP: Duration = Duration::from_millis(400);
+
 pub struct FrameHub {
+    pub want: watch::Sender<Want>,
+    /// H.264 was left out (idle): the next one passed on must be a keyframe.
+    h264_gap: std::sync::atomic::AtomicBool,
+    h264_viewers: Mutex<usize>,
     pub latest: watch::Sender<Option<Frame>>,
     pub h264: broadcast::Sender<Bytes>,
-    pub h264_config: Mutex<Option<Bytes>>, // last SPS/PPS + IDR access unit, for late joiners
     times: Mutex<VecDeque<Instant>>,
     pub error: Mutex<Option<String>>,
     pub source: Mutex<Option<String>>,
@@ -44,14 +60,48 @@ impl FrameHub {
         let (latest, _) = watch::channel(None);
         let (h264, _) = broadcast::channel(256);
         Arc::new(FrameHub {
-            latest, h264, h264_config: Mutex::new(None), times: Mutex::new(VecDeque::new()),
+            latest, h264, times: Mutex::new(VecDeque::new()),
             error: Mutex::new(None), source: Mutex::new(None), seq: Mutex::new(0),
             mjpeg_passthrough: false.into(),
+            want: watch::channel(Want { idle: false, h264: false }).0, h264_gap: false.into(), h264_viewers: Mutex::new(0),
         })
+    }
+
+    pub fn idle(&self) -> bool { self.want.borrow().idle }
+
+    /// Standby on or off. True when that changed something.
+    pub fn set_idle(&self, on: bool) -> bool {
+        self.want.send_if_modified(|w| { let changed = w.idle != on; w.idle = on; changed })
+    }
+
+    /// Someone starts watching the H.264 live view; until the returned guard is dropped.
+    pub fn watch_h264(self: &Arc<Self>) -> H264Viewer {
+        self.count_viewer(1);
+        H264Viewer(self.clone())
+    }
+    fn count_viewer(&self, by: isize) {
+        // (one lock over count and flag: a viewer leaving while another arrives can't turn it off)
+        let mut n = self.h264_viewers.lock().unwrap();
+        *n = n.saturating_add_signed(by);
+        let on = *n > 0;
+        self.want.send_if_modified(|w| { let changed = w.h264 != on; w.h264 = on; changed });
+    }
+
+    /// One H.264 access unit from the source, for the viewers. None reach them while idle; after
+    /// that they go on from a keyframe (a delta without the frames before it decodes to a smear).
+    pub fn push_h264(&self, au: Bytes, keyframe: bool) {
+        use std::sync::atomic::Ordering::Relaxed;
+        if self.idle() { self.h264_gap.store(true, Relaxed); return; }
+        if self.h264_gap.load(Relaxed) {
+            if !keyframe { return; }
+            self.h264_gap.store(false, Relaxed);
+        }
+        let _ = self.h264.send(au);
     }
 
     pub fn push(&self, jpeg: Bytes) {
         let now = Instant::now();
+        if self.idle() && self.latest.borrow().as_ref().is_some_and(|f| now.duration_since(f.at) < IDLE_GAP) { return; }
         {
             let mut t = self.times.lock().unwrap();
             t.push_back(now);
@@ -83,9 +133,17 @@ impl FrameHub {
             "age_s": f.as_ref().map(|f| (f.at.elapsed().as_secs_f64() * 100.0).round() / 100.0),
             "error": *self.error.lock().unwrap(),
             "h264_viewers": self.h264.receiver_count(),
+            "idle": self.idle(),
         })
     }
 }
+
+pub struct H264Viewer(Arc<FrameHub>);
+impl Drop for H264Viewer { fn drop(&mut self) { self.0.count_viewer(-1); } }
+
+/// A task that ends with whoever started it.
+struct Abort(Option<tokio::task::JoinHandle<()>>);
+impl Drop for Abort { fn drop(&mut self) { if let Some(h) = &self.0 { h.abort(); } } }
 
 // ------------------------------------------------------------------ ffmpeg
 
@@ -304,9 +362,19 @@ async fn run_avf(cfg: &Value, hub: &FrameHub, logs: &LogHub) -> Result<()> {
         args.push(w.to_string());
         args.push(h.to_string());
     }
-    let mut child = Command::new(&helper).args(&args).stdout(std::process::Stdio::piped())
+    let mut child = Command::new(&helper).args(&args).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped()).kill_on_drop(true).spawn()?;
     let mut out = child.stdout.take().unwrap();
+    // what to send, now and at every change, one line each
+    let (mut ctl, mut want) = (child.stdin.take().unwrap(), hub.want.subscribe());
+    let _control = Abort(Some(tokio::spawn(async move {
+        use tokio::io::AsyncWriteExt;
+        loop {
+            let w = *want.borrow_and_update();
+            let line = format!("{} {}\n", if w.idle { "idle" } else { "full" }, if w.h264 { "h264" } else { "jpeg" });
+            if ctl.write_all(line.as_bytes()).await.is_err() || want.changed().await.is_err() { return; }
+        }
+    })));
     let err = child.stderr.take().unwrap();
     let l2 = logs.clone();
     // its messages as they come (line by line, nothing kept): a chatty helper costs no memory
@@ -439,8 +507,6 @@ async fn run_ffmpeg(cfg: &Value, hub: &Arc<FrameHub>) -> Result<()> {
         }
         None => None,
     };
-    struct Abort(Option<tokio::task::JoinHandle<()>>);
-    impl Drop for Abort { fn drop(&mut self) { if let Some(h) = &self.0 { h.abort(); } } }
     let _h264 = Abort(h264);
     let mut child = quiet(ffmpeg()).args(&args).stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped()).kill_on_drop(true).spawn()
@@ -534,8 +600,10 @@ pub async fn supervise(cfg: Arc<Mutex<Value>>, hub: Arc<FrameHub>, logs: LogHub,
                 }
             }
         }
-        logs.add("bench", format!("video ({name}): {} {}x{}@{} q{}", c["device"].as_str().unwrap_or("default"),
-            c["width"], c["height"], c["fps"], c["quality"]));
+        let start = format!("video ({name}): {} {}x{}@{} q{}", c["device"].as_str().unwrap_or("default"), c["width"], c["height"], c["fps"], c["quality"]);
+        // (a card unplugged for a day is tried 5000 times: after the first failure said once in 10 minutes)
+        let quiet = !said.is_empty() && logs.throttled(&format!("video-retry {start}"), 600.0);
+        if said.is_empty() { logs.add("bench", start); } else if !quiet { logs.debug("bench", start); }
         let started = Instant::now();
         // A hardware H.264 encoder this computer lacks (nvenc without an NVIDIA card) stops the
         // one ffmpeg that also makes the picture: after quick failures, go on without it.
@@ -569,7 +637,7 @@ pub async fn supervise(cfg: Arc<Mutex<Value>>, hub: Arc<FrameHub>, logs: LogHub,
             *hub.error.lock().unwrap() = Some(e.to_string());
             let text = format!("video ({name}): {e}");
             if said != text { logs.error("bench", format!("{text}; retrying in {}s", delay.as_secs())); said = text; }
-            else { logs.debug("bench", format!("{text}; retrying in {}s", delay.as_secs())); }
+            else if !quiet { logs.debug("bench", format!("{text}; retrying in {}s", delay.as_secs())); }
             if !c["h264_encoder"].is_null() && started.elapsed() < Duration::from_secs(10) { h264_failures += 1; }
         } else {
             h264_failures = 0;
@@ -930,6 +998,34 @@ mod alsa_tests {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn standby_thins_pictures_and_h264_goes_on_from_a_keyframe() {
+        use super::{Bytes, FrameHub};
+        let hub = FrameHub::new();
+        let mut aus = hub.h264.subscribe();
+        hub.push(Bytes::from_static(b"1"));
+        hub.push(Bytes::from_static(b"2"));
+        assert_eq!(hub.latest().unwrap().seq, 2);
+        assert!(hub.set_idle(true) && !hub.set_idle(true));
+        for _ in 0..10 { hub.push(Bytes::from_static(b"x")); }
+        assert_eq!(hub.latest().unwrap().seq, 2, "too soon after the last one");
+        std::thread::sleep(super::IDLE_GAP);
+        hub.push(Bytes::from_static(b"3"));
+        assert_eq!(hub.latest().unwrap().seq, 3, "two a second still come");
+        hub.push_h264(Bytes::from_static(b"idle key"), true);
+        hub.set_idle(false);
+        hub.push_h264(Bytes::from_static(b"delta"), false);
+        hub.push_h264(Bytes::from_static(b"key"), true);
+        hub.push_h264(Bytes::from_static(b"delta 2"), false);
+        assert_eq!((&aus.try_recv().unwrap()[..], &aus.try_recv().unwrap()[..]), (&b"key"[..], &b"delta 2"[..]));
+        // encoded only while someone watches
+        let (a, b) = (hub.watch_h264(), hub.watch_h264());
+        drop(a);
+        assert!(hub.want.borrow().h264);
+        drop(b);
+        assert!(!hub.want.borrow().h264);
+    }
+
     #[tokio::test]
     async fn stalled_capture_returns_an_error_for_supervisor_recovery() {
         let (mut reader, _writer) = tokio::io::duplex(64);
