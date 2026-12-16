@@ -6,6 +6,8 @@ What's new in NS2Bench, written for humans.
 
 ## Unreleased
 
+## 0.0.38
+
 - **No more notifications while the console sleeps.** A sleeping Switch turns its USB port on and off all day, and each time you could get "Bridge connected", "No picture" or "Picture is back". Now you are told the Bridge is back only if you were told it was gone, and a sleeping console's picture is left alone. "Bridge not answering" no longer appears because *another* console is on, and the Bridge switch in Settings → Notifications now covers it.
 - **NS2Bench rests while the console sleeps.** After a minute with a dark, unchanging picture, no sound and no input, it looks at the picture twice a second instead of 60 times, stops making the live video, and closes the capture card's sound device (which also kept the computer from going to sleep). Wake the console or press something and it is back at full speed in about half a second; sound can take a moment longer. *(Standby tested with two real capture cards; waking only with a simulated console so far.)*
 - **Less work when nobody is looking.** The live video is made only for the console on screen, and not while the window is hidden.
