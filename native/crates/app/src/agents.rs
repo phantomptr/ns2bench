@@ -81,7 +81,9 @@ impl Agent {
     /// OpenCode has no remove command, and its config is the user's to edit.
     fn remove_args(self) -> Option<Vec<String>> {
         match self {
-            Agent::ClaudeCode => Some(strings(&["mcp", "remove", "--scope", "user", SERVER_NAME])),
+            // (no scope: wherever the entry is. One added by hand in the home folder is "local",
+            // and asking for the "user" one then only failed)
+            Agent::ClaudeCode => Some(strings(&["mcp", "remove", SERVER_NAME])),
             Agent::Codex => Some(strings(&["mcp", "remove", SERVER_NAME])),
             Agent::OpenCode => None,
         }
@@ -423,6 +425,14 @@ fn change(agent: Agent, args: &[String], path: &OsString) -> Result<(), String> 
     }
 }
 
+/// Takes the entry out. Claude Code can have it in several scopes, and then wants one named.
+fn take_out(agent: Agent, args: &[String], path: &OsString) -> Result<(), String> {
+    change(agent, args, path).or_else(|e| match agent {
+        Agent::ClaudeCode => change(agent, &strings(&["mcp", "remove", "--scope", "user", SERVER_NAME]), path).map_err(|_| e),
+        _ => Err(e),
+    })
+}
+
 fn agent_from(id: &str) -> Result<Agent, String> {
     Agent::from_id(id).ok_or_else(|| "unknown_agent".to_string())
 }
@@ -475,7 +485,7 @@ async fn agent_mcp_add(agent: String) -> Result<AgentMcpStatus, String> {
         let mut removed = false;
         if agent.add_refuses_existing() && before.configured {
             if let Some(args) = agent.remove_args() {
-                change(agent, &args, &path)?;
+                take_out(agent, &args, &path)?;
                 removed = true;
             }
         }
@@ -499,7 +509,7 @@ async fn agent_mcp_remove(agent: String) -> Result<AgentMcpStatus, String> {
     let args = agent.remove_args().ok_or("cannot_remove")?;
     tauri::async_runtime::spawn_blocking(move || {
         let path = search_path();
-        change(agent, &args, &path)?;
+        take_out(agent, &args, &path)?;
         Ok(status_of(agent, &path))
     })
     .await

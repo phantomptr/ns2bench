@@ -395,9 +395,11 @@ async fn install(path: &Path, relaunch: bool) -> Result<()> {
     let backup = current.with_extension("ns2bench-backup");
     // The running AppImage is the proof the previous update worked: its backup is spent.
     let _ = std::fs::remove_file(&backup);
-    tokio::fs::copy(path, &stage).await?;
-    std::fs::set_permissions(&stage, std::fs::Permissions::from_mode(0o755))?;
-    std::fs::rename(&current, &backup)?;
+    // (an error, a full disk above all: no half copy stays next to the app)
+    let cleanup = |e: std::io::Error| { let _ = std::fs::remove_file(&stage); e };
+    tokio::fs::copy(path, &stage).await.map_err(cleanup)?;
+    std::fs::set_permissions(&stage, std::fs::Permissions::from_mode(0o755)).map_err(cleanup)?;
+    std::fs::rename(&current, &backup).map_err(cleanup)?;
     if let Err(e) = std::fs::rename(&stage, &current) {
         let _ = std::fs::rename(&backup, &current);
         return Err(e.into());
@@ -570,7 +572,18 @@ pub fn remove_old_downloads() {
         }
     }
     // (the AppImage before the last update: this one started, so that one is spent)
-    if let Some(image) = appimage() { let _ = std::fs::remove_file(image.with_extension("ns2bench-backup")); }
+    if let Some(image) = appimage() {
+        for left in ["ns2bench-backup", "ns2bench-new"] { let _ = std::fs::remove_file(image.with_extension(left)); }
+    }
+    // (macOS: a copy being made ready next to the app when the computer was shut down. Not one of
+    // the last hour: that one may be under way.)
+    if let Some(dir) = std::env::current_exe().ok().and_then(|e| e.ancestors().find(|p| p.extension().is_some_and(|x| x == "app")).and_then(|b| b.parent().map(Path::to_path_buf))) {
+        for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            let ours = e.file_name().to_string_lossy().strip_prefix(".ns2bench-update-").is_some_and(|pid| !pid.is_empty() && pid.bytes().all(|b| b.is_ascii_digit()));
+            let old = e.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|a| a.as_secs() > 3600);
+            if ours && old { let _ = std::fs::remove_dir_all(e.path()); }
+        }
+    }
     for e in std::fs::read_dir(state.join("downloads")).into_iter().flatten().flatten() {
         let name = e.file_name().to_string_lossy().into_owned();
         if name != VERSION && semver::Version::parse(&name).is_ok() && e.path().is_dir() {

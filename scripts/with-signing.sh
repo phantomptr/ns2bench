@@ -10,7 +10,10 @@
 # Without one the command runs unchanged (ad-hoc signing). The certificate is imported
 # into a throwaway keychain that is removed from the search list and deleted afterwards.
 set -eu
-if [ "$(uname)" != Darwin ]; then exec "$@"; fi
+if [ "$(uname)" != Darwin ]; then
+  unset NS2BENCH_SIGNING_P12 NS2BENCH_SIGNING_PASSWORD
+  exec "$@"
+fi
 dir=$(mktemp -d "${TMPDIR:-/tmp}/ns2bench-sign.XXXXXX")
 p12="$dir/id.p12"
 if [ -n "${NS2BENCH_SIGNING_P12:-}" ]; then
@@ -47,4 +50,7 @@ IFS=$nl; security list-keychains -d user -s "$kc" $old; unset IFS
 id=$(security find-identity -p codesigning "$kc" | awk '/^ *1\)/ {print $2; exit}')
 [ -n "$id" ] || { echo "with-signing: no code-signing identity in the certificate" >&2; exit 1; }
 echo "with-signing: signing with certificate $id" >&2
+# (the build runs other people's code, build scripts and packages: it gets the identity to sign
+# with, never the certificate or its password)
+unset NS2BENCH_SIGNING_P12 NS2BENCH_SIGNING_PASSWORD pass
 APPLE_SIGNING_IDENTITY="$id" "$@"

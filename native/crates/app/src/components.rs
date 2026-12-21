@@ -239,6 +239,11 @@ async fn board_install(host: String) -> Result<Value> {
                 bail!("{name} on the board doesn't match what was sent ({} bytes there, {} sent). Run the install again.", got.trim(), body.len());
             }
         }
+        // (the program itself is in use there: the version it answers with tells)
+        let got = ssh(&host, "sync; wc -c < /opt/ns2bench/ns2bench-board", None)?;
+        if got.trim().parse::<usize>().ok() != Some(bin.len()) {
+            bail!("the Bridge program on the board doesn't match what was sent ({} bytes there, {} sent). Run the install again.", got.trim(), bin.len());
+        }
         log.push("verified: the files on the board match".into());
         log.push("done; previous files are kept on the board as *.bak".into());
         Ok(json!({ "message": format!("Installed NS2Bench Bridge {VERSION} on {host}."), "log": log.join("\n") }))

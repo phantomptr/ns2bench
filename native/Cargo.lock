@@ -2624,6 +2624,7 @@ dependencies = [
  "futures",
  "libc",
  "ns2bench-core",
+ "objc2-foundation",
  "rand 0.10.4",
  "reqwest",
  "ring",

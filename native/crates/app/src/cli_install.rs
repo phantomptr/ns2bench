@@ -78,7 +78,10 @@ fn powershell(script: &str) -> std::process::Command {
 /// our folder, written back as an expandable value; then open programs are told it changed.
 #[cfg(windows)]
 fn windows_set_path(add: bool) -> String {
-    let script = r#"$d=$env:NS2BENCH_DIR
+    // (Stop: a PATH that can't be read must never be written back as an empty one)
+    let script = r#"$ErrorActionPreference='Stop'
+$d=$env:NS2BENCH_DIR
+if (-not $d) { throw 'no folder' }
 $k=Get-Item 'HKCU:\Environment'
 $p=$k.GetValue('Path','','DoNotExpandEnvironmentNames')
 $parts=@($p -split ';' | Where-Object { $_ -and ([Environment]::ExpandEnvironmentVariables($_).TrimEnd('\') -ne $d.TrimEnd('\')) })
@@ -123,11 +126,22 @@ fn ours(p: &Path) -> bool {
     if meta.file_type().is_symlink() {
         return std::fs::read_link(p).is_ok_and(|t| t.ends_with(format!("NS2Bench.app/Contents/MacOS/{EXE}")));
     }
-    // An AppImage's files are gone when it exits, so its CLI is copied: same bytes = ours.
-    appimage() && bundled().is_some_and(|b| match (std::fs::read(&b), std::fs::read(p)) {
-        (Ok(a), Ok(c)) => a == c,
-        _ => false,
-    })
+    // An AppImage's files are gone when it exits, so its CLI is copied: the same bytes as this
+    // version's, or as the copy an earlier version made and wrote down.
+    if !appimage() { return false; }
+    let Ok(there) = std::fs::read(p) else { return false };
+    bundled().and_then(|b| std::fs::read(b).ok()).is_some_and(|b| b == there)
+        || std::fs::read_to_string(copy_record()).is_ok_and(|h| h.trim() == digest(&there))
+}
+
+/// The SHA-256 of the CLI an AppImage last copied out.
+#[cfg(not(windows))]
+fn copy_record() -> PathBuf { ns2bench_core::config::state_dir().join("cli-copy.sha256") }
+
+#[cfg(not(windows))]
+fn digest(bytes: &[u8]) -> String {
+    use sha2::Digest;
+    crate::updates::hex(&sha2::Sha256::digest(bytes))
 }
 
 #[cfg(not(windows))]
@@ -199,7 +213,9 @@ pub fn install() -> anyhow::Result<Value> {
             } else {
                 std::os::unix::fs::symlink(&src, &tmp)?;
             }
-            std::fs::rename(&tmp, &dst).inspect_err(|_| { let _ = std::fs::remove_file(&tmp); })
+            std::fs::rename(&tmp, &dst).inspect_err(|_| { let _ = std::fs::remove_file(&tmp); })?;
+            if appimage() { let _ = std::fs::read(&dst).map(|b| std::fs::write(copy_record(), digest(&b))); }
+            Ok(())
         })();
         match direct {
             Ok(()) => {}

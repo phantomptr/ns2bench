@@ -48,6 +48,19 @@ fn load_config_at_start() -> ns2bench_core::Config {
     }
 }
 
+/// macOS stops an app whose window can't be seen for a minute or more at a time ("App Nap"), and
+/// the capture and the Bridge connection with it: the board let go every few minutes, pictures
+/// went missing, and a console that woke wasn't noticed. The bench works in the background, so it
+/// asks to keep running. (The computer itself may still go to sleep.)
+#[cfg(target_os = "macos")]
+fn keep_running_when_hidden() {
+    use objc2_foundation::{ns_string, NSActivityOptions, NSProcessInfo};
+    let activity = NSProcessInfo::processInfo().beginActivityWithOptions_reason(
+        NSActivityOptions::UserInitiatedAllowingIdleSystemSleep, ns_string!("Watching the console and serving agents"));
+    // for as long as the app runs
+    std::mem::forget(activity);
+}
+
 /// The desktop's opener, started with the system's libraries (not an AppImage's bundled ones).
 fn xdg_open() -> std::process::Command {
     let mut c = std::process::Command::new("xdg-open");
@@ -237,6 +250,8 @@ fn main() {
     if attach {
         eprintln!("NS2Bench: attaching to the engine already running at {url}");
     } else {
+        #[cfg(target_os = "macos")]
+        keep_running_when_hidden();
         ns2bench_core::server::set_ui_key(ui_key.clone());
         let c = cfg.clone();
         let engine = tauri::async_runtime::spawn(async move {
@@ -337,6 +352,8 @@ fn main() {
                 #[cfg(target_os = "macos")]
                 tauri::RunEvent::Reopen { .. } => tray::show_main(app),
                 tauri::RunEvent::Exit => {
+                    // nothing stays pressed on the console after the app is gone
+                    tauri::async_runtime::block_on(ns2bench_core::release_before_exit());
                     // closing normally: no "ended unexpectedly" next time (marked first: the
                     // installer below may stop this process)
                     ns2bench_core::report::trace("closed normally");
