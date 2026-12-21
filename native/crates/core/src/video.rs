@@ -44,13 +44,19 @@ const IDLE_GAP: Duration = Duration::from_millis(400);
 pub const REST_AFTER: Duration = Duration::from_secs(600);
 /// How often a closed card is opened for that look: a console woken by hand is noticed within it.
 const LOOK_EVERY: Duration = Duration::from_secs(30);
-/// How long a look lasts once pictures come (a card's first ones are already right).
-const LOOK: Duration = Duration::from_millis(1500);
+/// How long a look lasts once pictures come. A card just opened may show plain black until it has
+/// made up its mind about the signal (a UGREEN MS2130 writes "No Signal" 4.5 s after its first
+/// picture): a shorter look could miss a console that woke.
+const LOOK: Duration = Duration::from_secs(6);
+/// A card opened this recently still changes its dark picture by itself (see `LOOK`).
+const SETTLING: Duration = Duration::from_secs(10);
 
 pub struct FrameHub {
     pub want: watch::Sender<Want>,
     /// The card may be closed between looks (see `REST_AFTER`).
     rest: watch::Sender<bool>,
+    /// When the card was last opened.
+    opened: Mutex<Option<Instant>>,
     /// The last time something other than a watching page asked for a current picture.
     asked: Mutex<Option<Instant>>,
     /// Pages and programs watching the picture right now (either live view).
@@ -77,7 +83,7 @@ impl FrameHub {
             latest, h264, times: Mutex::new(VecDeque::new()),
             error: Mutex::new(None), source: Mutex::new(None), seq: Mutex::new(0),
             mjpeg_passthrough: false.into(),
-            rest: watch::channel(false).0, asked: Mutex::new(None), viewers: 0.into(),
+            rest: watch::channel(false).0, opened: Mutex::new(None), asked: Mutex::new(None), viewers: 0.into(),
             want: watch::channel(Want { idle: false, h264: false }).0, h264_gap: false.into(), h264_viewers: Mutex::new(0),
         })
     }
@@ -117,6 +123,9 @@ impl FrameHub {
         let mut rx = self.latest.subscribe();
         let _ = crate::pause::timeout(limit, rx.wait_for(|f| f.as_ref().is_some_and(|f| f.seq > from))).await;
     }
+
+    /// The card was opened a moment ago: a change in its dark picture is its own.
+    pub fn settling(&self) -> bool { self.opened.lock().unwrap().is_some_and(|t| t.elapsed() < SETTLING) }
 
     fn seq(&self) -> u64 { *self.seq.lock().unwrap() }
 
@@ -685,6 +694,7 @@ pub async fn supervise(cfg: Arc<Mutex<Value>>, hub: Arc<FrameHub>, logs: LogHub,
             c["h264_encoder"] = Value::Null;
         }
         let before = hub.seq();
+        *hub.opened.lock().unwrap() = Some(started);
         let r = if name == "avf" {
             tokio::select! {
                 r = run_avf(&c, &hub, &logs) => r,

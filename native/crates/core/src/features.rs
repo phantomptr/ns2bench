@@ -92,8 +92,9 @@ struct Standby { last: Option<image::GrayImage>, still_since: Option<std::time::
 
 impl Standby {
     /// One look at the picture. `quiet`: no sound, and no input to this console, for STANDBY_AFTER.
-    fn step(&mut self, now: std::time::Instant, img: image::GrayImage, asleep: bool, quiet: bool) -> bool {
-        let same = self.last.as_ref().is_some_and(|l| l.dimensions() == img.dimensions() && crate::calib::diff(l, &img) < 2.0);
+    /// `settling`: its card was opened a moment ago, and goes from black to "No Signal" by itself.
+    fn step(&mut self, now: std::time::Instant, img: image::GrayImage, asleep: bool, quiet: bool, settling: bool) -> bool {
+        let same = settling || self.last.as_ref().is_some_and(|l| l.dimensions() == img.dimensions() && crate::calib::diff(l, &img) < 2.0);
         self.last = Some(img);
         if !(asleep && same) { self.still_since = None; return false; }
         // (both minutes run side by side: still, and quiet)
@@ -157,7 +158,7 @@ async fn watch_power(b: Arc<crate::Bench>, c: Arc<crate::console::Console>) {
                     } else { dark_since = None; "on" };
                     let here = b.controller_console().is_none_or(|x| x.id == c.id);
                     let quiet = c.audio.silent_for(STANDBY_AFTER) && !(here && b.hub.idle_for() < STANDBY_AFTER);
-                    let idle = standby.step(now, img, state == "asleep", quiet);
+                    let idle = standby.step(now, img, state == "asleep", quiet, c.frames.settling());
                     // (only the Mac's own capture can leave the card alone and come back in a second)
                     let long = standby.long(now, idle) && crate::video::backend_name(&c.video_cfg.lock().unwrap()) == "avf";
                     if c.frames.set_rest(long) && long {
@@ -931,15 +932,22 @@ mod standby_tests {
         let dark = GrayImage::from_pixel(160, 90, Luma([8]));
         let mut moved = dark.clone();
         for y in 0..15 { for x in 0..20 { moved.put_pixel(x, y, Luma([30])); } }
+        let text = moved.clone();
         let mut s = Standby::default();
-        for i in 0..=30 { assert!(!s.step(at(i * 2), dark.clone(), true, true), "not before a minute ({i})"); }
-        assert!(s.step(at(64), dark.clone(), true, true), "asleep, still and quiet for a minute");
-        assert!(!s.step(at(65), moved.clone(), true, true), "something moved in the dark: full speed at once");
-        assert!(!s.step(at(66), moved.clone(), true, true), "and a minute again before the next standby");
-        assert!(s.step(at(130), moved.clone(), true, true));
-        assert!(!s.step(at(131), moved.clone(), true, false), "input or sound");
-        assert!(s.step(at(133), moved.clone(), true, true), "quiet again: it was still all along");
-        assert!(!s.step(at(134), moved, false, true), "awake");
+        for i in 0..=30 { assert!(!s.step(at(i * 2), dark.clone(), true, true, false), "not before a minute ({i})"); }
+        assert!(s.step(at(64), dark.clone(), true, true, false), "asleep, still and quiet for a minute");
+        assert!(!s.step(at(65), moved.clone(), true, true, false), "something moved in the dark: full speed at once");
+        assert!(!s.step(at(66), moved.clone(), true, true, false), "and a minute again before the next standby");
+        assert!(s.step(at(130), moved.clone(), true, true, false));
+        assert!(!s.step(at(131), moved.clone(), true, false, false), "input or sound");
+        assert!(s.step(at(133), moved.clone(), true, true, false), "quiet again: it was still all along");
+        assert!(!s.step(at(134), moved, false, true, false), "awake");
+        // a card just opened: its picture turning from black to "No Signal" is no movement
+        let mut s = Standby::default();
+        for i in 0..=31 { s.step(at(i * 2), dark.clone(), true, true, false); }
+        assert!(s.step(at(70), text.clone(), true, true, true));
+        assert!(s.step(at(72), text.clone(), true, true, false), "and it stays on standby after that");
+        assert!(!s.step(at(74), dark.clone(), true, true, false), "later on a change counts");
         // ten minutes on standby in a row before its card may be closed
         assert!(!s.long(at(200), true) && !s.long(at(799), true) && s.long(at(800), true));
         assert!(!s.long(at(801), false) && !s.long(at(802), true), "it woke meanwhile: from the start");
