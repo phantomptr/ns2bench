@@ -212,6 +212,13 @@ impl Backend {
         *self.tx.lock().unwrap() = new.tx.into_inner().unwrap();
         *self.worker.lock().unwrap() = new.worker.into_inner().unwrap();
     }
+    /// Let go of everything and close the connection (NS2Bench is ending): at most 750 ms.
+    async fn stop(&self) {
+        let (done, ack) = tokio::sync::oneshot::channel();
+        if self.status.lock().unwrap().connected && self.tx.lock().unwrap().send(Msg::Stop(done)).is_ok() {
+            let _ = tokio::time::timeout(Duration::from_millis(750), ack).await;
+        }
+    }
     pub fn devices(&self) -> Vec<String> {
         self.status.lock().unwrap().devices.clone()
     }
@@ -248,6 +255,8 @@ fn spawn_backend(cfg: &Value, logs: LogHub, on_connect: mpsc::UnboundedSender<()
     Backend { status, tx: Mutex::new(tx), worker: Mutex::new(worker), on_connect: notify }
 }
 
+const PAUSED: &str = "this computer slept, or NS2Bench was stopped for a while; reconnecting";
+
 /// How often a Bridge that went away with its sleeping console is looked for.
 const ASLEEP_RETRY: Duration = Duration::from_secs(5);
 
@@ -276,6 +285,12 @@ async fn run_board(
                 if h["error"] == "auth" { bail!("NS2Bench Bridge: wrong token (this computer's token isn't the one on the board)"); }
                 bail!("NS2Bench Bridge refused: {}", h.get("error").cloned().unwrap_or(h.clone()));
             }
+            // Presses and mouse moves still queued from when the last connection died are old news
+            // (minutes, if the console slept): dropped, or the console would get them all at once
+            // now. What is held at this moment is sent right after (`resend`).
+            let mut keep = vec![];
+            while let Ok(m) = rx.try_recv() { if !matches!(m, Msg::State(..) | Msg::Mouse(_)) { keep.push(m); } }
+            let mut keep = std::collections::VecDeque::from(keep);
             {
                 let mut s = status.lock().unwrap();
                 s.connected = true;
@@ -301,12 +316,14 @@ async fn run_board(
             quiet = false;
             let _ = on_connect.send(());
             let mut beat = tokio::time::interval(Duration::from_millis(250));
+            beat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            let mut pace = crate::pause::Pace::default();
             let mut n: u64 = 0;
             let mut sent: HashMap<u64, Instant> = HashMap::new();
             let mut last_pong = Instant::now();
             loop {
                 tokio::select! {
-                    m = rx.recv() => {
+                    m = async { match keep.pop_front() { Some(m) => Some(m), None => rx.recv().await } } => {
                         let Some(m) = m else { return Ok(()) };
                         let out = match m {
                             Msg::State(p, k) => format!("{}\n{}\n", json!({"pad": p}), json!({"kbd": k})),
@@ -322,6 +339,8 @@ async fn run_board(
                         board_write(&mut w, out.as_bytes()).await?;
                     }
                     _ = beat.tick() => {
+                        // (nobody pinged the board meanwhile, so it has let go and hung up)
+                        if pace.paused() { bail!("{PAUSED}"); }
                         // After a run of short visits (a sleeping console), a connection that has
                         // held for two minutes is the real return: said once, now.
                         if short_drops > 0 && up_since.is_some_and(|t| t.elapsed() >= Duration::from_secs(120)) {
@@ -411,7 +430,12 @@ async fn run_board(
         let was = { let mut s = status.lock().unwrap(); let w = s.connected; s.connected = false; s.host = None; w };
         let detail = match res { Ok(()) => "stopped".to_string(), Err(e) => e.to_string() };
         let expected = status.lock().unwrap().restarting_until.is_some_and(|t| Instant::now() < t);
-        if expected {
+        if detail == PAUSED {
+            // (no fault of the board's, and its console may be on: connected again right away)
+            logs.debug("bench", format!("NS2Bench Bridge: {PAUSED}"));
+            up_since = None;
+            quiet = true;
+        } else if expected {
             // our own mode switch: the Bridge restarts, nothing went wrong
             if was { logs.add("bench", "NS2Bench Bridge: restarting for the USB mode change"); }
         } else if was {
@@ -1032,6 +1056,12 @@ impl InputHub {
         self.mouse_up(true, true);
     }
 
+    /// NS2Bench is ending: nothing stays held on the console.
+    pub async fn stop(&self) {
+        self.release_all();
+        self.backend.stop().await;
+    }
+
     pub fn clear_agent(&self) {
         self.st.lock().unwrap().agent = Layer::default();
         let _ = self.flush();
@@ -1098,6 +1128,35 @@ pub(crate) mod tests {
         task.abort();
         drop(tx);
         assert!(matches!(recovered, Ok(Some(()))), "replacement board did not become ready");
+    }
+
+    /// What was pressed while the connection was dying is not played back when the board returns.
+    #[tokio::test]
+    async fn presses_queued_for_a_board_that_went_away_are_dropped_not_replayed() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (tx, rx) = mpsc::unbounded_channel();
+        let (connected, mut events) = mpsc::unbounded_channel();
+        let mut a = NEUTRAL_PAD; a[0] = 4;
+        tx.send(Msg::State(a, NEUTRAL_KBD)).unwrap();
+        tx.send(Msg::Mouse([1, 500, 0, 0])).unwrap();
+        tx.send(Msg::BootMode("pro".into())).unwrap();
+        let task = tokio::spawn(run_board(crate::transport::Link::Tcp { host: "127.0.0.1".into(), port },
+            None, rx, Arc::new(Mutex::new(BackendStatus::default())), LogHub::new(None), connected));
+        let (s, _) = listener.accept().await.unwrap();
+        let (r, mut w) = s.into_split();
+        w.write_all(b"{\"ok\":\"ready\",\"udc\":\"configured\"}\n").await.unwrap();
+        events.recv().await.unwrap();
+        tx.send(Msg::State(NEUTRAL_PAD, NEUTRAL_KBD)).unwrap();       // (what `resend` sends)
+        let mut lines = BufReader::new(r).lines();
+        let mut got = vec![];
+        while !got.iter().any(|v: &Value| v.get("pad").is_some()) {
+            got.push(serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap());
+        }
+        task.abort();
+        assert!(got.iter().all(|v| v.get("mouse").is_none()), "{got:?}");
+        assert!(got.iter().filter_map(|v| v.get("pad")).all(|p| *p == json!(NEUTRAL_PAD)), "{got:?}");
+        assert!(got.iter().any(|v| v["boot_mode"] == "pro"), "a mode for the board still goes: {got:?}");
     }
 
     /// The console powers the board: asleep, it comes and goes all day. Only a return from a loss

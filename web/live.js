@@ -44,6 +44,7 @@ export function startLive(img, onMode = () => {}) {
     dec?.state !== 'closed' && dec?.close();
     dec = new VideoDecoder({
       output: (f) => {                                   // only the newest frame is painted
+        failures = 0;                                     // (it really decodes: not only opened)
         latest?.close(); latest = f;
         if (!painting) { painting = true; requestAnimationFrame(paint); }
       },
@@ -74,7 +75,6 @@ export function startLive(img, onMode = () => {}) {
         }
         // the socket closed while the decoder was set up: leave it to the retry
         if (sock !== ws) { release(); return; }
-        failures = 0;
         mode = 'h264'; img.hidden = true; canvas.hidden = false;
         img.removeAttribute('src');                         // stop the MJPEG download
         onMode(mode);

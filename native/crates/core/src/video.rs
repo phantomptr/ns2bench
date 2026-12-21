@@ -39,8 +39,22 @@ pub struct Want {
 /// While idle, pictures closer together than this are dropped (the helper sends one every 500 ms).
 const IDLE_GAP: Duration = Duration::from_millis(400);
 
+/// A console asleep this long, with nobody watching: its card is closed (an open card costs the
+/// computer 60 pictures a second, wanted or not) and opened for a short look now and then.
+pub const REST_AFTER: Duration = Duration::from_secs(600);
+/// How often a closed card is opened for that look: a console woken by hand is noticed within it.
+const LOOK_EVERY: Duration = Duration::from_secs(30);
+/// How long a look lasts once pictures come (a card's first ones are already right).
+const LOOK: Duration = Duration::from_millis(1500);
+
 pub struct FrameHub {
     pub want: watch::Sender<Want>,
+    /// The card may be closed between looks (see `REST_AFTER`).
+    rest: watch::Sender<bool>,
+    /// The last time something other than a watching page asked for a current picture.
+    asked: Mutex<Option<Instant>>,
+    /// Pages and programs watching the picture right now (either live view).
+    viewers: std::sync::atomic::AtomicUsize,
     /// H.264 was left out (idle): the next one passed on must be a keyframe.
     h264_gap: std::sync::atomic::AtomicBool,
     h264_viewers: Mutex<usize>,
@@ -63,6 +77,7 @@ impl FrameHub {
             latest, h264, times: Mutex::new(VecDeque::new()),
             error: Mutex::new(None), source: Mutex::new(None), seq: Mutex::new(0),
             mjpeg_passthrough: false.into(),
+            rest: watch::channel(false).0, asked: Mutex::new(None), viewers: 0.into(),
             want: watch::channel(Want { idle: false, h264: false }).0, h264_gap: false.into(), h264_viewers: Mutex::new(0),
         })
     }
@@ -74,10 +89,58 @@ impl FrameHub {
         self.want.send_if_modified(|w| { let changed = w.idle != on; w.idle = on; changed })
     }
 
+    /// The card is closed between looks, or may be.
+    pub fn resting(&self) -> bool { *self.rest.borrow() }
+
+    /// Asleep for a while (`long`): the card may be closed, unless someone is watching or just
+    /// asked for a picture.
+    pub fn set_rest(&self, long: bool) -> bool {
+        let watched = self.viewers.load(std::sync::atomic::Ordering::Relaxed) > 0;
+        let asked = self.asked.lock().unwrap().is_some_and(|t| t.elapsed() < Duration::from_secs(60));
+        let on = long && !watched && !asked;
+        self.rest.send_if_modified(|r| { let changed = *r != on; *r = on; changed })
+    }
+
+    /// Someone starts watching the picture (whichever way); until the returned guard is dropped.
+    pub fn watch(self: &Arc<Self>) -> Viewer {
+        self.viewers.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        self.rest.send_if_modified(std::mem::take);
+        Viewer(self.clone())
+    }
+
+    /// Something needs to see the console now: opens a resting card and waits for its picture
+    /// (at most `limit`; a card that is open costs nothing here).
+    pub async fn fresh(&self, limit: Duration) {
+        *self.asked.lock().unwrap() = Some(Instant::now());
+        if !self.rest.send_if_modified(std::mem::take) { return; }
+        let from = self.seq();
+        let mut rx = self.latest.subscribe();
+        let _ = crate::pause::timeout(limit, rx.wait_for(|f| f.as_ref().is_some_and(|f| f.seq > from))).await;
+    }
+
+    fn seq(&self) -> u64 { *self.seq.lock().unwrap() }
+
+    /// Ends when a look at a resting console is over: pictures came for `LOOK`, and it still rests.
+    async fn looked(&self) {
+        let (from, mut rest, mut rx) = (self.seq(), self.rest.subscribe(), self.latest.subscribe());
+        loop {
+            if rest.wait_for(|r| *r).await.is_err() { return std::future::pending().await; }
+            let _ = rx.wait_for(|f| f.as_ref().is_some_and(|f| f.seq > from)).await;
+            tokio::time::sleep(LOOK).await;
+            if self.resting() { return; }
+        }
+    }
+
+    /// Between looks: until the next one is due, or the console is wanted again.
+    async fn rest_until_next_look(&self) {
+        let mut rest = self.rest.subscribe();
+        let _ = tokio::time::timeout(LOOK_EVERY, rest.wait_for(|r| !*r)).await;
+    }
+
     /// Someone starts watching the H.264 live view; until the returned guard is dropped.
     pub fn watch_h264(self: &Arc<Self>) -> H264Viewer {
         self.count_viewer(1);
-        H264Viewer(self.clone())
+        H264Viewer(self.clone(), self.watch())
     }
     fn count_viewer(&self, by: isize) {
         // (one lock over count and flag: a viewer leaving while another arrives can't turn it off)
@@ -133,12 +196,15 @@ impl FrameHub {
             "age_s": f.as_ref().map(|f| (f.at.elapsed().as_secs_f64() * 100.0).round() / 100.0),
             "error": *self.error.lock().unwrap(),
             "h264_viewers": self.h264.receiver_count(),
-            "idle": self.idle(),
+            "idle": self.idle(), "resting": self.resting(),
         })
     }
 }
 
-pub struct H264Viewer(Arc<FrameHub>);
+pub struct Viewer(Arc<FrameHub>);
+impl Drop for Viewer { fn drop(&mut self) { self.0.viewers.fetch_sub(1, std::sync::atomic::Ordering::Relaxed); } }
+
+pub struct H264Viewer(Arc<FrameHub>, #[allow(dead_code)] Viewer);
 impl Drop for H264Viewer { fn drop(&mut self) { self.0.count_viewer(-1); } }
 
 /// A task that ends with whoever started it.
@@ -245,8 +311,8 @@ pub fn has_helper() -> bool {
 // ------------------------------------------------------------------ sources
 
 async fn capture_read<R: AsyncRead + Unpin>(source: &mut R, buf: &mut [u8], limit: Duration) -> Result<usize> {
-    tokio::time::timeout(limit, source.read(buf)).await
-        .map_err(|_| anyhow!("no video data for {}s; check capture permission, device and HDMI signal", limit.as_secs()))?
+    crate::pause::timeout(limit, source.read(buf)).await
+        .ok_or_else(|| anyhow!("no video data for {}s", limit.as_secs()))?
         .map_err(Into::into)
 }
 
@@ -376,13 +442,14 @@ async fn run_avf(cfg: &Value, hub: &FrameHub, logs: &LogHub) -> Result<()> {
         }
     })));
     let err = child.stderr.take().unwrap();
-    let l2 = logs.clone();
+    // (a look at a sleeping console, every half minute: nothing of it is news)
+    let (l2, level) = (logs.clone(), if hub.idle() { "debug" } else { "info" });
     // its messages as they come (line by line, nothing kept): a chatty helper costs no memory
     tokio::spawn(async move {
         use tokio::io::AsyncBufReadExt;
         let mut lines = tokio::io::BufReader::new(err).lines();
         while let Ok(Some(line)) = lines.next_line().await {
-            if !line.trim().is_empty() { l2.add("bench", line.chars().take(2000).collect::<String>()); }
+            if !line.trim().is_empty() { l2.add_full("bench", line.chars().take(2000).collect::<String>(), None, level); }
         }
     });
     // stream2: [u8 kind][u32 len][data]; 1 = JPEG, 2 = H.264 Annex B access unit
@@ -555,6 +622,8 @@ pub async fn supervise(cfg: Arc<Mutex<Value>>, hub: Arc<FrameHub>, logs: LogHub,
     let mut h264_failures = 0u32;
     // the last problem said: a card that is gone for good is an error once, then a detail
     let mut said = String::new();
+    // a resting console was just looked at: its card rests until the next look
+    let mut looked = false;
     loop {
         let c = cfg.lock().unwrap().clone();
         let name = backend_name(&c);
@@ -601,9 +670,12 @@ pub async fn supervise(cfg: Arc<Mutex<Value>>, hub: Arc<FrameHub>, logs: LogHub,
             }
         }
         let start = format!("video ({name}): {} {}x{}@{} q{}", c["device"].as_str().unwrap_or("default"), c["width"], c["height"], c["fps"], c["quality"]);
+        // (a console asleep for long, nobody watching: its card stays closed until the next look)
+        let resting = name == "avf" && hub.resting();
+        if resting && std::mem::replace(&mut looked, false) { hub.rest_until_next_look().await; continue; }
         // (a card unplugged for a day is tried 5000 times: after the first failure said once in 10 minutes)
         let quiet = !said.is_empty() && logs.throttled(&format!("video-retry {start}"), 600.0);
-        if said.is_empty() { logs.add("bench", start); } else if !quiet { logs.debug("bench", start); }
+        if resting {} else if said.is_empty() { logs.add("bench", start); } else if !quiet { logs.debug("bench", start); }
         let started = Instant::now();
         // A hardware H.264 encoder this computer lacks (nvenc without an NVIDIA card) stops the
         // one ffmpeg that also makes the picture: after quick failures, go on without it.
@@ -612,7 +684,16 @@ pub async fn supervise(cfg: Arc<Mutex<Value>>, hub: Arc<FrameHub>, logs: LogHub,
             logs.warn("bench", format!("video: the H.264 encoder {} doesn't work here: continuing without it (the live view uses MJPEG)", c["h264_encoder"]));
             c["h264_encoder"] = Value::Null;
         }
-        let r = if name == "avf" { run_avf(&c, &hub, &logs).await } else { run_ffmpeg(&c, &hub).await };
+        let before = hub.seq();
+        let r = if name == "avf" {
+            tokio::select! {
+                r = run_avf(&c, &hub, &logs) => r,
+                () = hub.looked() => { looked = true; said.clear(); delay = Duration::from_secs(1); continue; }
+            }
+        } else { run_ffmpeg(&c, &hub).await };
+        // (it ran for a while: whatever failed before that is history)
+        let ran = started.elapsed() > Duration::from_secs(30);
+        if ran { said.clear(); h264_failures = 0; }
         if let Err(e) = r {
             if refused(&e.to_string()) { cfg.lock().unwrap()["_device_default"] = true.into(); }
             // Linux asks the card for MJPEG and passes it on untouched. A card that only gives
@@ -636,16 +717,21 @@ pub async fn supervise(cfg: Arc<Mutex<Value>>, hub: Arc<FrameHub>, logs: LogHub,
             }
             *hub.error.lock().unwrap() = Some(e.to_string());
             let text = format!("video ({name}): {e}");
-            if said != text { logs.error("bench", format!("{text}; retrying in {}s", delay.as_secs())); said = text; }
+            // Pictures came until now: the card stopped sending, or this computer was stopped for a
+            // while. Started again at once, and no fault to report (a sleeping console's card does
+            // this by itself). If it doesn't come back, the next failure says so.
+            if ran && hub.seq() > before {
+                let again = format!("video: the capture card stopped sending ({e}); starting it again");
+                if hub.idle() || logs.throttled("video-again", 600.0) { logs.debug("bench", again); } else { logs.add("bench", again); }
+            }
+            else if hub.idle() { logs.debug("bench", format!("{text}; retrying in {}s", delay.as_secs())); }
+            else if said != text { logs.error("bench", format!("{text}; retrying in {}s", delay.as_secs())); said = text; }
             else if !quiet { logs.debug("bench", format!("{text}; retrying in {}s", delay.as_secs())); }
             if !c["h264_encoder"].is_null() && started.elapsed() < Duration::from_secs(10) { h264_failures += 1; }
-        } else {
-            h264_failures = 0;
-            said.clear();
         }
         // (a capture that ran for a while: whatever failed before is history, both ways may be tried again)
-        if started.elapsed() > Duration::from_secs(30) { if let Some(o) = cfg.lock().unwrap().as_object_mut() { o.remove("_raw_tried"); } }
-        if started.elapsed() > Duration::from_secs(30) { delay = Duration::from_secs(1); }
+        if ran { if let Some(o) = cfg.lock().unwrap().as_object_mut() { o.remove("_raw_tried"); } }
+        if ran { delay = Duration::from_secs(1); }
         tokio::time::sleep(delay).await;
         delay = (delay * 2).min(Duration::from_secs(15));
     }
@@ -1024,6 +1110,54 @@ mod tests {
         assert!(hub.want.borrow().h264);
         drop(b);
         assert!(!hub.want.borrow().h264);
+    }
+
+    /// A long asleep console's card rests only while nobody looks, and opens for whoever does.
+    #[tokio::test]
+    async fn a_card_rests_only_while_nobody_looks() {
+        use std::time::Duration;
+        let hub = super::FrameHub::new();
+        assert!(hub.set_rest(true) && hub.resting());
+        // someone opens the page: open at once, and it stays open while they watch
+        let page = hub.watch();
+        assert!(!hub.resting());
+        hub.set_rest(true);
+        assert!(!hub.resting(), "watched");
+        drop(page);
+        hub.set_rest(true);
+        assert!(hub.resting());
+        // an agent asks for a picture: it gets the next one, not the old one
+        hub.push(bytes::Bytes::from_static(b"old"));
+        let h2 = hub.clone();
+        let card = tokio::spawn(async move {
+            h2.rest_until_next_look().await;          // (ends right away: wanted again)
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            h2.push(bytes::Bytes::from_static(b"new"));
+        });
+        tokio::task::yield_now().await;
+        hub.fresh(Duration::from_secs(5)).await;
+        assert_eq!(&hub.latest().unwrap().jpeg[..], b"new");
+        card.await.unwrap();
+        hub.set_rest(true);
+        assert!(!hub.resting(), "it may ask again in a moment");
+    }
+
+    #[tokio::test]
+    async fn a_look_ends_only_after_pictures_came_and_only_while_resting() {
+        use std::time::Duration;
+        let hub = super::FrameHub::new();
+        hub.set_rest(true);
+        let look = tokio::spawn({ let h = hub.clone(); async move { h.looked().await } });
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        hub.push(bytes::Bytes::from_static(b"x"));
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(!look.is_finished(), "a moment to see what it shows");
+        // it woke: this isn't a look any more, the capture goes on
+        hub.set_rest(false);
+        tokio::time::sleep(super::LOOK + Duration::from_millis(200)).await;
+        assert!(!look.is_finished());
+        hub.set_rest(true);
+        tokio::time::timeout(super::LOOK + Duration::from_secs(1), look).await.expect("asleep again: over").unwrap();
     }
 
     #[tokio::test]

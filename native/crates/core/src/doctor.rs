@@ -21,6 +21,8 @@ fn free_gb() -> Option<f64> {
 
 pub async fn run(b: &Bench, probe: bool) -> Value {
     let mut out = vec![];
+    if let Ok(c) = b.target() { c.frames.fresh(crate::server::LOOK_LIMIT).await; }
+    let asleep = b.target().is_ok_and(|c| c.power.lock().unwrap().0 == "asleep");
     let st = b.status();
     let (v, i) = (&st["video"], &st["input"]);
 
@@ -30,6 +32,8 @@ pub async fn run(b: &Bench, probe: bool) -> Value {
     match v["age_s"].as_f64() {
         _ if frames == 0 => out.push(check("video", "fail", if err.is_empty() { "no frames" } else { err },
             "Is the capture card plugged in? Run `ns2bench devices` and check the Video card.")),
+        // (a sleeping console's card stutters and stops: no fault)
+        Some(_) if asleep => out.push(check("video", "ok", "the console is asleep: its capture card shows no picture", "")),
         Some(age) if age > 2.0 => out.push(check("video", "fail", format!("last frame {age} s ago ({err})"),
             "The capture stream stalled: replug the card or re-apply the Video settings.")),
         _ => {

@@ -78,12 +78,16 @@ fn masked_args() -> Vec<String> {
     out
 }
 
-/// Is that process still running?
+/// Is that process still running, and still NS2Bench? (After a crash or a restart of the computer
+/// its number may belong to any other program.)
 fn alive(pid: u32) -> bool {
     #[cfg(unix)]
     {
         // SAFETY: signal 0 only checks that the process exists.
-        unsafe { libc::kill(pid as libc::pid_t, 0) == 0 }
+        if unsafe { libc::kill(pid as libc::pid_t, 0) } != 0 { return false; }
+        let name = run("ps", &["-p", &pid.to_string(), "-o", "comm="]);
+        // (no answer from ps: as before, taken for a running copy)
+        name.trim().is_empty() || name.to_lowercase().contains("ns2bench")
     }
     #[cfg(windows)]
     {

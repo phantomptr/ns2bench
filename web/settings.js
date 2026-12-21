@@ -103,13 +103,17 @@ function networkFields() {
 $('#network-topology').onchange = networkFields;
 // (several can be under way at once — the 5 s refresh, a tab opening, after Stop: only the
 // newest answer is drawn, an older one landing later must not bring back what changed)
-let networkSeq = 0;
+let networkSeq = 0, formOwed = -1;
 async function network(loadForm = true) {
-  const revision = networkRevision;
+  // (a form still to be filled in stays owed: the 5 s refresh overtaking a slow first answer
+  // must not leave the form empty, as if everything were off)
+  if (loadForm) formOwed = networkRevision;
   const seq = ++networkSeq;
   const n = await api('/api/network');
   if (seq !== networkSeq) return;
-  if (loadForm && revision === networkRevision && !n.error && n.controls) {
+  loadForm = formOwed === networkRevision;
+  if (!n.error) formOwed = -1;
+  if (loadForm && !n.error && n.controls) {
     $('#network-topology').value = n.controls.topology || 'direct';
     for (const key of ['dhcp', 'dns', 'connectivity']) $(`#network-${key}`).checked = n.controls[key] === true;
     networkFields();
@@ -125,7 +129,7 @@ async function network(loadForm = true) {
   $('#network-status').className = `status ${n.error ? 'bad' : running ? 'ok' : 'info'}`;
   // Controls stay editable: saved settings apply as soon as the service starts.
   $('#network-leases').textContent = Object.entries(n.leases || {}).map(([mac, lease]) => `${mac}  ${lease.ip}  ${lease.hostname || ''}`).join('\n') || t('No DHCP leases recorded');
-  renderShared(n, loadForm && revision === networkRevision);
+  renderShared(n, loadForm);
   if (loadForm) loadInterfaces(n.shared?.interface).catch((e) => message(e.message));
 }
 
@@ -796,12 +800,22 @@ async function redraw(id, fieldName) {
   (want && !want.disabled ? want : box?.querySelector(`[data-field="${other}"]`))?.focus();
 }
 
-let consolesSeq = 0;
+let consolesSeq = 0, typing = null;
+$('#consoles-list').addEventListener('input', (e) => { if (e.target.matches('input:not([type])')) typing = e.target; });
+$('#consoles-list').addEventListener('change', () => { typing = null; });
 async function consolesPane() {
   const seq = ++consolesSeq;
   const r = await api('/api/consoles');
   const cards = await captureCards();
   if (seq !== consolesSeq) return;              // a newer draw is under way
+  // a name or address being typed right now: drawn when that is finished (a redraw would save half of it)
+  if (typing && typing === document.activeElement) {
+    await new Promise((done) => typing.addEventListener('blur', done, { once: true }));
+    if (seq === consolesSeq) return consolesPane();
+    return;
+  }
+  const at = document.activeElement?.closest?.('#consoles-list [data-field]');
+  const focused = at && [at.closest('[data-console]')?.dataset.console, at.dataset.field];
   const used = new Map(r.consoles.filter((c) => c.video?.device).map((c) => [c.video.device, c.name]));
   const models = r.models || [];
   // what the shared controller does for each type: that's why the type matters
@@ -853,12 +867,13 @@ async function consolesPane() {
     const color = Object.assign(document.createElement('input'), { type: 'color', value: /^#[0-9a-f]{6}$/i.test(c.color) ? c.color : '#888888' });
     const ip = Object.assign(document.createElement('input'), { value: c.network_ip || '', placeholder: '192.168.86.251', spellcheck: false });
     const card = cardSelect(cards, used, c.video?.device || '');
-    card.dataset.field = 'card';
+    name.dataset.field = 'name'; model.dataset.field = 'model'; ip.dataset.field = 'ip'; card.dataset.field = 'card';
     // the controller on this console: its type's own Pro Controller, or controller + keyboard
     const ctl = document.createElement('select');
     const proName = c.model === 'switch1' ? t('Pro Controller (Switch 1): HOME, Capture and every Switch 1 button') : t('Pro Controller (Switch 2): every button, C, GL and GR included');
     ctl.append(new Option(proName, 'pro'), new Option(t('Controller + keyboard: a wired controller, a keyboard and a mouse (for typing)'), 'keyboard'));
     ctl.value = c.controller === 'keyboard' ? 'keyboard' : 'pro';
+    ctl.dataset.field = 'controller';
     const uses = Object.assign(document.createElement('input'), { type: 'checkbox', checked: c.uses_controller !== false });
     uses.setAttribute('switch', '');
     const usesRow = Object.assign(document.createElement('label'), { className: 'row' });
@@ -940,6 +955,7 @@ async function consolesPane() {
       field(t('Network address (optional)'), ip), colorField, usesRow, status, row);
     return box;
   }));
+  if (focused?.[0]) document.querySelector(`#consoles-list [data-console="${CSS.escape(focused[0])}"] [data-field="${focused[1]}"]`)?.focus();
   document.dispatchEvent(new Event('ns2bench:consoles-shown'));   // (editConsole focuses the fresh list)
 }
 // Colour dots to click (a colour input alone shows as an empty bar in some web views), and the

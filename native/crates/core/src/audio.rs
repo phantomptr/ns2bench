@@ -100,7 +100,7 @@ impl AudioHub {
             }
             let started = std::time::Instant::now();
             let r = self.clone().once(&video_cfg, &logs).await;
-            if started.elapsed() > Duration::from_secs(30) || r.is_ok() { delay = 2; }
+            if started.elapsed() > Duration::from_secs(30) || r.is_ok() { delay = 2; last.clear(); }
             if let Err(e) = r {
                 let msg = e.to_string();
                 // say it once per distinct problem, not on every retry
@@ -163,11 +163,11 @@ impl AudioHub {
             }
             let mut buf = vec![0u8; CHUNK];
             // A capture that goes silent without exiting is restarted too.
-            match tokio::time::timeout(Duration::from_secs(5), out.read_exact(&mut buf)).await {
-                Ok(Ok(_)) => {}
-                Ok(Err(_)) => bail!("audio capture stopped"),
-                Err(_) if self.generation.load(std::sync::atomic::Ordering::Relaxed) != gen => return Ok(()),
-                Err(_) => bail!("audio capture stalled"),
+            match crate::pause::timeout(Duration::from_secs(5), out.read_exact(&mut buf)).await {
+                Some(Ok(_)) => {}
+                Some(Err(_)) => bail!("audio capture stopped"),
+                None if self.generation.load(std::sync::atomic::Ordering::Relaxed) != gen => return Ok(()),
+                None => bail!("audio capture stalled"),
             }
             let now = crate::logs::now();
             let data = Bytes::from(buf);

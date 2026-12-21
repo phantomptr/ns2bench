@@ -162,7 +162,7 @@ export function mountPad(leftRoot, rightRoot, { hints = {} } = {}) {
     };
     base.addEventListener('pointerdown', (e) => {
       e.preventDefault(); e.stopPropagation(); tip.classList.remove('show');
-      if (active !== null) return;
+      if (active !== null || e.button) return;          // (a right click opens a menu, which swallows its release)
       active = e.pointerId;
       try { base.setPointerCapture(e.pointerId); } catch { active = null; return; }
       s.classList.add('grab');
@@ -184,6 +184,7 @@ export function mountPad(leftRoot, rightRoot, { hints = {} } = {}) {
     base.addEventListener('pointercancel', end);
     base.addEventListener('lostpointercapture', end);
     base.addEventListener('click', swallow);
+    base.addEventListener('contextmenu', (e) => e.preventDefault());
   }
 
   const keys = all('.key');

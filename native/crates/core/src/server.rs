@@ -297,6 +297,9 @@ async fn logs(State(b): State<S>, Query(q): Query<HashMap<String, String>>) -> J
     Json(json!({"run": b.logs.run, "sources": b.logs.sources(), "levels": b.logs.level_counts(), "entries": entries}))
 }
 
+/// How long an agent's look waits for a card that was closed while its console slept.
+pub const LOOK_LIMIT: Duration = Duration::from_secs(6);
+
 pub fn encode_image(jpeg: &[u8], fmt: &str, max_width: Option<u32>) -> Result<(Vec<u8>, &'static str)> {
     if fmt != "png" && max_width.is_none() {
         return Ok((jpeg.to_vec(), "image/jpeg"));
@@ -321,8 +324,10 @@ pub fn encode_image(jpeg: &[u8], fmt: &str, max_width: Option<u32>) -> Result<(V
     }
 }
 
-async fn screenshot(State(b): State<S>, Query(q): Query<HashMap<String, String>>) -> R<Response> {
+async fn screenshot(State(b): State<S>, h: HeaderMap, Query(q): Query<HashMap<String, String>>) -> R<Response> {
     let c = b.target()?;
+    // (an agent or a script wants to see it now; the page's own tiles don't keep a card open)
+    if h.get("sec-fetch-site").is_none() && !h.contains_key("x-ns2bench-ui") { c.frames.fresh(LOOK_LIMIT).await; }
     let f = c.frames.latest().filter(|f| f.at.elapsed() < Duration::from_secs(5))
         .ok_or_else(|| ApiError(StatusCode::SERVICE_UNAVAILABLE, format!("no live video ({})",
             c.frames.error.lock().unwrap().clone().unwrap_or("waiting".into()))))?;
@@ -348,14 +353,14 @@ async fn screenshot(State(b): State<S>, Query(q): Query<HashMap<String, String>>
 
 async fn stream(State(b): State<S>) -> Response {
     let c = match b.target() { Ok(c) => c, Err(e) => return (StatusCode::NOT_FOUND, e.to_string()).into_response() };
-    let rx = c.frames.latest.subscribe();
-    let s = futures::stream::unfold(rx, |mut rx| async move {
+    let rx = (c.frames.latest.subscribe(), c.frames.watch());
+    let s = futures::stream::unfold(rx, |(mut rx, watching)| async move {
         rx.changed().await.ok()?;
         let f = rx.borrow_and_update().clone()?;
         // Header, the shared frame (no copy per viewer) and the trailer as separate chunks.
         let head = Bytes::from(format!("--frame\r\nContent-Type: image/jpeg\r\nContent-Length: {}\r\n\r\n", f.jpeg.len()));
         let parts = [head, f.jpeg.clone(), Bytes::from_static(b"\r\n")].map(Ok::<Bytes, std::io::Error>);
-        Some((futures::stream::iter(parts), rx))
+        Some((futures::stream::iter(parts), (rx, watching)))
     }).flatten();
     Response::builder()
         .header(header::CONTENT_TYPE, "multipart/x-mixed-replace; boundary=frame")
@@ -427,7 +432,10 @@ async fn hold(State(b): State<S>, h: HeaderMap, Json(v): Json<Value>) -> R<Json<
 }
 async fn release(State(b): State<S>, h: HeaderMap, Json(v): Json<Value>) -> R<Json<Value>> {
     let names = strs(&v["buttons"]);
-    b.hub.release(if names.is_empty() { None } else { Some(&names) }, &source_of(&h, &v))?;
+    let who = source_of(&h, &v);
+    b.hub.release(if names.is_empty() { None } else { Some(&names) }, &who)?;
+    // the person's "let go of everything" means everything, an agent's held button too
+    if names.is_empty() && who == "ui" { b.hub.clear_agent(); }
     Ok(done(&b))
 }
 async fn stick(State(b): State<S>, h: HeaderMap, Json(v): Json<Value>) -> R<Json<Value>> {
@@ -648,9 +656,14 @@ async fn ui_socket(b: S, sock: WebSocket, drive: bool) {
                 let keys: Vec<u8> = strs(&v["keynames"]).iter().filter_map(|k| key_code(k).ok()).collect();
                 let sticks = v["sticks"].as_array().filter(|a| a.len() == 4)
                     .map(|a| [0, 1, 2, 3].map(|i| a[i].as_u64().unwrap_or(128).min(255) as u8));
-                b.hub.set_ui_state(v["buttons"].as_u64().unwrap_or(0) as u32, v["dpad"].as_u64().unwrap_or(0) as u8,
-                    sticks, v["mods"].as_u64().unwrap_or(0) as u8, keys)
+                let (buttons, dpad, mods) = (v["buttons"].as_u64().unwrap_or(0) as u32, v["dpad"].as_u64().unwrap_or(0) as u8, v["mods"].as_u64().unwrap_or(0) as u8);
+                // (a page that opens or reconnects says "nothing held": not about what the person
+                // holds in another window)
+                let nothing = buttons == 0 && dpad == 0 && mods == 0 && keys.is_empty() && sticks.is_none_or(|s| s == [crate::inputs::CENTER; 4]);
+                if nothing && !owner(&b) { continue; }
+                b.hub.set_ui_state(buttons, dpad, sticks, mods, keys)
             }
+            Some("mouse") if !owner(&b) && ["dx", "dy", "wheel", "buttons"].iter().all(|k| v[*k].as_i64().unwrap_or(0) == 0) => continue,
             Some("mouse") => b.hub.mouse(v["dx"].as_i64().unwrap_or(0) as i32, v["dy"].as_i64().unwrap_or(0) as i32,
                 v["wheel"].as_i64().unwrap_or(0) as i32, v["buttons"].as_u64().map(|x| x as u8), "ui"),
             _ => Ok(()),
@@ -777,6 +790,13 @@ mod tests {
         assert_eq!(call("POST","/api/press",json!({"buttons":["A"],"hold_ms":16}),true).await.unwrap().status(),StatusCode::OK);
         assert!(matches!(rx.try_recv().unwrap(),crate::inputs::Msg::State([4,..],_)));
         assert!(matches!(rx.try_recv().unwrap(),crate::inputs::Msg::State(crate::inputs::NEUTRAL_PAD,_)));
+        // the person's "let go of everything" at the page: what an agent holds too
+        assert_eq!(call("POST","/api/hold",json!({"buttons":["A"],"source":"mcp"}),true).await.unwrap().status(),StatusCode::OK);
+        assert_eq!(bench.hub.status()["pad"][0],4);
+        let letgo=Request::builder().method("POST").uri("/api/release").header("content-type","application/json").header("host","127.0.0.1:7630")
+            .header("origin","http://127.0.0.1:7630").header("authorization","Bearer synthetic-api-token").header("x-ns2bench-source","ui").body(Body::from("{}")).unwrap();
+        assert_eq!(app.clone().oneshot(letgo).await.unwrap().status(),StatusCode::OK);
+        assert_eq!(bench.hub.status()["pad"][0],0);
         assert_eq!(call("POST","/api/control",json!({"manual_only":true}),true).await.unwrap().status(),StatusCode::OK);
         assert_eq!(call("POST","/api/press",json!({"buttons":["A"],"source":"mcp"}),true).await.unwrap().status(),StatusCode::CONFLICT);
     }

@@ -150,7 +150,8 @@ impl Mcp {
             None => Ok(Out::Text("ok".into())),
             Some(ms) => {
                 tokio::time::sleep(Duration::from_millis(ms.min(10_000))).await;
-                self.grab(1280, false).await
+                // (the input went through: a missing picture must not read as "failed, press again")
+                Ok(self.grab(1280, false).await.unwrap_or_else(|e| Out::Text(format!("ok (done, but there is no picture to show: {e})"))))
             }
         }
     }
@@ -290,7 +291,11 @@ impl Mcp {
                     format!("{} within {} ms", d["message"].as_str().unwrap_or("timed out"), d["waited_ms"])
                 };
                 if a["screenshot"].as_bool() == Some(true) {
-                    return Ok(match self.grab(1280, false).await? { Out::Image(b, m) => Out::Both(text, b, m), o => o });
+                    return Ok(match self.grab(1280, false).await {
+                        Ok(Out::Image(b, m)) => Out::Both(text, b, m),
+                        Ok(o) => o,
+                        Err(e) => Out::Text(format!("{text} (no picture to show: {e})")),
+                    });
                 }
                 Out::Text(text)
             }
@@ -375,6 +380,23 @@ pub fn doctor_text(r: &Value) -> String {
     lines.join("\n")
 }
 
+/// One message, or a batch of them (at most 50): the reply to send, if any.
+async fn answer(m: &Mcp, msg: &Value) -> Option<Value> {
+    let Some(batch) = msg.as_array() else { return handle(m, msg).await };
+    let mut out = vec![];
+    for (i, one) in batch.iter().enumerate() {
+        if i >= 50 {
+            // answered, not dropped: a client waits for every id it sent
+            if let Some(id) = one.get("id") {
+                out.push(json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32600, "message": "at most 50 requests in one batch"}}));
+            }
+            continue;
+        }
+        if let Some(r) = handle(m, one).await { out.push(r); }
+    }
+    (!out.is_empty()).then_some(Value::Array(out))
+}
+
 async fn handle(m: &Mcp, msg: &Value) -> Option<Value> {
     let id = msg.get("id").cloned()?; // notifications get no reply
     let method = msg["method"].as_str().unwrap_or("");
@@ -391,7 +413,8 @@ async fn handle(m: &Mcp, msg: &Value) -> Option<Value> {
             let name = msg["params"]["name"].as_str().unwrap_or("");
             let args = msg["params"].get("arguments").cloned().unwrap_or(json!({}));
             // this call's console: every request it makes names it
-            let m = Mcp { c: crate::client::Client { console: args["console"].as_str().map(str::to_string), ..m.c.clone() }, in_engine: m.in_engine };
+            // (none named: the one this server was started for, `ns2bench --console NAME mcp`)
+            let m = Mcp { c: crate::client::Client { console: args["console"].as_str().map(str::to_string).or(m.c.console.clone()), ..m.c.clone() }, in_engine: m.in_engine };
             Ok(match m.run(name, &args).await {
                 Ok(Out::Text(t)) => json!({"content": [{"type": "text", "text": t}], "isError": false}),
                 Ok(Out::Image(b, mime)) => json!({"content": [{"type": "image", "data": base64::engine::general_purpose::STANDARD.encode(b), "mimeType": mime}], "isError": false}),
@@ -414,32 +437,20 @@ async fn handle(m: &Mcp, msg: &Value) -> Option<Value> {
 pub async fn http(axum::extract::State(b): axum::extract::State<crate::server::S>, axum::Json(msg): axum::Json<Value>) -> axum::response::Response {
     use axum::response::IntoResponse;
     let m = Mcp { c: Client::from_config(&b.cfg, "mcp"), in_engine: true };
-    let reply = match msg.as_array() {
-        Some(batch) => {
-            let mut out = vec![];
-            for (i, one) in batch.iter().enumerate() {
-                if i >= 50 {
-                    // answered, not dropped: a client waits for every id it sent
-                    if let Some(id) = one.get("id") {
-                        out.push(json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32600, "message": "at most 50 requests in one batch"}}));
-                    }
-                    continue;
-                }
-                if let Some(r) = handle(&m, one).await { out.push(r); }
-            }
-            (!out.is_empty()).then_some(Value::Array(out))
-        }
-        None => handle(&m, &msg).await,
-    };
-    match reply {
+    match answer(&m, &msg).await {
         Some(r) => axum::Json(r).into_response(),
         None => axum::http::StatusCode::ACCEPTED.into_response(), // notifications and responses get no body
     }
 }
 
-/// Serve MCP on stdin/stdout until stdin closes.
+/// Serve MCP on stdin/stdout until stdin closes, for the engine in the config.
 pub async fn run(cfg: crate::Config) -> Result<()> {
-    let m = std::sync::Arc::new(Mcp { c: Client::from_config(&cfg, "mcp"), in_engine: false });
+    run_for(Client::from_config(&cfg, "mcp")).await
+}
+
+/// The same for a given engine (address, token and console from the command line).
+pub async fn run_for(c: Client) -> Result<()> {
+    let m = std::sync::Arc::new(Mcp { c: Client { source: "mcp", ..c }, in_engine: false });
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Value>();
     let writer = tokio::spawn(async move {
         let mut out = tokio::io::stdout();
@@ -451,12 +462,14 @@ pub async fn run(cfg: crate::Config) -> Result<()> {
             }
         }
     });
-    let mut lines = BufReader::new(tokio::io::stdin()).lines();
-    while let Some(line) = lines.next_line().await? {
-        if line.trim().is_empty() {
+    // (bytes, not text: one line that isn't valid UTF-8 is a bad request, not the end)
+    let mut input = BufReader::new(tokio::io::stdin());
+    let mut line = vec![];
+    while { line.clear(); input.read_until(b'\n', &mut line).await? > 0 } {
+        if line.trim_ascii().is_empty() {
             continue;
         }
-        let msg: Value = match serde_json::from_str(&line) {
+        let msg: Value = match serde_json::from_slice(&line) {
             Ok(v) => v,
             Err(e) => {
                 let _ = tx.send(json!({"jsonrpc": "2.0", "id": null, "error": {"code": -32700, "message": e.to_string()}}));
@@ -466,7 +479,7 @@ pub async fn run(cfg: crate::Config) -> Result<()> {
         // calls run concurrently (a long wait/test does not block a status call)
         let (m, tx) = (m.clone(), tx.clone());
         tokio::spawn(async move {
-            if let Some(r) = handle(&m, &msg).await {
+            if let Some(r) = answer(&m, &msg).await {
                 let _ = tx.send(r);
             }
         });
@@ -478,6 +491,36 @@ pub async fn run(cfg: crate::Config) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    #[tokio::test]
+    async fn batches_are_answered_and_a_press_without_a_picture_is_still_done() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        // an engine that takes the press and has no picture; it notes which console was named
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = l.local_addr().unwrap();
+        let seen = tokio::spawn(async move {
+            let mut seen = String::new();
+            for _ in 0..2 {
+                let (mut s, _) = l.accept().await.unwrap();
+                let mut buf = vec![0u8; 4096];
+                let n = s.read(&mut buf).await.unwrap();
+                let req = String::from_utf8_lossy(&buf[..n]).into_owned();
+                let (code, body) = if req.starts_with("POST /api/press") { ("200 OK", "{\"ok\":true}") } else { ("503 Service Unavailable", "no live video") };
+                s.write_all(format!("HTTP/1.1 {code}\r\nContent-Length: {}\r\n\r\n{body}", body.len()).as_bytes()).await.unwrap();
+                seen += &req;
+            }
+            seen
+        });
+        let c = super::Client { base: format!("http://{addr}"), token: None, source: "mcp", console: Some("switch-1".into()) };
+        let m = super::Mcp { c, in_engine: false };
+        let batch = serde_json::json!([{"jsonrpc": "2.0", "id": 1, "method": "ping"}, {"jsonrpc": "2.0", "method": "notifications/initialized"},
+            {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "press", "arguments": {"buttons": ["A"], "look_after_ms": 1}}}]);
+        let r = super::answer(&m, &batch).await.unwrap();
+        assert_eq!(r.as_array().unwrap().len(), 2, "one answer per request, none for a notification: {r}");
+        assert_eq!(r[1]["result"]["isError"], false, "{r}");
+        assert!(r[1]["result"]["content"][0]["text"].as_str().unwrap().contains("no live video"));
+        assert_eq!(seen.await.unwrap().matches("X-NS2Bench-Console: switch-1").count(), 2, "the console it was started for");
+    }
+
     #[test]
     fn tool_schemas_are_valid() {
         let t = super::tools();

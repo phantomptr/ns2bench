@@ -88,7 +88,7 @@ const ASLEEP_KEPT: Duration = Duration::from_secs(600);
 
 /// Decides when a capture goes on standby and when it comes back (see `watch_power`).
 #[derive(Default)]
-struct Standby { last: Option<image::GrayImage>, still_since: Option<std::time::Instant> }
+struct Standby { last: Option<image::GrayImage>, still_since: Option<std::time::Instant>, on_since: Option<std::time::Instant> }
 
 impl Standby {
     /// One look at the picture. `quiet`: no sound, and no input to this console, for STANDBY_AFTER.
@@ -98,6 +98,12 @@ impl Standby {
         if !(asleep && same) { self.still_since = None; return false; }
         // (both minutes run side by side: still, and quiet)
         now.duration_since(*self.still_since.get_or_insert(now)) >= STANDBY_AFTER && quiet
+    }
+
+    /// On standby long enough that its card may be closed between looks.
+    fn long(&mut self, now: std::time::Instant, idle: bool) -> bool {
+        if !idle { self.on_since = None; return false; }
+        now.duration_since(*self.on_since.get_or_insert(now)) >= crate::video::REST_AFTER
     }
 }
 
@@ -109,27 +115,39 @@ impl Standby {
 /// Bridge connection, which then knows a lost Bridge is the console sleeping, not a fault.
 /// Asleep for a minute, its capture goes on standby: two pictures a second, no live-view encoding,
 /// the sound device closed. Each of those pictures is looked at, so a console that wakes (or an
-/// input to it) is back at full speed within about half a second.
+/// input to it) is back at full speed within about half a second. Ten minutes on, with nobody
+/// watching, the card is closed and opened for a look every half minute (macOS); anyone who opens
+/// the page, presses something or asks for a picture opens it at once.
 async fn watch_power(b: Arc<crate::Bench>, c: Arc<crate::console::Console>) {
     let mut dark_since: Option<std::time::Instant> = None;
     let mut standby = Standby::default();
     let mut frames = c.frames.latest.subscribe();
+    let mut round = std::time::Instant::now();
+    let mut missing = Duration::ZERO;       // no picture for this long, while NS2Bench ran
     loop {
         if c.frames.idle() {
             frames.borrow_and_update();
-            let _ = tokio::time::timeout(Duration::from_secs(2), frames.changed()).await;
+            let wait = Duration::from_millis(if c.frames.resting() { 500 } else { 2000 });
+            let _ = tokio::time::timeout(wait, frames.changed()).await;
         } else {
             tokio::time::sleep(Duration::from_secs(2)).await;
         }
         let now = std::time::Instant::now();
+        let took = now.duration_since(std::mem::replace(&mut round, now));
+        // someone uses the console whose card rests: open it, and see
+        if c.frames.resting() && b.controller_console().is_none_or(|x| x.id == c.id) && b.hub.idle_for() < STANDBY_AFTER {
+            c.frames.set_rest(false);
+        }
         let current = c.power.lock().unwrap().0;
-        let latest = c.frames.latest();
-        let state = match latest.as_ref().filter(|f| f.at.elapsed() < Duration::from_secs(3)) {
+        let latest = c.frames.latest().filter(|f| f.at.elapsed() < Duration::from_secs(3));
+        // (time in which the computer slept or NS2Bench was stopped is not the card's doing)
+        missing = if latest.is_some() || c.frames.resting() { Duration::ZERO } else { missing + took.min(Duration::from_secs(3)) };
+        let state = match &latest {
             // (cards stop sending for a while when their console sleeps: that is no news, and
             // forgetting it made the console "fall asleep" again hundreds of times a day)
             None => {
                 dark_since = None;
-                if current == "asleep" && latest.is_some_and(|f| f.at.elapsed() < ASLEEP_KEPT) { "asleep" } else { "unknown" }
+                if current == "asleep" && missing < ASLEEP_KEPT { "asleep" } else { "unknown" }
             }
             Some(f) => match crate::calib::small(f).await {
                 Ok(img) => {
@@ -140,6 +158,10 @@ async fn watch_power(b: Arc<crate::Bench>, c: Arc<crate::console::Console>) {
                     let here = b.controller_console().is_none_or(|x| x.id == c.id);
                     let quiet = c.audio.silent_for(STANDBY_AFTER) && !(here && b.hub.idle_for() < STANDBY_AFTER);
                     let idle = standby.step(now, img, state == "asleep", quiet);
+                    let long = standby.long(now, idle);
+                    if c.frames.set_rest(long) && long {
+                        b.logs.debug("bench", format!("{}: asleep for long and nobody watching: its capture card is closed, with a look every 30 s", c.name()));
+                    }
                     c.audio.set_paused(idle);
                     if c.frames.set_idle(idle) {
                         b.logs.debug("bench", format!("{}: {}", c.name(), if idle { "capture on standby while it sleeps" } else { "capture back at full speed" }));
@@ -182,8 +204,11 @@ async fn watch_controller(b: Arc<crate::Bench>) {
     // the board gone while a console is on (its picture live): worth one notification an outage
     let mut away_since: Option<std::time::Instant> = None;
     let mut told_away = false;
+    let mut pace = crate::pause::Pace::default();
     loop {
         tokio::time::sleep(Duration::from_secs(1)).await;
+        // (the computer slept, or NS2Bench was stopped: the board wasn't asked meanwhile)
+        if pace.paused() { away_since = None; }
         detect_step(&b, &mut detector, &mut gave_up);
         let st = b.hub.status();
         let connected = st["connected"] == true;
@@ -369,12 +394,20 @@ async fn watch_health(b: Arc<crate::Bench>, c: Arc<crate::console::Console>) {
     let mut slow_since: Option<std::time::Instant> = None;
     let mut slow_logged = false;
     let mut seen_frame = false;
+    let mut from_sleep = false;      // this stall began while the console slept: no news either way
+    let mut pace = crate::pause::Pace::default();
+    let mut resumed: Option<std::time::Instant> = None;
     loop {
         tokio::time::sleep(Duration::from_secs(2)).await;
+        // the computer slept, or NS2Bench was stopped: no picture came because nobody took it.
+        // Everything is judged from here on.
+        if pace.paused() { resumed = Some(std::time::Instant::now()); slow_since = None; }
         // with several consoles, say which one
         let who = if b.list().len() > 1 { format!("{}: ", c.name()) } else { String::new() };
         let v = c.frames.status();
         let Some(age) = v["age_s"].as_f64() else { continue };
+        let age = resumed.map_or(age, |r| age.min(r.elapsed().as_secs_f64()));
+        if c.frames.resting() { stalled = false; told = false; slow_since = None; slow_logged = false; continue; }
         if !seen_frame { seen_frame = true; b.logs.add("bench", format!("{who}video: first picture received")); }
         // While the console sleeps its card has no picture to send, only a "No Signal" screen that
         // may stutter and stop (with every burst of power the console gives its USB port): that
@@ -382,9 +415,10 @@ async fn watch_health(b: Arc<crate::Bench>, c: Arc<crate::console::Console>) {
         let asleep = c.power.lock().unwrap().0 == "asleep";
         if age > 5.0 && !stalled {
             stalled = true;
+            from_sleep = asleep;
             b.logs.debug("bench", format!("{who}video: no new picture for {age:.0} s"));
         }
-        if stalled && !told && !asleep && age > NO_PICTURE_AFTER {
+        if stalled && !told && !asleep && !from_sleep && age > NO_PICTURE_AFTER {
             told = true;
             b.logs.notify("bench", "warn", "No picture", format!("{who}video: no new picture for {age:.0} s. The console may be asleep, or the HDMI cable or capture card was unplugged; it comes back by itself"));
         } else if age < 1.0 && stalled {
@@ -422,7 +456,7 @@ async fn watch_screen(b: Arc<crate::Bench>, c: Arc<crate::console::Console>) {
     let mut recent: Vec<HashSet<String>> = vec![];
     loop {
         tokio::time::sleep(Duration::from_secs(1)).await;
-        if !b.screen_log.load(Ordering::Relaxed) || b.ext.ocr.is_none() || c.frames.latest().is_none() {
+        if !b.screen_log.load(Ordering::Relaxed) || b.ext.ocr.is_none() || c.frames.latest().is_none() || c.power.lock().unwrap().0 == "asleep" {
             recent.clear();
             continue;
         }
@@ -514,7 +548,11 @@ pub fn health(b: &crate::Bench) -> Value {
     let st = b.status();
     let mut problems: Vec<Value> = vec![];
     let video_ok = st["video"]["age_s"].as_f64().is_some_and(|a| a < 5.0);
-    if !video_ok {
+    let asleep = b.target().is_ok_and(|c| c.power.lock().unwrap().0 == "asleep");
+    if asleep {
+        problems.push(json!({"area": "console", "problem": "the console is asleep or off (its capture card shows no picture)",
+            "fix": "Wake it: press a button on its own controller, or use the power tool if HDMI-CEC or a power-button command is set up (Settings → Devices → Power and wake)."}));
+    } else if !video_ok {
         let why = st["video"]["error"].as_str().unwrap_or("no picture yet").to_string();
         problems.push(json!({"area": "video", "problem": why,
             "fix": crate::logs::hint_for("bench", "no video data").unwrap_or_default()}));
@@ -817,7 +855,9 @@ pub fn redact(v: &mut Value) {
                 } else if let Some(u) = x.as_str().filter(|u| u.contains("://") && u.contains('@')) {
                     // http://user:pass@host -> http://***@host
                     if let Some((scheme, rest)) = u.split_once("://") {
-                        if let Some((_, host)) = rest.split_once('@') {
+                        // (the last @ before the path: a password may hold one)
+                        let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+                        if let Some(host) = rest[..end].rfind('@').map(|at| &rest[at + 1..]) {
                             *x = format!("{scheme}://***@{host}").into();
                         }
                     }
@@ -872,6 +912,9 @@ mod redact_tests {
         let mut u = serde_json::json!({"network":{"helper":{"url":"http://me:pw@10.0.0.2:7632"}}});
         super::redact(&mut u);
         assert_eq!(u["network"]["helper"]["url"], "http://***@10.0.0.2:7632");
+        let mut u = serde_json::json!({"url":"http://me:p@w@10.0.0.2:7632/x@y"});
+        super::redact(&mut u);
+        assert_eq!(u["url"], "http://***@10.0.0.2:7632/x@y");
     }
 }
 
@@ -896,5 +939,8 @@ mod standby_tests {
         assert!(!s.step(at(131), moved.clone(), true, false), "input or sound");
         assert!(s.step(at(133), moved.clone(), true, true), "quiet again: it was still all along");
         assert!(!s.step(at(134), moved, false, true), "awake");
+        // ten minutes on standby in a row before its card may be closed
+        assert!(!s.long(at(200), true) && !s.long(at(799), true) && s.long(at(800), true));
+        assert!(!s.long(at(801), false) && !s.long(at(802), true), "it woke meanwhile: from the start");
     }
 }

@@ -414,7 +414,7 @@ async fn run(cli: Cli) -> Res<ExitCode> {
             ns2bench_core::report::clean_exit();
             r.map_err(|e| e.to_string())?;
         }
-        Cmd::Mcp => ns2bench_core::mcp::run(cfg).await.map_err(|e| e.to_string())?,
+        Cmd::Mcp => ns2bench_core::mcp::run_for(c).await.map_err(|e| e.to_string())?,
         Cmd::Report { output } => {
             let target = output.map(std::path::PathBuf::from).unwrap_or_else(ns2bench_core::report::downloads_dir);
             // a path without an extension is a folder (made if needed)
@@ -422,7 +422,10 @@ async fn run(cli: Cli) -> Res<ExitCode> {
                 std::fs::create_dir_all(&target).map_err(|e| format!("{}: {e}", target.display()))?;
             }
             // The running engine's report has live status, the check and a screenshot too.
-            let path = match api(&c, "GET", "/api/bundle", None).await {
+            // (an engine that takes the request and never answers is one to report on, too)
+            let live = tokio::time::timeout(std::time::Duration::from_secs(60), api(&c, "GET", "/api/bundle", None)).await
+                .unwrap_or_else(|_| Err("the engine did not answer".into()));
+            let path = match live {
                 Ok(r) if r.body.starts_with(b"PK") => {
                     let p = if target.is_dir() { target.join(ns2bench_core::report::file_name()) } else { target.clone() };
                     std::fs::write(&p, &r.body).map_err(|e| format!("{}: {e}", p.display()))?;

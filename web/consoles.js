@@ -120,10 +120,19 @@ function pick(c) {
 
 // While a tile is dragged, status updates don't redraw the strip (a redraw replaces the dragged
 // tile and the drop is lost): drawn once when the drag ends.
-let dragging = false, redrawAfterDrag = false;
-const dragDone = () => { if (!dragging) return; dragging = false; if (redrawAfterDrag) { redrawAfterDrag = false; render(); } };
+// The same while a tile or button in the strip is held down: replaced before the release, it
+// would never get its click.
+let dragging = false, pressing = false, redrawLater = false, newOrder = null;
+const redraw = () => { if (dragging || pressing) redrawLater = true; else render(); };
+const settled = () => { if (!dragging && !pressing && redrawLater) { redrawLater = false; render(); } };
+const dragDone = () => { if (!dragging) return; dragging = false; settled(); };
 document.addEventListener('dragend', dragDone);
 document.addEventListener('drop', () => setTimeout(dragDone));
+document.addEventListener('pointerdown', (e) => { if (e.target.closest?.('#console-bar')) pressing = true; }, true);
+// (after the click that follows the release)
+const released = () => { if (pressing) setTimeout(() => { pressing = false; settled(); }); };
+for (const ev of ['pointerup', 'pointercancel']) document.addEventListener(ev, released, true);
+window.addEventListener('blur', released);
 
 // Drag a console onto another to put it there (pictures or name chips alike).
 function dragToReorder(tile, c) {
@@ -142,9 +151,10 @@ function dragToReorder(tile, c) {
     const after = all.indexOf(from) < all.indexOf(c.id);     // dragged rightwards: lands after the target
     const ids = all.filter((x) => x !== from);
     ids.splice(ids.indexOf(c.id) + (after ? 1 : 0), 0, from);
-    dragging = false; redrawAfterDrag = false;
+    dragging = false; redrawLater = false;
+    newOrder = { ids, until: performance.now() + 5000 };
     consoles.sort((a, b2) => ids.indexOf(a.id) - ids.indexOf(b2.id)); render();
-    post({ action: 'order', ids }).catch((err) => alertText(err));
+    post({ action: 'order', ids }).catch((err) => { newOrder = null; alertText(err); });
   });
 }
 
@@ -270,23 +280,30 @@ function alertText(e) {
 }
 
 // What a tile shows: a change in any of it redraws the strip.
+// (asleep, its card's pictures come and go: the tile says "asleep" either way)
 const tileKey = (c) => [c.id, c.name, c.color, c.controller_here, c.model_name, c.video?.device,
-  c.video_status?.age_s != null && c.video_status.age_s < 3, c.power?.state];
+  c.power?.state === 'asleep' || (c.video_status?.age_s != null && c.video_status.age_s < 3), c.power?.state];
 
 /** From each status: the consoles, and where the controller is. */
 export function updateConsoles(status) {
   if (!Array.isArray(status.consoles)) return;
   const before = JSON.stringify([consoles.map(tileKey), controllerOn]);
   consoles = status.consoles;
+  // Just dragged: a status on its way since before that still has the old order. The new one
+  // stays until the engine's agrees (or 5 s, if it never does).
+  if (newOrder) {
+    if (performance.now() > newOrder.until || consoles.length !== newOrder.ids.length || consoles.every((c, i) => c.id === newOrder.ids[i])) newOrder = null;
+    else consoles = consoles.slice().sort((a, b) => newOrder.ids.indexOf(a.id) - newOrder.ids.indexOf(b.id));
+  }
   controllerOn = status.controller_on ?? null;
   const wasDetecting = detecting;
   detecting = !!status.controller_detecting;
   viewOnly = status.input?.backend === 'none';        // (no controller at all: nothing to ask about)
-  if (wasDetecting !== detecting) { if (dragging) redrawAfterDrag = true; else render(); }
+  if (wasDetecting !== detecting) redraw();
   // a console that was removed: show the one with the controller
   if (currentConsole() && !consoles.some((c) => c.id === currentConsole())) setConsole('');
   const after = JSON.stringify([consoles.map(tileKey), controllerOn]);
-  if (before !== after) { if (dragging) redrawAfterDrag = true; else render(); }
+  if (before !== after) redraw();
   follow();
 }
 

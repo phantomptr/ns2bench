@@ -109,6 +109,7 @@ fn region_of(img: &GrayImage, r: Option<[f64; 4]>) -> GrayImage {
 /// until it stops moving for `stable_ms` ("stable"). The basis of "press, then wait for
 /// the screen to react" without guessing a sleep.
 pub async fn wait_screen(hub: &FrameHub, until: &str, timeout: Duration, stable_ms: u64, region: Option<[f64; 4]>) -> Result<Value> {
+    hub.fresh(crate::server::LOOK_LIMIT).await;
     let t0 = Instant::now();
     let mut f = hub.latest().filter(|f| f.at.elapsed() < Duration::from_secs(5)).ok_or_else(|| anyhow!("no live video to watch"))?;
     let shrink_r = |g: GrayImage| region_of(&g, region);
@@ -159,6 +160,7 @@ pub async fn wait_screen(hub: &FrameHub, until: &str, timeout: Duration, stable_
 
 /// Wait until the picture stops moving (menus animate after each press).
 pub async fn settle(hub: &FrameHub) -> Result<Frame> {
+    hub.fresh(crate::server::LOOK_LIMIT).await;
     let mut f = hub.latest().ok_or_else(|| anyhow!("no live video to watch"))?;
     let mut prev = small(&f).await?;
     let (mut calm, t0) = (0, Instant::now());

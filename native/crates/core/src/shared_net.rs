@@ -290,7 +290,9 @@ pub fn judge(rec: &Value, on_network: Option<bool>, now: f64, helper_up_s: Optio
 
 /// The leak watch. Runs for the life of the engine; idle unless the network is shared.
 pub async fn watch(b: S) {
-    let mut warned: std::collections::HashSet<String> = Default::default();
+    // the last trouble said, per console (another one is said too: "the helper is down" must not
+    // keep "this console may be online" quiet later)
+    let mut warned: std::collections::HashMap<String, &'static str> = Default::default();
     let mut up_since: Option<f64> = None;
     loop {
         tokio::time::sleep(EVERY).await;
@@ -318,11 +320,11 @@ pub async fn watch(b: S) {
             let state = judge(&rec, on, now, up_since.map(|u| now - u));
             let key = ip.to_string();
             match state {
-                "warning" if warned.insert(key.clone()) => b.logs.notify("network", "error", "Console may be online",
+                "warning" if warned.insert(key.clone(), state) != Some(state) => b.logs.notify("network", "error", "Console may be online",
                     format!("console {ip} is on the network but hasn't used NS2Bench for 10 minutes: it may be back on automatic settings and online. Check its gateway and DNS (Settings → Network)")),
-                "helper-down" if warned.insert(key.clone()) => b.logs.notify("network", "error", "Network helper is not running",
+                "helper-down" if warned.insert(key.clone(), state) != Some(state) => b.logs.notify("network", "error", "Network helper is not running",
                     format!("console {ip} is on the network, but the network helper isn't running, so NS2Bench can't tell whether it is protected. Start the helper (Settings → Install)")),
-                "protected" if warned.remove(&key) => b.logs.notify("network", "info", "Console protected again", format!("console {ip} uses NS2Bench again")),
+                "protected" if warned.remove(&key).is_some() => b.logs.notify("network", "info", "Console protected again", format!("console {ip} uses NS2Bench again")),
                 _ => {}
             }
             rows.push(json!({"console": key, "state": state, "on_network": on,

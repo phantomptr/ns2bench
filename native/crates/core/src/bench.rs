@@ -408,31 +408,34 @@ impl Bench {
     pub fn update_console(&self, id: &str, v: &Value) -> Result<()> {
         let _one = self.changes.lock().unwrap();
         let c = self.console(id).ok_or_else(|| anyhow!("no console {id:?}"))?;
-        if let Some(name) = v["name"].as_str().map(str::trim) {
+        // everything is checked before anything is changed: a mistyped address next to a new name
+        // must not leave the console half renamed (on screen, but not saved)
+        let name = v["name"].as_str().map(str::trim);
+        if let Some(name) = name {
             if name.is_empty() { bail!("a console needs a name"); }
             if self.console(name).is_some_and(|o| o.id != c.id) { bail!("there is already a console called {name}"); }
-            *c.name.lock().unwrap() = name.to_string();
         }
-        if let Some(model) = v["model"].as_str() {
-            if !crate::console::MODELS.iter().any(|m| m.0 == model) { bail!("unknown model {model:?}"); }
+        let model = v["model"].as_str();
+        if let Some(model) = model { if !crate::console::MODELS.iter().any(|m| m.0 == model) { bail!("unknown model {model:?}"); } }
+        let color = v["color"].as_str();
+        if color.is_some_and(|c| !(c.len() == 7 && c.starts_with('#') && c[1..].chars().all(|x| x.is_ascii_hexdigit()))) { bail!("colour must be like #e60012"); }
+        let ip = v["network_ip"].as_str().map(str::trim).filter(|s| !s.is_empty());
+        if let Some(ip) = ip { ip.parse::<std::net::Ipv4Addr>().map_err(|_| anyhow!("{ip} is not an IPv4 address"))?; }
+        let choice = v["controller"].as_str();
+        if choice.is_some_and(|ch| ch != "pro" && ch != "keyboard") { bail!("controller must be pro or keyboard"); }
+
+        if let Some(name) = name { *c.name.lock().unwrap() = name.to_string(); }
+        if let Some(model) = model {
             *c.model.lock().unwrap() = model.to_string();
             *c.profile.lock().unwrap() = crate::nav::load_profile(model);
         }
-        if let Some(color) = v["color"].as_str() {
-            if !(color.len() == 7 && color.starts_with('#') && color[1..].chars().all(|x| x.is_ascii_hexdigit())) { bail!("colour must be like #e60012"); }
-            *c.color.lock().unwrap() = color.to_string();
-        }
-        if v.get("network_ip").is_some() {
-            let ip = v["network_ip"].as_str().map(str::trim).filter(|s| !s.is_empty());
-            if let Some(ip) = ip { ip.parse::<std::net::Ipv4Addr>().map_err(|_| anyhow!("{ip} is not an IPv4 address"))?; }
-            *c.network_ip.lock().unwrap() = ip.map(str::to_string);
-        }
+        if let Some(color) = color { *c.color.lock().unwrap() = color.to_string(); }
+        if v.get("network_ip").is_some() { *c.network_ip.lock().unwrap() = ip.map(str::to_string); }
         if let Some(u) = v["uses_controller"].as_bool() {
             c.uses_controller.store(u, std::sync::atomic::Ordering::Relaxed);
         }
         let mut new_choice = false;
-        if let Some(ch) = v["controller"].as_str() {
-            if ch != "pro" && ch != "keyboard" { bail!("controller must be pro or keyboard"); }
+        if let Some(ch) = choice {
             new_choice = *c.controller.lock().unwrap() != ch;
             *c.controller.lock().unwrap() = ch.to_string();
         }
@@ -601,6 +604,8 @@ mod tests {
         b.update_console("switch-1", &json!({"name": "Switch 1 OLED", "color": "#123abc", "network_ip": "192.168.86.252"})).unwrap();
         assert_eq!(b.console("switch 1 oled").unwrap().network_ip.lock().unwrap().as_deref(), Some("192.168.86.252"));
         assert!(b.update_console("switch-1", &json!({"network_ip": "nope"})).is_err());
+        assert!(b.update_console("switch-1", &json!({"name": "Renamed", "network_ip": "nope"})).is_err());
+        assert_eq!(b.console("switch-1").unwrap().name(), "Switch 1 OLED", "all of a change or none of it");
         // the controller's console goes away: where it is becomes unknown
         b.set_controller_on(Some("switch-1")).unwrap();
         b.remove_console("switch-1").unwrap();

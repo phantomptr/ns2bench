@@ -292,6 +292,7 @@ static BUSY: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 pub async fn wake(b: &S, source: &str, full: bool) -> Value {
     let s = settings();
     let mut steps = vec![];
+    if let Ok(c) = b.target() { c.frames.fresh(crate::server::LOOK_LIMIT).await; }
     let before = seen(b).await;
     if before != Seen::Picture && s["cec"] == true {
         let (ok, out) = cec(&s, true).await;

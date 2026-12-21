@@ -116,6 +116,7 @@ applyPad();
 // ------------------------------------------------------------ websocket
 let bridgeStatus = null, bridgeSeen = 0, canDrive = true;
 const inputWarning = $('#input-warning');
+let warnTimer = 0;
 function inputUnavailable() {
   if (ws?.readyState !== WebSocket.OPEN) return 'NS2Bench connection lost. Reconnecting automatically.';
   if (!bridgeStatus || performance.now() - bridgeSeen > 3000) return 'Waiting for NS2Bench Bridge status.';
@@ -132,6 +133,8 @@ function warnInput(reason = inputUnavailable()) {
   const message = `${t(reason)} ${t('Input was not sent; try again when ready.')}`;
   if (inputWarning.textContent !== message) inputWarning.textContent = message;
   inputWarning.hidden = false;
+  clearTimeout(warnTimer);
+  warnTimer = setTimeout(() => { inputWarning.hidden = true; }, 8000);
 }
 const activeInput = (obj) => obj.t === 'state'
   ? obj.buttons || obj.dpad || obj.mods || obj.keynames?.length || obj.sticks?.some(v => v !== 128)
@@ -154,6 +157,8 @@ function engineLost() {
 function engineBack() {
   if (!lost) return;
   lost = false; clearTimeout(lostTimer); $('#engine-lost').hidden = true;
+  // (a plain picture stream that broke off just stands still: not every browser says so)
+  if (live.mode === 'mjpeg' && !document.hidden) $('#video').src = authURL(`/stream.mjpg?r=${Date.now()}`);
 }
 $('#engine-retry').addEventListener('click', () => $('#btn-refresh').click());
 let wsFails = 0;
@@ -170,8 +175,10 @@ setInterval(() => {
 let wsRetry = 0;
 function connect() {
   clearTimeout(wsRetry);
-  ws = new WebSocket(authURL('/ws').replace(/^http/, 'ws'));
+  // (a socket that was given up on can still close or speak minutes later: only the current one counts)
+  const sock = ws = new WebSocket(authURL('/ws').replace(/^http/, 'ws'));
   ws.onmessage = (e) => {
+    if (sock !== ws) return;
     const m = JSON.parse(e.data);
     if (m.t === 'pad') { serverPad = m.pad; serverAgent = m.agent ?? [0, 0]; }
     else if (m.t === 'status') { engineBack(); showStatus(m.status); serverPad = m.status.input.pad; canDrive = m.drive !== false; }
@@ -180,8 +187,8 @@ function connect() {
     else if (m.t === 'error') addEvent({ source: 'error', action: m.error, t: Date.now() / 1000 });
   };
   // slower each time (at most every 15 s) while the engine is away or refuses the page
-  ws.onclose = () => { bridgeStatus = null; releaseAll(); engineLost(); clearTimeout(wsRetry); wsRetry = setTimeout(connect, Math.min(15000, 1000 * ++wsFails)); };
-  ws.onopen = () => { wsFails = 0; lastSent = ''; lastOk = ''; if (logsLoaded) loadLogs(); retryPrefs(); };
+  ws.onclose = () => { if (sock !== ws) return; bridgeStatus = null; releaseAll(); engineLost(); clearTimeout(wsRetry); wsRetry = setTimeout(connect, Math.min(15000, 1000 * ++wsFails)); };
+  ws.onopen = () => { if (sock !== ws) { sock.close(); return; } wsFails = 0; lastSent = ''; lastOk = ''; if (logsLoaded) loadLogs(); retryPrefs(); };
 }
 const send = (obj) => {
   const reason = inputUnavailable();
@@ -271,7 +278,10 @@ function releaseAll() {
 
 // ------------------------------------------------------------ keyboard and mouse on the screen
 const screenEl = $('#screen');
+// The "No picture" card lies on the picture: its buttons are the page's, not the console's.
+const onCard = (e) => !!e.target.closest?.('#no-picture');
 screenEl.addEventListener('keydown', (e) => {
+  if (onCard(e)) return;
   // Esc: the mouse comes back first (as a browser's lock does); in controller mode the keys too
   if (e.code === 'Escape' && grabbed) { e.preventDefault(); releaseMouse(); if (kbMode === 'pad') screenEl.blur(); return; }
   if (e.code === 'Escape' && kbMode === 'pad') { screenEl.blur(); return; }
@@ -282,6 +292,7 @@ screenEl.addEventListener('keydown', (e) => {
   held.add(e.code);
 });
 screenEl.addEventListener('keyup', (e) => {
+  if (onCard(e)) return;
   e.preventDefault(); held.delete(e.code);
   // macOS sends no keyup for a key let go while Command is down: release them with Command.
   if (e.code === 'MetaLeft' || e.code === 'MetaRight') for (const c of [...held]) if (!/^(Shift|Control|Alt|Meta)/.test(c)) held.delete(c);
@@ -323,6 +334,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) relea
 let wheelAcc = 0;
 const HID_BUTTON = { 0: 1, 2: 2, 1: 4, 3: 8, 4: 16 };   // MouseEvent.button -> HID bit
 screenEl.addEventListener('mousedown', (e) => {
+  if (onCard(e)) return;
   if (!captured()) {
     screenEl.focus();
     if (kbMode === 'usb' || e.shiftKey) captureMouse();
@@ -371,7 +383,7 @@ document.querySelectorAll('input[name=kbmode]').forEach((r) => {
 hint();
 
 // ------------------------------------------------------------ status, activity, tools
-let crashOffered = false;
+let crashOffered = false, pageVersion = '';
 // the type of the console the controller is on: a Switch 1 can't take the Switch 2 Pro Controller
 let controllerModel = null;
 function showStatus(s) {
@@ -386,6 +398,8 @@ function showStatus(s) {
     toast(t('NS2Bench closed unexpectedly last time. A bug report helps fix it.'), 'warn',
       { label: t('Save bug report'), run: () => { document.dispatchEvent(new CustomEvent('ns2bench:settings', { detail: 'help' })); setTimeout(() => $('#help-bundle').click(), 300); } });
   }
+  // The engine was updated under this page: its new pages, not the old ones it still runs.
+  if (s.version) { if (pageVersion && pageVersion !== s.version) { releaseAll(); location.reload(); return; } pageVersion = s.version; }
   if (s.version && $('#brand-version').textContent !== `v${s.version}`) $('#brand-version').textContent = `v${s.version}`;
   const v = $('#pill-video'), i = $('#pill-input');
   const live = s.video.age_s !== null && s.video.age_s < 3;
@@ -412,7 +426,13 @@ function showStatus(s) {
     loadVideo().catch((e) => { $('#v-note').textContent = String(e); });
   }
   if (wasReady && (!inp.connected || inp.usb !== 'configured')) releaseAll();
-  if (!inputUnavailable()) inputWarning.hidden = true;
+  // (the reason on screen is the reason now, not the one from when it appeared)
+  const cannot = inputUnavailable();
+  if (!cannot) inputWarning.hidden = true;
+  else if (!inputWarning.hidden) {
+    const text = `${t(cannot)} ${t('Input was not sent; try again when ready.')}`;
+    if (inputWarning.textContent !== text) inputWarning.textContent = text;
+  }
   const extra = inp.usb_mode === 'pro' ? ` · ${t('Pro Controller')}` : inp.usb_mode === 'pro1' ? ` · ${t('Switch 1 Pro Controller')}` : inp.devices?.includes('mouse') ? ` · ${t('keyboard + mouse')}` : '';
   const usb = inp.usb === 'configured' ? t('console ready') : t('console not ready');
   i.textContent = inp.connected ? `Bridge ${inp.rtt_ms == null ? '?' : Math.max(1, Math.round(inp.rtt_ms))} ms · ${usb}${extra}`
@@ -753,16 +773,22 @@ async function loadVideo() {
   fillSizes(s);
   $('#v-note').textContent = '';
   videoFor = forId; videoTries = 0;
+  videoChanged.clear();
   for (const f of videoFields()) f.disabled = false;
 }
 // Every change is saved for the console on screen, by itself (no Apply): it's that console's.
 let saveTimer = 0;
+const videoChanged = new Set();
 async function saveVideo(who) {
   if (!who || who.id !== viewed()?.id) return;        // another console is on screen now: not its settings
   if (videoFor !== who.id) return;                    // the form doesn't show this console's settings yet
   const [width, height] = vsel.size.value.split('x').map(Number);
-  const body = { device: vsel.device.value || null, width, height, fps: Number(vsel.fps.value), quality: Number(vsel.q.value) };
-  if (!$('#v-audio-field').hidden) body.audio_device = $('#v-audio').value || null;
+  // only what was changed here: the rest may have been changed in another window since
+  const all = { device: vsel.device.value || null, size: { width, height }, fps: Number(vsel.fps.value), quality: Number(vsel.q.value), audio_device: $('#v-audio').value || null };
+  const body = {};
+  for (const k of videoChanged) { if (k === 'size') Object.assign(body, all.size); else body[k] = all[k]; }
+  videoChanged.clear();
+  if (!Object.keys(body).length) return;
   $('#v-note').textContent = t('Saving…');
   const r = await fetch('/api/video', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-NS2Bench-Console': who.id }, body: JSON.stringify(body) });
   if (who.id !== viewed()?.id) return;
@@ -776,13 +802,13 @@ async function saveVideo(who) {
     loadVideo().then(() => { if (who.id === viewed()?.id) $('#v-note').textContent = why; }).catch(() => {});
   }
 }
-const saveSoon = () => { const who = viewed(); clearTimeout(saveTimer); saveTimer = setTimeout(() => saveVideo(who).catch((e) => { $('#v-note').textContent = String(e); }), 400); };
-vsel.device.addEventListener('change', () => { fillSizes({ width: 1920, height: 1080, fps: 60 }); saveSoon(); });
-vsel.size.addEventListener('change', () => { fillFps(vsel.fps.value); saveSoon(); });
-vsel.fps.addEventListener('change', saveSoon);
+const saveSoon = (...what) => { for (const k of what) videoChanged.add(k); const who = viewed(); clearTimeout(saveTimer); saveTimer = setTimeout(() => saveVideo(who).catch((e) => { $('#v-note').textContent = String(e); }), 400); };
+vsel.device.addEventListener('change', () => { fillSizes({ width: 1920, height: 1080, fps: 60 }); saveSoon('device', 'size', 'fps'); });
+vsel.size.addEventListener('change', () => { fillFps(vsel.fps.value); saveSoon('size', 'fps'); });
+vsel.fps.addEventListener('change', () => saveSoon('fps'));
 vsel.q.addEventListener('input', () => { $('#v-qval').textContent = vsel.q.value; });
-vsel.q.addEventListener('change', saveSoon);
-$('#v-audio').addEventListener('change', saveSoon);
+vsel.q.addEventListener('change', () => saveSoon('quality'));
+$('#v-audio').addEventListener('change', () => saveSoon('audio_device'));
 loadVideo().catch((e) => { $('#v-note').textContent = String(e); });
 
 // ------------------------------------------------------------ logs panel
@@ -802,33 +828,48 @@ const logview = $('#logview');
 const fmtTime = (t) => new Date(t * 1000).toLocaleTimeString([], { hour12: false });
 const sourceLabel = (source) => source === 'board' || source === 'hidd' ? 'bridge' : source;
 
+// (drawn once and then only updated: lines arrive all the time, and a chip replaced between press
+// and release never gets its click)
+let chipsKey = '';
+const sourceChips = new Map(), levelChips = new Map();
+function chipButton(cls, onClick) {
+  const b = document.createElement('button');
+  b.type = 'button'; b.className = cls;
+  b.addEventListener('click', onClick);
+  return b;
+}
 function renderChips() {
-  const box = $('#log-sources');
   const names = ['', ...Object.keys(logState.counts).sort()];
-  box.replaceChildren(...names.map((n) => {
-    const b = document.createElement('button');
-    b.type = 'button'; b.className = 'chip';
-    b.setAttribute('aria-pressed', String(n === logState.source));
-    b.innerHTML = `<span></span><span class="n"></span>`;
-    b.firstChild.textContent = sourceLabel(n) || t('all');
-    b.lastChild.textContent = n ? logState.counts[n] : logState.entries.length;
-    b.addEventListener('click', () => { logState.source = n; store.set('logsource', n); renderChips(); renderLogs(); });
-    return b;
-  }));
-  const lv = $('#log-levels');
-  lv.replaceChildren(...['debug', 'info', 'warn', 'error'].map((l) => {
-    const b = document.createElement('button');
-    b.type = 'button'; b.className = `chip lvl-${l}`;
-    b.title = { debug: t('Show everything, including API calls and other detail'), info: t('Hide detail; show normal activity and problems'),
-      warn: t('Only warnings and errors'), error: t('Only errors') }[l];
-    b.setAttribute('aria-pressed', String(l === logState.level));
-    const n = LEVELS.slice(rank(l)).reduce((a, k) => a + logState.levelCounts[k], 0);
-    b.innerHTML = `${icon(l)}<span></span><span class="n"></span>`;
-    b.children[1].textContent = { debug: t('Everything'), info: t('Info'), warn: t('Problems'), error: t('Errors') }[l];
-    b.children[2].textContent = n;
-    b.addEventListener('click', () => { logState.level = l; store.set('loglevel', l); renderChips(); renderLogs(); });
-    return b;
-  }));
+  const key = JSON.stringify([names, document.documentElement.lang]);
+  if (key !== chipsKey) {
+    chipsKey = key;
+    // (a new source appearing must not take the keyboard focus off the chip it is on)
+    const had = [...sourceChips].find(([, b]) => b === document.activeElement)?.[0];
+    sourceChips.clear(); levelChips.clear();
+    for (const n of names) {
+      const b = chipButton('chip', () => { logState.source = n; store.set('logsource', n); renderChips(); renderLogs(); });
+      b.innerHTML = '<span></span><span class="n"></span>';
+      b.firstChild.textContent = sourceLabel(n) || t('all');
+      sourceChips.set(n, b);
+    }
+    for (const l of LEVELS) {
+      const b = chipButton(`chip lvl-${l}`, () => { logState.level = l; store.set('loglevel', l); renderChips(); renderLogs(); });
+      b.title = { debug: t('Show everything, including API calls and other detail'), info: t('Hide detail; show normal activity and problems'),
+        warn: t('Only warnings and errors'), error: t('Only errors') }[l];
+      b.innerHTML = `${icon(l)}<span></span><span class="n"></span>`;
+      b.children[1].textContent = { debug: t('Everything'), info: t('Info'), warn: t('Problems'), error: t('Errors') }[l];
+      levelChips.set(l, b);
+    }
+    $('#log-sources').replaceChildren(...sourceChips.values());
+    $('#log-levels').replaceChildren(...levelChips.values());
+    if (had !== undefined) sourceChips.get(had)?.focus();
+  }
+  const put = (b, on, n) => {
+    b.setAttribute('aria-pressed', String(on));
+    if (b.lastChild.textContent !== String(n)) b.lastChild.textContent = n;
+  };
+  for (const [n, b] of sourceChips) put(b, n === logState.source, n ? logState.counts[n] : logState.entries.length);
+  for (const [l, b] of levelChips) put(b, l === logState.level, LEVELS.slice(rank(l)).reduce((x, k) => x + logState.levelCounts[k], 0));
 }
 const visible = (e) => (!logState.source || e.source === logState.source) && rank(e.level) >= rank(logState.level)
   && (!logState.filter || e.text.toLowerCase().includes(logState.filter) || (e.hint || '').toLowerCase().includes(logState.filter));

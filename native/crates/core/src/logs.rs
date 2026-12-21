@@ -57,7 +57,7 @@ pub fn hint_for(source: &str, text: &str) -> Option<&'static str> {
         "Windows can't open the capture card. Close other apps that use it (OBS, Camera), and turn on Settings → Privacy & security → Camera → Let desktop apps access your camera."
     } else if has("/dev/video") && (has("permission denied") || has("eacces")) {
         "Linux won't let NS2Bench open the capture card. Add yourself to the video group (sudo usermod -aG video $USER), then sign out and back in."
-    } else if (has("camera") || has("video")) && (has("not authorized") || has("permission") || has("tcc")) {
+    } else if (has("camera") || has("video")) && (has("not authorized") || has("access denied") || has("tcc")) {
         "macOS hasn't allowed the camera. Open System Settings → Privacy & Security → Camera and turn on NS2Bench, then restart it."
     } else if has("no video data") || (source == "bench" && has("video (") && (has("error") || has("retrying") || has("failed"))) {
         "No picture from the capture card. Check the HDMI cable goes into the card's input and the console is docked and awake. Close OBS or other apps if they hold the card, and pick the card in the Video panel."

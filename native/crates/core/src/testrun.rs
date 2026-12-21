@@ -67,6 +67,7 @@ async fn run_step(b: &Bench, step: &Value, dir: &Path, shots: &mut Vec<String>, 
         return Ok((ok, if ok { format!("{text:?} gone") } else { format!("{text:?}: still visible") }));
     }
     if step.get("screenshot").is_some() {
+        b.target()?.frames.fresh(crate::server::LOOK_LIMIT).await;
         let Some(f) = b.target()?.frames.latest() else { return Ok((false, "no video".into())) };
         let label = step["screenshot"].as_str().map(str::to_string).unwrap_or_else(|| step["screenshot"].to_string());
         let name = format!("{:02}-{}.jpg", shots.len() + 1, slug(&label));

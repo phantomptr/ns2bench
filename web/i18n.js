@@ -101,8 +101,10 @@ export function translate(root = document.body) {
   }
 }
 
+let languageSeq = 0;
 export async function setLanguage(code, { save = true } = {}) {
   if (!LANGUAGES[code]) code = 'en';
+  const seq = ++languageSeq;
   let next = {};
   if (code !== 'en') {
     try {
@@ -110,6 +112,7 @@ export async function setLanguage(code, { save = true } = {}) {
       if (r.ok) next = await r.json();
     } catch { /* stay readable in English */ }
   }
+  if (seq !== languageSeq) return;         // another language was picked while this one loaded
   // (a translation that is also English text as it stands, like Italian "Console" for both
   // "Console" and "Consoles", is left alone: never turned into another English key)
   reverse = new Map(Object.entries(dict).filter(([, shown]) => !(shown in dict)).map(([en, shown]) => [shown, en]));

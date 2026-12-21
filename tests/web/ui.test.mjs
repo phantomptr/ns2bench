@@ -488,6 +488,8 @@ test('several consoles: add one, switch the view, input only goes where the cont
   const order = async () => (await (await fetch(`${BASE}/api/consoles`)).json()).consoles.map((c) => c.id);
   await p.dragAndDrop('.console-tile >> nth=0', '.console-tile >> nth=1');
   await waitFor(async () => (await order()).join() === [second.id, first.id].join());
+  // (the page too, before the tiles are taken by their place again)
+  await p.waitForFunction((id) => document.querySelector('.console-tile').dataset.console === id, second.id);
   await p.dragAndDrop('.console-tile >> nth=1', '.console-tile >> nth=0');
   await waitFor(async () => (await order()).join() === [first.id, second.id].join());
   // back to one console
@@ -501,6 +503,32 @@ test('several consoles: add one, switch the view, input only goes where the cont
   await waitFor(async () => (await (await fetch(`${BASE}/api/consoles`)).json()).consoles.length === 1);
   await p.click('#settings-close');
   await p.waitForFunction(() => document.querySelectorAll('.console-thumb[data-console]').length === 1);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('clicks, keys and settings go where they were meant', async () => {
+  const { p, errors, ctx } = await page();
+  await p.waitForSelector('#log-sources .chip');
+  // log filter chips stay the same elements while lines arrive (a replaced one loses its click)
+  await p.evaluate(() => { window.chip = document.querySelector('#log-levels .chip.lvl-warn'); window.chip.focus(); });
+  const before = Number(await p.textContent('#log-sources .chip .n'));
+  for (let i = 0; i < 3; i++) await fetch(`${BASE}/api/control`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ screen_log: false }) });
+  await p.waitForFunction((n) => Number(document.querySelector('#log-sources .chip .n').textContent) > n, before);
+  assert.ok(await p.evaluate(() => window.chip.isConnected && document.activeElement === window.chip));
+  // the "No picture" card's buttons are the page's: the console's keys and mouse leave them alone
+  const taken = await p.evaluate(() => {
+    document.querySelector('#no-picture').hidden = false;
+    const b = document.querySelector('#no-picture-video');
+    b.focus();
+    return ['keydown', 'keyup'].map((type) => !b.dispatchEvent(new KeyboardEvent(type, { code: 'Tab', bubbles: true, cancelable: true })));
+  });
+  assert.deepEqual(taken, [false, false]);
+  // one video setting changed: only that one is sent (another window may have changed the rest)
+  await p.waitForFunction(() => !document.querySelector('#v-quality').disabled);
+  const sent = p.waitForRequest((r) => r.url().endsWith('/api/video') && r.method() === 'POST');
+  await p.evaluate(() => { const q = document.querySelector('#v-quality'); q.value = 75; q.dispatchEvent(new Event('input')); q.dispatchEvent(new Event('change')); });
+  assert.deepEqual(JSON.parse((await sent).postData()), { quality: 75 });
   assert.deepEqual(errors, []);
   await ctx.close();
 });

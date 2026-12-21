@@ -84,7 +84,7 @@ async function power(action, btn) {
   btn.disabled = true;
   try {
     const r = await post('/api/power', { action });
-    if (r.ok === false) throw new Error(r.detail || t('It didn’t work.'));
+    if (r.ok === false) throw new Error(r.message || r.detail || t('It didn’t work.'));
     toast(action === 'wake' ? t('Wake sent.') : t('Sleep sent.'), 'ok');
   } catch (e) { failed(e); } finally {
     powerBusy = false;

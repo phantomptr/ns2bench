@@ -27,6 +27,7 @@ fn strings(v: &Value) -> Vec<String> {
 impl Bench {
     pub async fn read_screen(&self, region: Option<[f64; 4]>, fast: bool) -> Result<Vec<Line>> {
         let c = self.target()?;
+        c.frames.fresh(crate::server::LOOK_LIMIT).await;
         let f = c.frames.latest().filter(|f| f.at.elapsed() < Duration::from_secs(5)).ok_or_else(|| {
             anyhow!("no live video ({})", c.frames.error.lock().unwrap().clone().unwrap_or("waiting".into()))
         })?;
