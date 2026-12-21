@@ -395,6 +395,17 @@ pub fn handle_dhcp(
                 _ => Some((6, None)),
             }
         }
+        // The console found another device using the address it was given: that address is left
+        // alone for 10 minutes, and the console gets another one.
+        4 => {
+            if req.server.is_none_or(|s| s == cfg.address) {
+                if let Some(ip) = req.requested.filter(|ip| cfg.pool.contains(ip) && !cfg.reservations.values().any(|r| r == ip)) {
+                    leases.remove(&req.mac);
+                    leases.insert(format!("in use: {ip}"), json!({"ip": ip.to_string(), "hostname": "(another device)", "expires": now + 600.0, "acked": stamp}));
+                }
+            }
+            None
+        }
         7 => {
             if let Some(v) = leases.get_mut(&req.mac) {
                 v["expires"] = 0.into();

@@ -250,6 +250,9 @@ struct Msg<'a> {
     usb_mode: Option<&'a str>,
 }
 
+/// At most this much mouse motion waits for the console (four reports' worth).
+const MOUSE_BACKLOG: i32 = 508;
+
 fn udc() -> &'static str {
     if CONFIGURED.load(Ordering::Relaxed) { "configured" } else { "not attached" }
 }
@@ -267,6 +270,8 @@ async fn handle(line: &[u8], authed: &mut bool, tx: &mut BufferedUartTx) -> bool
         return true;
     };
     let mut out: String<1024> = String::new();
+    // (a hello in a running session is the computer connecting again: a new session, answered)
+    if m.hello.is_some() { *authed = false; }
     if !*authed {
         let Some(h) = m.hello else {
             send(tx, "{\"error\": \"auth\"}").await;
@@ -313,9 +318,9 @@ async fn handle(line: &[u8], authed: &mut bool, tx: &mut BufferedUartTx) -> bool
         STATE.lock(|s| {
             let mut s = s.borrow_mut();
             s.mouse_buttons = v[0] as u8;
-            s.mouse.0 += v[1] as i32;
-            s.mouse.1 += v[2] as i32;
-            s.mouse.2 += v[3] as i32;
+            // (capped: motion the console didn't read while away must not replay as one jump)
+            let add = |have: i32, more: i64| (have + more as i32).clamp(-MOUSE_BACKLOG, MOUSE_BACKLOG);
+            s.mouse = (add(s.mouse.0, v[1]), add(s.mouse.1, v[2]), add(s.mouse.2, v[3]));
         });
         MOUSE_CHANGED.signal(());
     }

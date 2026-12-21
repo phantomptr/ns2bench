@@ -35,6 +35,26 @@ fn dhcp_matches_reference_packets_and_leases() {
     }
 }
 
+#[test]
+fn an_address_the_console_found_in_use_is_not_offered_again_for_ten_minutes() {
+    let cfg = config();
+    let case = &fixture()["dhcp"][0];
+    let mut req = Dhcp::parse(&bytes(case["packet"].as_str().unwrap())).unwrap();
+    req.mac = "02:00:00:00:00:77".into();
+    let mut leases = BTreeMap::new();
+    let first = choose(&cfg, &leases, &req.mac, 1000.0).unwrap();
+    (req.kind, req.requested, req.server) = (4, Some(first), Some(cfg.address));
+    assert_eq!(handle_dhcp(&cfg, &mut leases, &req, 1000.0, "t"), None);
+    let next = choose(&cfg, &leases, &req.mac, 1001.0).unwrap();
+    assert_ne!(next, first);
+    assert_eq!(choose(&cfg, &leases, &req.mac, 1700.0), Some(first), "and then it may be tried again");
+    // an address that isn't ours to give changes nothing
+    req.requested = Some(Ipv4Addr::new(10, 9, 9, 9));
+    let before = leases.clone();
+    handle_dhcp(&cfg, &mut leases, &req, 1000.0, "t");
+    assert_eq!(leases, before);
+}
+
 #[cfg(unix)]
 #[test]
 fn socket_is_pinned_and_missing_interfaces_fail_closed() {

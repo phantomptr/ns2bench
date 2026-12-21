@@ -577,7 +577,12 @@ pub fn main(ffs: &str) -> Result<(), String> {
     // struct usb_functionfs_event: 8-byte ctrlrequest + u8 type + 3 pad = 12 bytes
     let mut buf = [0u8; 48];
     loop {
-        let n = read(fd, &mut buf).map_err(|e| format!("ep0: {e}"))?;
+        let n = match read(fd, &mut buf) {
+            Ok(n) => n,
+            // (a request the console took back, or a signal: the next one comes)
+            Err(e) if matches!(e.raw_os_error(), Some(libc::EIDRM | libc::EINTR | libc::EAGAIN)) => continue,
+            Err(e) => return Err(format!("ep0: {e}")),
+        };
         for ev in buf[..n].as_chunks::<12>().0 {
             let (rt, req) = (ev[0], ev[1]);
             let val = u16::from_le_bytes([ev[2], ev[3]]);

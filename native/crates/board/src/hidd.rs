@@ -132,6 +132,15 @@ fn built_at() -> Option<std::time::SystemTime> {
     std::fs::metadata(ACTIVE_MODE_FILE).and_then(|m| m.modified()).ok()
 }
 
+/// The USB side (by when it was built) in which a Switch 1 started the Pro Controller: remembered
+/// across the bench's connections, and worth nothing once the USB side is another one.
+static PRO1_STARTED: Mutex<Option<std::time::SystemTime>> = Mutex::new(None);
+fn set_pro1_started(on: bool) { *PRO1_STARTED.lock().unwrap_or_else(|e| e.into_inner()) = if on { built_at() } else { None }; }
+fn pro1_started() -> bool {
+    let at = *PRO1_STARTED.lock().unwrap_or_else(|e| e.into_inner());
+    at.is_some() && at == built_at() && udc_state() == "configured"
+}
+
 /// Write a file so a power cut (the console sleeping cuts the board's power) leaves the old
 /// content or the new one, never an empty file: temp file, flushed to storage, renamed into place.
 fn save_atomic(path: &str, text: &str) -> std::io::Result<()> {
@@ -208,13 +217,29 @@ impl Dev {
     fn pro1(path: &str) -> std::io::Result<Dev> {
         // a Nintendo-looking address (the console only shows it); the same every start
         let mac = [0x98, 0xB6, 0xE9, 0x4E, 0x53, 0x32];
-        Ok(Dev::Pro1 { fd: open_nb(path, libc::O_RDWR)?, state: PAD_NEUTRAL.to_vec(), proto: crate::pro1::Pro1::new(mac),
+        let mut proto = crate::pro1::Pro1::new(mac);
+        // The console starts a controller once, not again because the bench reconnected: without
+        // this its presses went nowhere until the console happened to ask something.
+        proto.started = pro1_started();
+        Ok(Dev::Pro1 { fd: open_nb(path, libc::O_RDWR)?, state: PAD_NEUTRAL.to_vec(), proto,
             last: None, writes: 0, seen: Default::default() })
     }
 
     fn pro() -> std::io::Result<Dev> {
         let sock = UnixDatagram::unbound()?;
         sock.set_nonblocking(true)?;
+        // Is the Pro Controller program there to take it? (A socket of our own opens either way,
+        // and presses would be lost with everything looking fine.) It may be starting right now.
+        let mut neutral = 0u32.to_le_bytes().to_vec();
+        neutral.extend([8u8, 128, 128, 128, 128]);
+        for tries in 0.. {
+            match sock.send_to(&neutral, PRO_SOCK) {
+                Ok(_) => break,
+                Err(e) if e.kind() == ErrorKind::WouldBlock => break,       // (there, and busy)
+                Err(e) if tries >= 5 => return Err(std::io::Error::new(e.kind(), format!("the Pro Controller program isn't running ({e})"))),
+                Err(_) => std::thread::sleep(Duration::from_millis(40)),
+            }
+        }
         Ok(Dev::Pro { sock, state: PAD_NEUTRAL.to_vec(), pending: true, last: None, writes: 0, retry: false })
     }
 
@@ -319,7 +344,7 @@ impl Dev {
                     Ok(false) => {}
                     // The USB side went away under us (reset, moved to another console): what was
                     // queued was for the old host. The next host starts the controller again.
-                    Err(_) => { proto.replies.clear(); proto.started = false; *last = Some(now); }
+                    Err(_) => { proto.replies.clear(); proto.started = false; set_pro1_started(false); *last = Some(now); }
                 }
             }
             Dev::Pro { sock, state, pending, last, writes, retry } => {
@@ -349,10 +374,12 @@ impl Dev {
                 let mut b = [0u8; 64];
                 while let Ok(Some(n)) = read_nb(*fd, &mut b) {
                     if n == 0 { break; }
+                    let was = proto.started;
                     if let Some(what) = proto.command(&b[..n], state) {
                         let key = if b[0] == 0x01 && n > 10 { b[10] } else { 0xFF };
                         if seen.insert(key) { log(what); }
                     }
+                    if proto.started != was { set_pro1_started(proto.started); }
                 }
             }
             _ => {}
@@ -510,7 +537,11 @@ impl<'a> Session<'a> {
         if !self.authed || self.switching.is_some() || now - self.checked < Duration::from_millis(500) { return; }
         self.checked = now;
         let built = built_at();
-        if built == self.built { return; }
+        if built == self.built {
+            // (a rebuild that failed left no USB side, and nothing else would bring it back)
+            if built.is_none() && self.devices.is_empty() { self.repair(); }
+            return;
+        }
         for (_, d) in std::mem::take(&mut self.devices) { d.close(); }
         if built.is_none() { self.built = None; return; }   // being rebuilt: wait for it
         match self.open_devices() {
@@ -527,8 +558,26 @@ impl<'a> Session<'a> {
                 for (_, d) in std::mem::take(&mut self.devices) { d.close(); }
                 let why = e.to_string();
                 if why != self.reopen_error { log(format!("after a USB rebuild, opening devices: {why}")); self.reopen_error = why; }
+                self.repair();
             }
         }
+    }
+
+    /// The devices of the mode the board says it is in aren't there and nothing is being built (a
+    /// rebuild cut short, the Pro Controller program gone): build that mode again. Not while a
+    /// build runs: its devices are opened when it's done. At most once a minute: a board that
+    /// can't build it would otherwise rebuild without end.
+    fn repair(&mut self) {
+        if self.switching.is_some() || !self.stuck.is_empty() || std::fs::symlink_metadata(GADGET_LOCK).is_ok() { return; }
+        {
+            let mut last = REPAIRED.lock().unwrap_or_else(|e| e.into_inner());
+            if last.is_some_and(|t| t.elapsed() <= Duration::from_secs(60)) { return; }
+            *last = Some(Instant::now());
+        }
+        let mode = usb_mode();
+        log(format!("rebuilding the USB side in {mode} mode to bring its devices back"));
+        // (not saved: a quick look at another mode, cut short, must not become the start-up mode)
+        if let Err(e) = self.start_switch(&mode, true) { log(format!("could not start the rebuild: {e}")); }
     }
 
     fn open_devices(&mut self) -> std::io::Result<()> {
@@ -600,6 +649,9 @@ impl<'a> Session<'a> {
                         self.send(json!({"switched": mode, "devices": devices, "udc": udc_state(), "host": host()}));
                     }
                     Err(e) => {
+                        // (`follow_rebuild` goes on from here: opened when they're there, or built again)
+                        for (_, d) in std::mem::take(&mut self.devices) { d.close(); }
+                        self.built = None;
                         log(format!("after the mode switch, opening devices: {e}"));
                         self.send(json!({"error": format!("opening devices after the mode switch: {e}")}));
                     }
@@ -693,20 +745,7 @@ impl<'a> Session<'a> {
                              "devices": devices, "log_seq": logbuf::seq(), "mode": self.mode, "host": host()});
             if let Some(p) = &problem { hello["devices_error"] = json!(p); }
             self.send(hello);
-            // Nothing being built, and the devices of the mode it says it is in aren't there (a
-            // rebuild cut short): build that mode again. (Not while a build runs: its devices are
-            // opened when it's done. At most once a minute: a board that can't build it would
-            // otherwise rebuild at every reconnect.)
-            if problem.is_some() && self.stuck.is_empty() && std::fs::symlink_metadata(GADGET_LOCK).is_err() {
-                let mut last = REPAIRED.lock().unwrap_or_else(|e| e.into_inner());
-                if last.is_none_or(|t| t.elapsed() > Duration::from_secs(60)) {
-                    *last = Some(Instant::now());
-                    drop(last);
-                    let mode = usb_mode();
-                    log(format!("rebuilding the USB side in {mode} mode to bring its devices back"));
-                    if let Err(e) = self.start_switch(&mode, false) { log(format!("could not start the rebuild: {e}")); }
-                }
-            }
+            if problem.is_some() { self.repair(); }
             log(format!("client {} ready", self.peer));
             return true;
         }

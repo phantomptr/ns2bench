@@ -598,7 +598,8 @@ pub fn main(args: Vec<String>) -> Result<(), String> {
         if shared {
             controls[0] = false;
         }
-        if status_at.elapsed() >= Duration::from_secs(1) { publish_status(&state, &cfg, controls, shared, &console_seen); status_at = Instant::now(); }
+        // (its readers take anything under 5 s old for running)
+        if status_at.elapsed() >= Duration::from_secs(2) { publish_status(&state, &cfg, controls, shared, &console_seen); status_at = Instant::now(); }
         if !forwarding_off() {
             log.event(
                 "refuse",
@@ -606,7 +607,9 @@ pub fn main(args: Vec<String>) -> Result<(), String> {
             );
             return Err("forwarding enabled or unverifiable".into());
         }
-        if !interface_ready(&cfg) {
+        // (also an adapter pulled out and put back between two looks: the same name and address,
+        // but the sockets belong to the one that is gone)
+        if !interface_ready(&cfg) || interface_index(&cfg.interface).ok() != Some(ifindex) {
             log.event("interface-lost", json!({"interface":cfg.interface}));
             return Err("interface address lost".into());
         }
@@ -641,8 +644,9 @@ pub fn main(args: Vec<String>) -> Result<(), String> {
                                 json!({"mac": req.mac, "type": req.kind, "hostname":req.hostname}),
                             );
                             let response = handle_dhcp(&cfg, &mut leases, &req, now(), &stamp());
-                            if req.kind == 3 || req.kind == 7 {
-                                save_leases(&lease_path, &leases)?;
+                            if matches!(req.kind, 3 | 4 | 7) {
+                                // (a full disk must not leave the console without an address)
+                                if let Err(e) = save_leases(&lease_path, &leases) { log.event("leases-not-saved", json!({"error": e.to_string()})); }
                             }
                             if let Some((kind, ip)) = response {
                                 dhcp.send_to(

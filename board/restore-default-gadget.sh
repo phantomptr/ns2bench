@@ -40,6 +40,19 @@ if [ "$FROM_JOB" = 0 ] && [ -x /opt/ns2bench/ns2bench-hidd.sh ]; then
     /opt/ns2bench/ns2bench-hidd.sh stop || true
 fi
 
+# Pro Controller mode: its program holds the USB function. Stopped before the unbind below, which
+# otherwise can wait forever in the kernel (the same order as gadget.sh). Only the process its
+# pidfile names, and only if that is ours.
+PRO_PID=/run/ns2bench-pro2.pid
+p=$(cat "$PRO_PID" 2>/dev/null || true)
+if [ -n "$p" ] && [ -r "/proc/$p/cmdline" ] && tr '\000' ' ' < "/proc/$p/cmdline" | grep -q "ns2bench-board pro2"; then
+    kill "$p" 2>/dev/null || true
+    i=0; while [ -d "/proc/$p" ] && [ "$i" -lt 30 ]; do sleep 0.05; i=$((i + 1)); done
+    if [ -d "/proc/$p" ]; then kill -9 "$p" 2>/dev/null || true; sleep 0.1; fi
+fi
+# (what the Bridge reads as "this mode is running")
+rm -f "$PRO_PID" /run/ns2bench-usb-mode /run/ns2bench-host
+
 unbind_configfs_gadgets() {
     CONFIGFS=/sys/kernel/config/usb_gadget
     for gadget_dir in "$CONFIGFS"/*/; do
@@ -75,6 +88,12 @@ fi
 # init script to recreate its RNDIS+ADB gadget.
 if [ -x /etc/init.d/S50usbdevice ]; then
     unbind_configfs_gadgets
+    # the Pro Controller lowers the gadget's speed: put the saved one back
+    if [ -f /run/ns2bench-max-speed ]; then
+        for f in /sys/kernel/config/usb_gadget/*/max_speed; do
+            if [ -f "$f" ]; then cat /run/ns2bench-max-speed > "$f" 2>/dev/null || true; fi
+        done
+    fi
     # S50's restart path writes to a nonexistent per-config UDC attribute and
     # leaves stale HID links in the verified Luckfox layout. Do the unbind and
     # link cleanup explicitly, then call its normal start path.
