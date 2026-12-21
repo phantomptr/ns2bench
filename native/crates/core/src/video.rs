@@ -43,7 +43,8 @@ const IDLE_GAP: Duration = Duration::from_millis(400);
 /// computer 60 pictures a second, wanted or not) and opened for a short look now and then.
 pub const REST_AFTER: Duration = Duration::from_secs(600);
 /// How often a closed card is opened for that look: a console woken by hand is noticed within it.
-const LOOK_EVERY: Duration = Duration::from_secs(30);
+/// (Opening a card is most of a look's cost: every 30 s saved only a third of an open card's.)
+const LOOK_EVERY: Duration = Duration::from_secs(60);
 /// How long a look lasts once pictures come. A card just opened may show plain black until it has
 /// made up its mind about the signal (a UGREEN MS2130 writes "No Signal" 4.5 s after its first
 /// picture): a shorter look could miss a console that woke.
@@ -451,7 +452,7 @@ async fn run_avf(cfg: &Value, hub: &FrameHub, logs: &LogHub) -> Result<()> {
         }
     })));
     let err = child.stderr.take().unwrap();
-    // (a look at a sleeping console, every half minute: nothing of it is news)
+    // (a look at a sleeping console, every minute: nothing of it is news)
     let (l2, level) = (logs.clone(), if hub.idle() { "debug" } else { "info" });
     // its messages as they come (line by line, nothing kept): a chatty helper costs no memory
     tokio::spawn(async move {
