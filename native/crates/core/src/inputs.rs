@@ -272,6 +272,7 @@ async fn run_board(
     let mut log_seq: u64 = 0;
     let mut up_since: Option<Instant> = None;
     let mut short_drops: u32 = 0;      // connections in a row that lasted under two minutes
+    let mut pace = crate::pause::Pace::default();
     let mut quiet = false;             // after a drop: failed reconnects are details until it's back
     loop {
         let res: Result<()> = async {
@@ -317,7 +318,7 @@ async fn run_board(
             let _ = on_connect.send(());
             let mut beat = tokio::time::interval(Duration::from_millis(250));
             beat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-            let mut pace = crate::pause::Pace::default();
+            pace = Default::default();
             let mut n: u64 = 0;
             let mut sent: HashMap<u64, Instant> = HashMap::new();
             let mut last_pong = Instant::now();
@@ -428,7 +429,8 @@ async fn run_board(
         }.await;
         if res.is_ok() { return; }
         let was = { let mut s = status.lock().unwrap(); let w = s.connected; s.connected = false; s.host = None; w };
-        let detail = match res { Ok(()) => "stopped".to_string(), Err(e) => e.to_string() };
+        // (after a pause the board's hang-up is often noticed before the late beat is)
+        let detail = match res { Ok(()) => "stopped".to_string(), Err(_) if was && pace.paused() => PAUSED.to_string(), Err(e) => e.to_string() };
         let expected = status.lock().unwrap().restarting_until.is_some_and(|t| Instant::now() < t);
         if detail == PAUSED {
             // (no fault of the board's, and its console may be on: connected again right away)

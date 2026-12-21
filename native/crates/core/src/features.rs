@@ -158,7 +158,8 @@ async fn watch_power(b: Arc<crate::Bench>, c: Arc<crate::console::Console>) {
                     let here = b.controller_console().is_none_or(|x| x.id == c.id);
                     let quiet = c.audio.silent_for(STANDBY_AFTER) && !(here && b.hub.idle_for() < STANDBY_AFTER);
                     let idle = standby.step(now, img, state == "asleep", quiet);
-                    let long = standby.long(now, idle);
+                    // (only the Mac's own capture can leave the card alone and come back in a second)
+                    let long = standby.long(now, idle) && crate::video::backend_name(&c.video_cfg.lock().unwrap()) == "avf";
                     if c.frames.set_rest(long) && long {
                         b.logs.debug("bench", format!("{}: asleep for long and nobody watching: its capture card is closed, with a look every 30 s", c.name()));
                     }

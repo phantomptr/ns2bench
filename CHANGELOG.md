@@ -6,6 +6,28 @@ What's new in NS2Bench, written for humans.
 
 ## Unreleased
 
+- **Mac: NS2Bench keeps working when its window is hidden.** macOS was freezing the app in the background, for up to an hour at a time. The Bridge then let go every few minutes, the log filled with "No picture" and "heartbeat timed out", and a console that woke up wasn't noticed. Your Mac can still go to sleep as usual.
+- **A console that sleeps for long uses much less of your Mac.** After ten more minutes of sleep with nobody watching, NS2Bench closes its capture card and only takes a short look every 30 seconds. Opening the page, pressing something or an agent asking for a picture opens it at once (about a second). If you wake the console by hand while nobody is watching, it can take up to 30 seconds to notice.
+- **No more false alarms after a pause.** When the computer sleeps, NS2Bench no longer says that the picture or the Bridge failed. A card that stops sending is no longer blamed on a missing camera permission.
+- **Clicks and keys that got lost:**
+  - The buttons on the "No picture" screen work with the keyboard and in Keyboard & mouse mode, and a key held there no longer gets stuck on the console.
+  - Log filters and console tiles no longer lose a click when the list updates at that moment.
+  - A console you dragged to a new place stays there.
+- **"Let go of everything" really does:** buttons held by an agent are released too. Quitting NS2Bench also lets go of everything.
+- **Old presses are no longer played back** when the Bridge returns after losing its connection.
+- **Settings:** changing one video setting no longer overwrites what you changed in another window, a console name you are typing is no longer saved half-finished, and a rejected change no longer leaves a console half renamed.
+- **Bridge:** repairs itself when a controller-mode switch was cut short or the Pro Controller program stopped. A Switch 1 keeps its controller when NS2Bench reconnects. Update the Bridge in Settings → Install to get this. *(Tested on this computer; not yet on a board.)*
+- **Agents:** `ns2bench --url … --console … mcp` now uses those options, a press is no longer reported as failed just because there was no picture to show, and a sleeping console is reported as asleep.
+- **Smaller fixes:**
+  - "Console may be online" is shown even if the network helper was down before.
+  - The Wake button says why it couldn't wake the console.
+  - Linux AppImage: the command line tool can be updated and removed after an app update.
+  - Windows: your PATH is left alone if it can't be read.
+  - Claude Code: NS2Bench can be removed from it wherever it was added.
+  - `ns2bench serve` stops with Ctrl+C while a page is open.
+  - Pico: reconnects without a five-second wait, and old mouse movement no longer jumps. *(Not tested on a Pico.)*
+- **Updated parts:** network, date and picture-decoding libraries, Pico firmware libraries and the release tools.
+
 ## 0.0.38
 
 - **No more notifications while the console sleeps.** A sleeping Switch turns its USB port on and off all day, and each time you could get "Bridge connected", "No picture" or "Picture is back". Now you are told the Bridge is back only if you were told it was gone, and a sleeping console's picture is left alone. "Bridge not answering" no longer appears because *another* console is on, and the Bridge switch in Settings → Notifications now covers it.
