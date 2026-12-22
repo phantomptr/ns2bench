@@ -6,6 +6,8 @@ What's new in NS2Bench, written for humans.
 
 ## Unreleased
 
+## 0.0.42
+
 **New: your own controls**
 
 - **Change keys and buttons.** Settings → Buttons: click a key or gamepad button, press the new one. The drawn Joy-Con and the keyboard map show your keys.
