@@ -12,7 +12,7 @@ path = "src/main.rs"
 
 [dependencies]
 sha2 = "0.10"
-walkdir = "2"
+walkdir = "3"
 anyhow.workspace = true
 clap.workspace = true
 ns2bench-core = { path = "../core" }
