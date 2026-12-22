@@ -49,6 +49,7 @@ pub fn guess_level(text: &str) -> &'static str {
 
 /// A plain-language explanation and next step for problems NS2Bench recognises.
 pub fn hint_for(source: &str, text: &str) -> Option<&'static str> {
+    #[cfg_attr(not(target_os = "linux"), allow(unused_mut))]
     let mut t = text.to_lowercase();
     // On a desktop in another language the system says these in that language: go by the number.
     #[cfg(target_os = "linux")]
