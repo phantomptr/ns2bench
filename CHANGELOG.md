@@ -6,6 +6,8 @@ What's new in NS2Bench, written for humans.
 
 ## Unreleased
 
+## 0.0.40
+
 - **New: Tests & clips.** A button at the top opens your tests, their results and your saved clips in one place. Three example tests are included.
 - **Record a test by playing.** Press Record a test and play: every button, stick, key and mouse move is noted with its timing. Press Check this screen to have the test look for the text that is showing. Save it, and run it again whenever you like.
 - **See why a test failed.** The result shows the step that failed, a screenshot and the video of the moments before it. You can stop a running test at any time.
@@ -14,7 +16,6 @@ What's new in NS2Bench, written for humans.
 - **Long key presses** sent by agents and tests are held for up to 10 seconds (it was 2).
 
 Tested with a simulated Bridge, gamepad and console picture on macOS, Windows and Linux. **Not tested yet on a real Switch.** Replays come close to your timing but are not frame-perfect. Keys you type while recording are saved in the test, so don't type a password.
-
 
 ## 0.0.39
 
