@@ -6,6 +6,8 @@ What's new in NS2Bench, written for humans.
 
 ## Unreleased
 
+## 0.0.39
+
 - **Mac: NS2Bench keeps working when its window is hidden.** macOS was freezing the app in the background, for up to an hour at a time. The Bridge then let go every few minutes, the log filled with "No picture" and "heartbeat timed out", and a console that woke up wasn't noticed. Your Mac can still go to sleep as usual.
 - **A console that sleeps for long uses much less of your Mac.** After ten more minutes of sleep with nobody watching, NS2Bench closes its capture card and only takes a short look once a minute. Opening the page, pressing something or an agent asking for a picture opens it at once (about a second). If you wake the console by hand while nobody is watching, it can take about a minute to notice.
 - **No more false alarms after a pause.** When the computer sleeps, NS2Bench no longer says that the picture or the Bridge failed. A card that stops sending is no longer blamed on a missing camera permission.
