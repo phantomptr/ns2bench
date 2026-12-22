@@ -49,13 +49,23 @@ pub fn guess_level(text: &str) -> &'static str {
 
 /// A plain-language explanation and next step for problems NS2Bench recognises.
 pub fn hint_for(source: &str, text: &str) -> Option<&'static str> {
-    let t = text.to_lowercase();
+    let mut t = text.to_lowercase();
+    // On a desktop in another language the system says these in that language: go by the number.
+    #[cfg(target_os = "linux")]
+    for (code, english) in [(2, "no such file"), (13, "permission denied"), (16, "busy"), (19, "no such device"), (98, "address already in use"),
+        (104, "connection reset"), (110, "timed out"), (111, "refused"), (113, "no route")] {
+        if t.contains(&format!("(os error {code})")) { t.push(' '); t.push_str(english); }
+    }
     let has = |w: &str| t.contains(w);
-    let hint = if has("ffmpeg") && (has("not found") || has("no such file")) {
+    let hint = if (has("/dev/video") || has("/dev/v4l")) && (has("no such file") || has("no such device")) {
+        "The capture card isn't connected, or is in another USB port. Plug it in (its picture comes back by itself), or pick it under Picture & sound."
+    } else if (has("/dev/video") || has("/dev/v4l")) && has("busy") {
+        "Another program has the capture card open, and on Linux only one can. Close OBS, the camera app or browser tabs that use it."
+    } else if has("ffmpeg") && (has("not found") || has("no such file")) {
         "ffmpeg isn't installed. Install it (macOS: brew install ffmpeg · Windows: winget install Gyan.FFmpeg · Linux: sudo apt install ffmpeg), then restart NS2Bench."
     } else if has("could not run graph") || (has("dshow") && (has("i/o error") || has("access is denied"))) {
         "Windows can't open the capture card. Close other apps that use it (OBS, Camera), and turn on Settings → Privacy & security → Camera → Let desktop apps access your camera."
-    } else if has("/dev/video") && (has("permission denied") || has("eacces")) {
+    } else if (has("/dev/video") || has("/dev/v4l")) && (has("permission denied") || has("eacces")) {
         "Linux won't let NS2Bench open the capture card. Add yourself to the video group (sudo usermod -aG video $USER), then sign out and back in."
     } else if (has("camera") || has("video")) && (has("not authorized") || has("access denied") || has("tcc")) {
         "macOS hasn't allowed the camera. Open System Settings → Privacy & Security → Camera and turn on NS2Bench, then restart it."
@@ -74,7 +84,7 @@ pub fn hint_for(source: &str, text: &str) -> Option<&'static str> {
     } else if (has("token") || has("unauthorized") || has("authentication")) && (has("reject") || has("bad") || has("invalid") || has("wrong") || has("unauthorized")) {
         "The access token doesn't match. For the Bridge, reinstall it from Settings → Install → Bridge board; for the API, use the token from Settings → API & MCP."
     } else if has("forwarding") {
-        "The network helper won't serve the console while this computer forwards traffic (internet sharing). Turn sharing off: NS2Bench keeps the console offline on purpose."
+        "The network helper won't serve the console while this computer forwards traffic: internet sharing, Docker, virtual machines and VPNs turn that on. Turn it off, or run the helper on another computer or a Linux board: NS2Bench keeps the console offline on purpose."
     } else if has("address already in use") || has("addrinuse") {
         "Another program uses this port. Quit the other NS2Bench copy (or the other program), or change the port in the config."
     } else if (has("serial") || has("tty") || has("com")) && (has("busy") || has("access is denied") || has("permission denied")) {
@@ -445,6 +455,13 @@ mod tests {
         assert_eq!(h.level_counts()["debug"], 1);
         assert!(hint_for("bench", "video (ffmpeg): ffmpeg exited: Could not run graph").unwrap().contains("Let desktop apps"));
         assert!(hint_for("bench", "open /dev/video0: Permission denied").unwrap().contains("video group"));
+        assert!(hint_for("bench", "NS2Bench Bridge: serial port /dev/ttyUSB0: Permission denied (os error 13)").unwrap().contains("dialout"));
+        #[cfg(target_os = "linux")]
+        assert!(hint_for("bench", "NS2Bench Bridge: serial port /dev/ttyUSB0: Permiso denegado (os error 13)").unwrap().contains("dialout"));
+        // an unplugged or busy card is not a missing ffmpeg
+        assert!(hint_for("bench", "video (ffmpeg): ffmpeg exited: Cannot open video device /dev/video4: No such file or directory").unwrap().contains("isn't connected"));
+        assert!(hint_for("bench", "ffmpeg exited: ioctl(VIDIOC_STREAMON) /dev/v4l/by-path/x: Device or resource busy").unwrap().contains("Another program"));
+        assert!(hint_for("bench", "ffmpeg: No such file or directory").unwrap().contains("isn't installed"));
         assert_eq!(guess_level("usb 1-1: device descriptor read/64, error -71"), "error");
         assert_eq!(guess_level("link lost, retrying"), "warn");
         assert_eq!(guess_level("lease 192.168.80.10"), "info");

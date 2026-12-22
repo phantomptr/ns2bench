@@ -67,7 +67,9 @@ Install the app from the [latest release](https://github.com/phantomptr/ns2bench
 - **Permissions:** add yourself to the groups that own capture cards and serial ports, then log out and in:
   `sudo usermod -aG video,dialout $USER` (Arch: `video,uucp`).
 - AppImage: `chmod +x NS2Bench-*.AppImage`. If it won't start, install FUSE 2 (`sudo apt install libfuse2`).
-- Optional: `sudo apt install tesseract-ocr` for on-screen text reading.
+- Optional: `sudo apt install tesseract-ocr` for on-screen text reading. NS2Bench finds it by itself.
+- **OBS:** on Linux only one program can have a capture card open. Close OBS before you start NS2Bench, and the other way round.
+- **The offline console network** needs IP forwarding off, and Docker, virtual machines and VPNs turn it on. On such a computer run the network helper on a Linux board or another PC. Picture, sound and controller work either way.
 - Serial ports show up as `/dev/ttyACM0` (Pico) or `/dev/ttyUSB0` (most adapters).
 
 ## The capture card (every setup)
@@ -299,13 +301,13 @@ The Bridge link from the computer to a Linux board is separate. It can use your 
 3. Check the config without opening any ports: `native/target/release/ns2bench-netd --check bench.json`.
 4. Install it as a service:
    - **macOS:** copy the binary to `~/.ns2bench/bin/ns2bench-netd`, fill in `launchd/ns2bench-netd.plist.template` and copy it to `~/Library/LaunchAgents/`. No root needed.
-   - **Linux:** install it at `/opt/ns2bench/ns2bench-netd` and use the systemd unit `launchd/ns2bench-netd.service`.
+   - **Linux:** the easy way is **Settings → Install → Network helper**, which does all of this. By hand: copy the binary to `/opt/ns2bench/ns2bench-netd`, put the `network` part from step 2 in `~/.ns2bench/config.json` (the file the app reads too), replace `YOUR_USER` in the four marked lines of `launchd/ns2bench-netd.service`, copy it to `/etc/systemd/system/`, then run `sudo systemctl enable --now ns2bench-netd`.
 5. Connect the console's Ethernet to the dedicated adapter.
 6. In **Settings → Network**, choose **Direct, isolated computer ↔ console**. Turn on local DHCP, DNS and the connectivity-test page as needed, then apply.
 
 The console gets an address from the pool (for example `192.168.80.10`–`192.168.80.13`). The **Network** tab shows the live status and leases.
 
-The service refuses to start if IP forwarding is on, or if it cannot check. That is on purpose.
+The service refuses to start if IP forwarding is on (Docker, virtual machines and VPNs turn it on too), or if it cannot check. That is on purpose. `ns2bench doctor` and the Logs panel say so.
 
 ### B · Isolated router, VLAN or Wi-Fi (any OS)
 

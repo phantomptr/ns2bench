@@ -289,6 +289,8 @@ fn run(
     deadline: Duration,
 ) -> Result<RunOutput, String> {
     let mut command = Command::new(program);
+    // An AppImage's libraries are for this app, not for what it starts.
+    ns2bench_core::sysenv::clean(&mut command);
     command
         .args(args)
         .current_dir(cwd)
@@ -298,9 +300,6 @@ fn run(
     if let Some(path) = path {
         command.env("PATH", path);
     }
-    // An AppImage's libraries are for this app, not for what it starts.
-    #[cfg(target_os = "linux")]
-    command.env_remove("LD_LIBRARY_PATH");
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;

@@ -772,9 +772,9 @@ async function loadVideo() {
   $('#v-audio').replaceChildren(opt('', t('Match the capture card (automatic)'), !s.audio_device),
     ...sounds.map((x) => opt(x.id, x.name, x.id === s.audio_device)));
   if (s.audio_device && !sounds.some((x) => x.id === s.audio_device)) $('#v-audio').append(opt(s.audio_device, s.audio_device, true));
-  vsel.device.replaceChildren(...vdevices.map((x) => opt(x.id ?? '', `${x.name}${x.in_use ? ` (${t('in use')})` : ''} · ${x.id ?? ''}`, x.id === s.device)));
+  vsel.device.replaceChildren(...vdevices.map((x) => opt(x.id ?? '', `${x.name}${x.in_use ? ` (${t('in use')})` : ''} · ${x.node ?? x.id ?? ''}`, x.id === s.device)));
   // this console's card while it's unplugged (or Apply would hand it whichever card is listed first)
-  if (s.device && !vdevices.some((x) => x.id === s.device)) vsel.device.prepend(opt(s.device, `${s.device} (${t('not connected')})`, true));
+  if (s.device && !vdevices.some((x) => x.id === s.device)) vsel.device.prepend(opt(s.device, `${s.device_name || s.device} (${t('not connected')})`, true));
   // no card yet: say so instead of showing another console's
   if (!s.device) vsel.device.prepend(opt('', t('Not set: use a free card when one is connected'), true));
   vsel.q.value = s.quality; $('#v-qval').textContent = s.quality;

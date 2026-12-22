@@ -640,7 +640,7 @@ async fn get_video(State(b): State<S>) -> R<Json<Value>> {
     // cards other consoles use (each console needs its own)
     let in_use: Vec<Value> = b.list().iter().filter(|o| o.id != con.id)
         .filter_map(|o| o.video_cfg.lock().unwrap()["device"].as_str().map(|d| json!({"device": d, "console": o.name()}))).collect();
-    Ok(Json(json!({"console": con.id, "in_use": in_use, "settings": {"backend": c["backend"], "device": c["device"], "width": c["width"], "height": c["height"],
+    Ok(Json(json!({"console": con.id, "in_use": in_use, "settings": {"backend": c["backend"], "device": c["device"], "device_name": c["device_name"], "width": c["width"], "height": c["height"],
         "fps": c["fps"], "quality": c["quality"], "codec": c["codec"], "audio_device": c["audio_device"]},
         // Listing can be slow the first time (macOS builds its capture helper): never hang the caller.
         "devices": tokio::time::timeout(Duration::from_secs(8), crate::video::list_devices()).await.unwrap_or_else(|_| json!([]))})))

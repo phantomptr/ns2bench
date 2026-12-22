@@ -70,7 +70,7 @@ impl Link {
                 }
                 // Separate handles for reading and writing: a tokio File runs one operation at a time,
                 // so a split File would block every write behind the pending read.
-                let f = std::fs::OpenOptions::new().read(true).write(true).open(path)?;
+                let f = std::fs::OpenOptions::new().read(true).write(true).open(path).map_err(|e| anyhow::anyhow!("serial port {path}: {e}"))?;
                 let w = f.try_clone()?;
                 Ok((Box::new(tokio::fs::File::from_std(f)), Box::new(tokio::fs::File::from_std(w))))
             }

@@ -41,7 +41,7 @@ pub fn controller_of(mode: &str) -> &'static str {
 }
 
 /// The video settings a console keeps (the same keys as video.json).
-pub const VIDEO_KEYS: [&str; 8] = ["device", "width", "height", "fps", "quality", "backend", "codec", "audio_device"];
+pub const VIDEO_KEYS: [&str; 9] = ["device", "device_name", "width", "height", "fps", "quality", "backend", "codec", "audio_device"];
 
 pub struct Console {
     pub id: String,
@@ -76,6 +76,7 @@ impl Console {
         let model = entry["model"].as_str().unwrap_or("switch2").to_string();
         let mut video = base_video.clone();
         if let (Some(v), Some(own)) = (video.as_object_mut(), entry["video"].as_object()) {
+            if own.contains_key("device") { v.remove("device_name"); }      // (that was the bench's card's)
             for (k, x) in own { v.insert(k.clone(), x.clone()); }
         }
         let dvr = Dvr::new(raw.get("dvr"));

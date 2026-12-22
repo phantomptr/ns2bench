@@ -32,7 +32,7 @@ pub async fn run(b: &Bench, probe: Option<&str>) -> Value {
     let err = v["error"].as_str().unwrap_or("");
     match v["age_s"].as_f64() {
         _ if frames == 0 => out.push(check("video", "fail", if err.is_empty() { "no frames" } else { err },
-            "Is the capture card plugged in? Run `ns2bench devices` and check the card under Picture & sound.")),
+            crate::logs::hint_for("bench", err).unwrap_or("Is the capture card plugged in? Run `ns2bench devices` and check the card under Picture & sound."))),
         // (a sleeping console's card stutters and stops: no fault)
         Some(_) if asleep => out.push(check("video", "ok", "the console is asleep: its capture card shows no picture", "")),
         Some(age) if age > 2.0 => out.push(check("video", "fail", format!("last frame {age} s ago ({err})"),
@@ -48,7 +48,7 @@ pub async fn run(b: &Bench, probe: Option<&str>) -> Value {
     }
 
     // what the console shows
-    if b.ext.ocr.is_some() && frames > 0 {
+    if b.ext.ocr().is_some() && frames > 0 {
         match b.read_screen(None, true).await {
             Ok(lines) => {
                 let text = crate::ocr::join(&lines, " ").to_lowercase();
@@ -70,14 +70,16 @@ pub async fn run(b: &Bench, probe: Option<&str>) -> Value {
         let heard = a["last_sound_s"].as_f64().map_or("no sound heard yet".into(), |s| format!("last sound {s} s ago"));
         out.push(check("audio", "ok", format!("{d}: {heard}"), ""));
     }
-    out.push(match b.ext.ocr {
+    out.push(match b.ext.ocr() {
         Some(e) => check("ocr", "ok", e.name(), ""),
-        None => check("ocr", "warn", "no OCR engine", "macOS: install Xcode command line tools; elsewhere install tesseract."),
+        None => check("ocr", "warn", "no OCR engine", &format!("To read text on the screen, {}.", crate::ocr::hint())),
     });
 
     // input board
     let connected = i["connected"].as_bool() == Some(true);
-    if !connected {
+    if i["backend"].as_str().unwrap_or("none") == "none" {
+        out.push(check("input", "skip", "view only: no input device is set up", "Pick one in Settings → Devices to press buttons."));
+    } else if !connected {
         out.push(check("NS2Bench Bridge", "fail", i["detail"].as_str().unwrap_or("not connected"),
             "Check the Bridge connection (ping it), that NS2Bench Bridge runs (ns2bench-hidd.sh status) and the token."));
     } else {
@@ -99,7 +101,7 @@ pub async fn run(b: &Bench, probe: Option<&str>) -> Value {
         if !connected {
             out.push(check("console input", "skip", "NS2Bench Bridge offline", ""));
         } else {
-            let where_: Vec<String> = if b.ext.ocr.is_some() {
+            let where_: Vec<String> = if b.ext.ocr().is_some() {
                 b.where_().await.map(|w| crate::server::strs(&w["screens"])).unwrap_or_default()
             } else { vec![] };
             if !where_.iter().any(|s| s == "home") {
@@ -150,6 +152,13 @@ pub async fn run(b: &Bench, probe: Option<&str>) -> Value {
                 out.push(check("console network isolation", "ok", "forwarding off", ""));
             }
         }
+        #[cfg(target_os = "linux")]
+        out.push(if ns2bench_netd::runtime::forwarding_off() {
+            check("console network isolation", "ok", "forwarding off", "")
+        } else {
+            check("console network isolation", "warn", "this computer forwards network traffic (IP forwarding is on), so the network helper won't run",
+                "Docker, virtual machines and VPNs turn it on. Run the helper on another computer or a Linux board, or turn forwarding off. Picture and controller don't need the helper.")
+        });
         // Shared home network: consoles have fixed addresses and get no leases (DHCP stays off on
         // purpose). What tells there is whether the helper has seen each console's lookups.
         if crate::shared_net::is_shared(b) {

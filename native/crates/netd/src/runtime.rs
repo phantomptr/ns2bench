@@ -522,12 +522,9 @@ pub fn main(args: Vec<String>) -> Result<(), String> {
             .map_err(|e| e.to_string())?;
     let cfg = Config::from_value(&data)?;
     let control = crate::control::from_config(&data, &cfg, expand)?;
-    if !forwarding_off() {
-        return Err(
-            "refusing service: IPv4/IPv6 forwarding is enabled or cannot be verified".into(),
-        );
-    }
+    const FORWARDING: &str = "refusing service: IPv4/IPv6 forwarding is enabled (internet sharing, Docker, virtual machines and VPNs do that) or cannot be verified";
     if check {
+        if !forwarding_off() { return Err(FORWARDING.into()); }
         if !interface_ready(&cfg) {
             return Err("configured interface/address is not ready".into());
         }
@@ -538,6 +535,17 @@ pub fn main(args: Vec<String>) -> Result<(), String> {
     fs::create_dir_all(&state).map_err(|e| e.to_string())?;
     fs::set_permissions(&state, fs::Permissions::from_mode(0o700)).map_err(|e| e.to_string())?;
     let log = Log(state.join("netd.log"));
+    // Why it ended goes where NS2Bench and its bug reports look, not only to the service's own
+    // log. (Once: the service is started again every 10 s, for as long as the reason is there.)
+    let ended = if forwarding_off() { serve(cfg, control, &state, &log) } else { Err(FORWARDING.into()) };
+    if let Err(e) = &ended {
+        let last = fs::read_to_string(&log.0).unwrap_or_default().lines().last().and_then(|l| serde_json::from_str::<Value>(l).ok());
+        if last.is_none_or(|l| l["event"] != "error" || l["error"] != e.as_str()) { log.event("error", json!({"error": e})); }
+    }
+    ended
+}
+
+fn serve(cfg: Config, control: Option<crate::control::Control>, state: &Path, log: &Log) -> Result<(), String> {
     let lease_path = state.join("leases.json");
     // An unreadable lease file must not keep the helper restarting forever with nothing to tell
     // the user why: set it aside (nothing is discarded) and start with an empty table.
@@ -555,7 +563,7 @@ pub fn main(args: Vec<String>) -> Result<(), String> {
     };
     let mut wait_log = Instant::now() - Duration::from_secs(10);
     while !interface_ready(&cfg) {
-        publish_status(&state, &cfg, [false; 3], false, &SeenMap::default());
+        publish_status(state, &cfg, [false; 3], false, &SeenMap::default());
         if !forwarding_off() {
             return Err("forwarding enabled while waiting for interface".into());
         }
@@ -591,7 +599,7 @@ pub fn main(args: Vec<String>) -> Result<(), String> {
     let mut status_at = Instant::now() - Duration::from_secs(2);
     let mut seen: BTreeMap<String, Instant> = BTreeMap::new();
     loop {
-        let (mut controls, file_shared) = read_controls(&state);
+        let (mut controls, file_shared) = read_controls(state);
         // Shared comes from the config too: a missing, stale or edited controls file must never
         // turn DHCP on (or open DNS to everyone) on a home network.
         let shared = file_shared || cfg.is_shared();
@@ -599,7 +607,7 @@ pub fn main(args: Vec<String>) -> Result<(), String> {
             controls[0] = false;
         }
         // (its readers take anything under 5 s old for running)
-        if status_at.elapsed() >= Duration::from_secs(2) { publish_status(&state, &cfg, controls, shared, &console_seen); status_at = Instant::now(); }
+        if status_at.elapsed() >= Duration::from_secs(2) { publish_status(state, &cfg, controls, shared, &console_seen); status_at = Instant::now(); }
         if !forwarding_off() {
             log.event(
                 "refuse",
@@ -709,7 +717,7 @@ pub fn main(args: Vec<String>) -> Result<(), String> {
                             ACTIVE.fetch_sub(1, SeqCst);
                             return Ok(()); // dropped: too many management connections
                         }
-                        let (c, state, status, log) = (c.clone(), state.clone(),
+                        let (c, state, status, log) = (c.clone(), state.to_path_buf(),
                             status_value(&cfg, controls, shared, &console_seen), Log(log.0.clone()));
                         std::thread::spawn(move || {
                             match crate::control::serve(stream, peer, &c, &state, status, now()) {

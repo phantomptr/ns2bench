@@ -468,8 +468,9 @@ async fn run(cli: Cli) -> Res<ExitCode> {
         Cmd::Mcp => ns2bench_core::mcp::run_for(c).await.map_err(|e| e.to_string())?,
         Cmd::Report { output } => {
             let target = output.map(std::path::PathBuf::from).unwrap_or_else(ns2bench_core::report::downloads_dir);
-            // a path without an extension is a folder (made if needed)
-            if target.extension().is_none() {
+            // a path without an extension is a folder (made if needed), and so is any folder that is there ("anna.b")
+            let to_file = target.extension().is_some() && !target.is_dir();
+            if !to_file {
                 std::fs::create_dir_all(&target).map_err(|e| format!("{}: {e}", target.display()))?;
             }
             // The running engine's report has live status, the check and a screenshot too.
@@ -487,9 +488,9 @@ async fn run(cli: Cli) -> Res<ExitCode> {
                         Ok(r) => eprintln!("(the engine answered {} instead of a report; the report has what's on disk)", r.status),
                         Err(_) => eprintln!("(no running engine: the report has what's on disk)"),
                     }
-                    let dir = if target.extension().is_some() { target.parent().map(std::path::Path::to_path_buf).unwrap_or_default() } else { target.clone() };
+                    let dir = if to_file { target.parent().map(std::path::Path::to_path_buf).unwrap_or_default() } else { target.clone() };
                     let p = ns2bench_core::report::save_offline(&dir).await.map_err(|e| e.to_string())?;
-                    if target.extension().is_some() { std::fs::rename(&p, &target).map_err(|e| e.to_string())?; target.clone() } else { p }
+                    if to_file { std::fs::rename(&p, &target).map_err(|e| e.to_string())?; target.clone() } else { p }
                 }
             };
             println!("{}", path.display());
@@ -782,7 +783,9 @@ async fn run(cli: Cli) -> Res<ExitCode> {
         Cmd::Devices { local } => {
             let d = if local { ns2bench_core::video::list_devices().await } else { get(&c, "/api/video").await?["devices"].clone() };
             if raw { pretty(&d); return Ok(ExitCode::SUCCESS); }
+            if !d.as_array().into_iter().flatten().any(|x| x["kind"] != "audio") { println!("No capture card found."); }
             for dev in d.as_array().into_iter().flatten() {
+                if dev["kind"] == "audio" { println!("{}  {}  (sound)", dev["id"].as_str().unwrap_or("-"), dev["name"].as_str().unwrap_or("?")); continue; }
                 let formats: Vec<String> = dev["formats"].as_array().into_iter().flatten().take(6)
                     .map(|f| format!("{}x{}@{}", f["width"], f["height"], f["max_fps"].as_f64().map_or("?".into(), |x| format!("{x:.0}")))).collect();
                 println!("{}  {}{}\n    {}", dev["id"].as_str().unwrap_or("-"), dev["name"].as_str().unwrap_or("?"),

@@ -145,6 +145,7 @@ fn search_path() -> std::ffi::OsString {
             dirs.push(std::path::PathBuf::from(h).join(".local/bin"));
         }
     }
+    if let Some(own) = crate::sysenv::appdir() { dirs.retain(|d| !d.starts_with(&own)); }
     std::env::join_paths(dirs).unwrap_or_default()
 }
 
@@ -153,10 +154,16 @@ fn find(name: &str) -> Option<std::path::PathBuf> {
     std::env::split_paths(&search_path()).map(|d| d.join(&exe)).find(|p| p.is_file())
 }
 
+/// cec-ctl (it comes with v4l-utils, on most computers) only works through the kernel's own CEC
+/// devices, which few computers have.
+fn has_cec_device() -> bool {
+    std::fs::read_dir("/dev").into_iter().flatten().flatten().any(|e| e.file_name().to_string_lossy().strip_prefix("cec").is_some_and(|n| n.parse::<u32>().is_ok()))
+}
+
 /// Which CEC tool this computer has, and where.
 fn cec_tool() -> Option<(&'static str, std::path::PathBuf)> {
     find("cec-client").map(|p| ("cec-client", p))
-        .or_else(|| if cfg!(target_os = "linux") { find("cec-ctl").map(|p| ("cec-ctl", p)) } else { None })
+        .or_else(|| if cfg!(target_os = "linux") && has_cec_device() { find("cec-ctl").map(|p| ("cec-ctl", p)) } else { None })
 }
 
 /// Run a program with a time limit; returns (ok, last lines of output). The program gets the
@@ -164,6 +171,7 @@ fn cec_tool() -> Option<(&'static str, std::path::PathBuf)> {
 /// and output is collected only briefly after it exits (a helper it started in the background
 /// may keep the pipes open).
 async fn run(mut c: Command, stdin: Option<&str>) -> (bool, String) {
+    crate::sysenv::clean(c.as_std_mut());
     c.env("PATH", search_path())
         .stdin(if stdin.is_some() { std::process::Stdio::piped() } else { std::process::Stdio::null() })
         .stdout(std::process::Stdio::piped())
@@ -253,7 +261,7 @@ async fn cec(s: &Value, on: bool) -> (bool, String) {
             }
             run(c, None).await
         }
-        None => (false, "no CEC tool: install libcec (cec-client), or on Linux v4l-utils (cec-ctl)".into()),
+        None => (false, "no CEC tool: install cec-client (Ubuntu, Debian: sudo apt install cec-utils; macOS: brew install libcec)".into()),
     }
 }
 
@@ -310,7 +318,7 @@ async fn seen(b: &S) -> Seen {
             return Seen::NoSignal;
         }
     }
-    if b.ext.ocr.is_some() {
+    if b.ext.ocr().is_some() {
         if let Ok(lines) = b.read_screen(None, true).await {
             if crate::ocr::join(&lines, " ").to_lowercase().contains("no signal") {
                 return Seen::NoSignal;

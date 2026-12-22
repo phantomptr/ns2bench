@@ -116,6 +116,18 @@ impl Bench {
         let names: Vec<String> = self.list().iter().map(|c| c.name()).collect();
         self.logs.add("bench", format!("NS2Bench {} started (native): consoles {} · input={}", env!("CARGO_PKG_VERSION"),
             names.join(", "), self.cfg.input["backend"].as_str().unwrap_or("none")));
+        // Linux: a card saved by its number (up to 0.0.42) is from now on known by its USB port
+        let mut renamed = false;
+        for (i, c) in self.list().iter().enumerate() {
+            let mut v = c.video_cfg.lock().unwrap();
+            let Some(old) = v["device"].as_str().map(str::to_string) else { continue };
+            let new = crate::video::stable_device(std::path::Path::new("/"), &old);
+            if new == old { continue; }
+            v["device"] = new.into();
+            if i == 0 { save_video_json(&v); }
+            renamed = true;
+        }
+        if renamed { let _ = self.save_consoles(); }
         for c in self.list() {
             self.restart_video(&c);
             crate::features::start_console(self.clone(), c);
@@ -385,10 +397,10 @@ impl Bench {
         // Only the name is needed: the card, address and colour can come later. Without a card it
         // never inherits another console's (the bench's video settings carry the first one's card):
         // it starts with none and takes a card no other console uses once one is connected.
-        let device = v["video"]["device"].as_str().unwrap_or("");
+        let device = &crate::video::stable_device(std::path::Path::new("/"), v["video"]["device"].as_str().unwrap_or(""));
         self.check_device_free(device, None)?;
         let mut video = v["video"].as_object().cloned().unwrap_or_default();
-        video.insert("device".into(), if device.is_empty() { Value::Null } else { device.into() });
+        video.insert("device".into(), if device.is_empty() { Value::Null } else { device.as_str().into() });
         let color = v["color"].as_str().filter(|c| c.len() == 7 && c.starts_with('#') && c[1..].chars().all(|x| x.is_ascii_hexdigit())).unwrap_or("#0ab9e6");
         let ip = v["network_ip"].as_str().map(str::trim).filter(|s| !s.is_empty());
         let entry = json!({"id": id, "name": name, "model": model, "color": color, "network_ip": ip, "video": video});
@@ -519,7 +531,8 @@ impl Bench {
         c.restart_video(&self.logs, save, taken);
     }
 
-    pub async fn set_video(self: &Arc<Self>, c: &Arc<Console>, changes: Value) -> Result<()> {
+    pub async fn set_video(self: &Arc<Self>, c: &Arc<Console>, mut changes: Value) -> Result<()> {
+        if let Some(d) = changes["device"].as_str().map(|d| crate::video::stable_device(std::path::Path::new("/"), d)) { changes["device"] = d.into(); }
         let Some(obj) = changes.as_object() else { bail!("JSON object required") };
         let allowed = crate::console::VIDEO_KEYS;
         if let Some(k) = obj.keys().find(|k| !allowed.contains(&k.as_str())) { bail!("unknown video setting: {k}"); }
@@ -527,6 +540,7 @@ impl Bench {
         if let Some(d) = obj.get("device").and_then(Value::as_str) { self.check_device_free(d, Some(&c.id))?; }
         {
             let mut v = c.video_cfg.lock().unwrap();
+            if obj.contains_key("device") { v["device_name"] = Value::Null; }
             for (k, x) in obj { v[k] = x.clone(); }
             // new settings: ask the card for them again (it may accept these)
             if let Some(o) = v.as_object_mut() { o.remove("_device_default"); o.remove("_raw"); o.remove("_raw_tried"); }

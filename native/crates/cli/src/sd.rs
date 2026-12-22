@@ -213,7 +213,7 @@ fn is_apple_double(path: &Path) -> bool {
 }
 
 fn clean(card: &Path) -> Result<Value> {
-    let card = card.canonicalize()?;
+    let card = card.canonicalize().with_context(|| card.display().to_string())?;
     ensure!(card.join("switch").is_dir(), "Expected a Switch SD root");
     // (a project or a home folder can have a folder called "switch" too)
     ensure!(!card.join(".git").exists() && !ns2bench_core::config::home().starts_with(&card), "{} is not an SD card", card.display());
@@ -506,7 +506,7 @@ pub fn run(action: Action, raw: bool) -> Result<()> {
             source,
             destination,
         } => {
-            let outcome = copy(&source, &destination)?;
+            let outcome = copy(&source, &destination).with_context(|| format!("Could not copy {} to {}", source.display(), destination.display()))?;
             let report = json!({
                 "source": source,
                 "destination": destination,

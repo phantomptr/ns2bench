@@ -147,7 +147,7 @@ pub fn unclean_previous() -> Option<String> {
 
 fn run(prog: &str, args: &[&str]) -> String {
     let mut c = std::process::Command::new(prog);
-    c.args(args).stdin(std::process::Stdio::null());
+    crate::sysenv::clean(&mut c).args(args).stdin(std::process::Stdio::null());
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -208,9 +208,36 @@ fn first_line(s: String) -> String {
     s.lines().next().unwrap_or("").to_string()
 }
 
+/// What most often goes wrong on Linux: the desktop, and who may open cards and serial ports.
+/// (Group names only if they matter here: one is the person's own name.)
+#[cfg(target_os = "linux")]
+fn linux_facts() -> Vec<String> {
+    let var = |v: &str| std::env::var(v).unwrap_or_default();
+    let groups = run("id", &["-Gn"]);
+    let member = |g: &str| if groups.split_whitespace().any(|x| x == g) { "yes" } else { "no" };
+    let mut nodes: Vec<String> = std::fs::read_dir("/dev").into_iter().flatten().flatten().filter_map(|e| e.file_name().into_string().ok())
+        .filter(|n| ["video", "ttyACM", "ttyUSB", "cec"].iter().any(|p| n.strip_prefix(p).is_some_and(|r| r.parse::<u32>().is_ok()))).collect();
+    nodes.sort();
+    let mut out = vec![
+        format!("desktop: {} · {} · {}", var("XDG_CURRENT_DESKTOP"), var("XDG_SESSION_TYPE"), if crate::sysenv::appdir().is_some() { "AppImage" } else { "not an AppImage" }),
+        format!("language: {}", var("LANG")),
+        format!("groups: video {} · dialout {}", member("video"), member("dialout")),
+        format!("IP forwarding: {}", if ns2bench_netd::runtime::forwarding_off() { "off" } else { "on" }),
+    ];
+    out.extend(nodes.into_iter().map(|n| {
+        let ok = std::ffi::CString::new(format!("/dev/{n}")).is_ok_and(|p| {
+            // SAFETY: access() with a valid C string.
+            unsafe { libc::access(p.as_ptr(), libc::R_OK | libc::W_OK) == 0 }
+        });
+        format!("/dev/{n}: {}", if ok { "may open" } else { "NOT allowed" })
+    }));
+    out
+}
+
 fn system_txt() -> String {
     let ff = crate::video::ffmpeg();
-    let netd = state_dir().join("bin").join(if cfg!(windows) { "ns2bench-netd.exe" } else { "ns2bench-netd" });
+    let netd = if cfg!(target_os = "linux") { PathBuf::from("/opt/ns2bench/ns2bench-netd") }
+        else { state_dir().join("bin").join(if cfg!(windows) { "ns2bench-netd.exe" } else { "ns2bench-netd" }) };
     let mut lines = vec![
         format!("NS2Bench {} · {} {}", env!("CARGO_PKG_VERSION"), std::env::consts::OS, std::env::consts::ARCH),
         format!("system: {}", os_version()),
@@ -223,6 +250,8 @@ fn system_txt() -> String {
         format!("cec-client: {}", if crate::ocr::which("cec-client") { "on PATH" } else { "not on PATH" }),
         format!("generated: {}", chrono::Local::now().to_rfc3339()),
     ];
+    #[cfg(target_os = "linux")]
+    lines.extend(linux_facts());
     if cfg!(windows) {
         lines.insert(2, format!("WebView2: {}", webview2()));
     }
@@ -351,7 +380,9 @@ fn scrub_with(text: &str, home: &str, computer: &str) -> String {
     }
     // this computer's name ("Anna's MacBook Pro", with or without .local)
     let short = computer.split('.').next().unwrap_or("");
-    if short.len() > 3 {
+    // (a computer called "ubuntu": no personal detail, and its system would be blotted out)
+    let system = ["ubuntu", "debian", "fedora", "linux", "archlinux", "raspberrypi", "localhost", "kernel", "ffmpeg"].contains(&short.to_lowercase().as_str());
+    if short.len() > 3 && !system {
         if let Ok(re) = RegexBuilder::new(&regex::escape(short)).case_insensitive(true).build() {
             out = re.replace_all(&out, NoExpand("this-computer")).into_owned();
         }
@@ -396,25 +427,34 @@ pub async fn save_offline(dir: &Path) -> anyhow::Result<PathBuf> {
     Ok(path)
 }
 
+/// XDG_DOWNLOAD_DIR="$HOME/Téléchargements"
+fn xdg_download(text: &str, home: &Path) -> Option<PathBuf> {
+    let v = text.lines().find_map(|l| l.trim().strip_prefix("XDG_DOWNLOAD_DIR="))?.trim().trim_matches('"');
+    Some(match v.strip_prefix("$HOME") { Some(rest) => home.join(rest.trim_start_matches('/')), None => PathBuf::from(v) })
+}
+
 /// Where reports go: the Downloads folder, else the home folder.
 pub fn downloads_dir() -> PathBuf {
     let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
-    let d = home.join("Downloads");
+    // (Linux: the folder has a name in the desktop's language)
+    let xdg = std::env::var_os("XDG_CONFIG_HOME").map_or_else(|| home.join(".config"), PathBuf::from).join("user-dirs.dirs");
+    let own = if cfg!(target_os = "linux") { std::fs::read_to_string(xdg).ok().and_then(|t| xdg_download(&t, &home)) } else { None };
+    let d = own.filter(|d| d.is_dir()).unwrap_or_else(|| home.join("Downloads"));
     if d.is_dir() { d } else { home }
 }
 
 /// Show a file in Finder / Explorer / the file manager.
 pub fn reveal(path: &Path) {
     let _ = if cfg!(target_os = "macos") {
-        std::process::Command::new("open").arg("-R").arg(path).spawn()
+        crate::sysenv::launch(std::process::Command::new("open").arg("-R").arg(path))
     } else if cfg!(windows) {
         let mut c = std::process::Command::new("explorer");
         // explorer reads its own command line: Rust's quoting of "/select,C:\a b" would break it
         #[cfg(windows)]
         std::os::windows::process::CommandExt::raw_arg(&mut c, format!("/select,\"{}\"", path.display()));
-        c.spawn()
+        crate::sysenv::launch(&mut c)
     } else {
-        std::process::Command::new("xdg-open").arg(path.parent().unwrap_or(path)).spawn()
+        crate::sysenv::launch(std::process::Command::new("xdg-open").arg(path.parent().unwrap_or(path)))
     };
 }
 
@@ -430,6 +470,16 @@ fn hide_commands(v: &mut Value) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn linux_downloads_folder_and_a_computer_named_like_its_system() {
+        let home = std::path::Path::new("/home/anna");
+        assert_eq!(super::xdg_download("# x\nXDG_DESKTOP_DIR=\"$HOME/Bureau\"\nXDG_DOWNLOAD_DIR=\"$HOME/Téléchargements\"\n", home), Some(home.join("Téléchargements")));
+        assert_eq!(super::xdg_download("XDG_DOWNLOAD_DIR=\"/data/dl\"", home), Some("/data/dl".into()));
+        assert_eq!(super::xdg_download("", home), None);
+        assert_eq!(super::scrub_with("system: Ubuntu 26.04", "/home/anna", "ubuntu"), "system: Ubuntu 26.04");
+        assert_eq!(super::scrub_with("on annas-pc", "/home/anna", "annas-pc"), "on this-computer");
+    }
+
     #[test]
     fn trace_marks_an_unclean_exit() {
         let dir = std::env::temp_dir().join(format!("ns2bench-trace-{}", std::process::id()));

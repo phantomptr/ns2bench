@@ -41,7 +41,7 @@ pub fn available() -> bool {
         let gnome = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default().to_uppercase().contains("GNOME");
         let no_host = gnome && !HOST_SEEN.load(std::sync::atomic::Ordering::Relaxed) && {
             let mut ask = std::process::Command::new("dbus-send");
-            if std::env::var_os("APPIMAGE").is_some() { ask.env_remove("LD_LIBRARY_PATH"); }
+            ns2bench_core::sysenv::clean(&mut ask);
             let none = ask.args(["--session", "--dest=org.freedesktop.DBus", "--type=method_call", "--print-reply", "--reply-timeout=1500",
                 "/org/freedesktop/DBus", "org.freedesktop.DBus.NameHasOwner", "string:org.kde.StatusNotifierWatcher"])
                 .stdin(std::process::Stdio::null()).output().ok().filter(|o| o.status.success())
@@ -63,6 +63,11 @@ pub fn available() -> bool {
     {
         true
     }
+}
+
+/// Whether minimizing can be noticed: Wayland never tells an app that it was minimized.
+fn sees_minimize() -> bool {
+    !cfg!(target_os = "linux") || std::env::var_os("WAYLAND_DISPLAY").is_none() || std::env::var("GDK_BACKEND").is_ok_and(|b| b.starts_with("x11"))
 }
 
 /// Bring the main window back (from the tray, a second launch, the Dock).
@@ -114,7 +119,7 @@ fn build<R: Runtime>(app: &AppHandle<R>, labels: &Labels) -> tauri::Result<()> {
 /// Turn the two switches on or off. The icon is up while either is on.
 #[tauri::command]
 pub fn tray_configure(app: AppHandle, minimize: bool, close: bool, labels: Labels) -> Result<serde_json::Value, String> {
-    let available = available();
+    let (available, minimize) = (available(), minimize && sees_minimize());
     let want = available && (minimize || close);
     let mut current = LABELS.lock().unwrap_or_else(|e| e.into_inner());
     if want && (!SHOWN.load(Ordering::SeqCst) || current.as_ref() != Some(&labels)) {
@@ -141,7 +146,7 @@ pub fn tray_configure(app: AppHandle, minimize: bool, close: bool, labels: Label
     }
     MINIMIZE.store(minimize, Ordering::SeqCst);
     CLOSE.store(close, Ordering::SeqCst);
-    Ok(serde_json::json!({"available": available, "active": SHOWN.load(Ordering::SeqCst)}))
+    Ok(serde_json::json!({"available": available, "minimize": sees_minimize(), "active": SHOWN.load(Ordering::SeqCst)}))
 }
 
 /// The main window's events: close and minimize go to the tray when asked and the icon is up.

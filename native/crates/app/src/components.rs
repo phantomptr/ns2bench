@@ -139,9 +139,7 @@ fn valid_host(h: &str) -> bool {
 fn ssh(host: &str, cmd: &str, stdin: Option<&[u8]>) -> Result<String> {
     use std::io::Write;
     let mut ssh = Command::new("ssh");
-    // (an AppImage's bundled libraries are for this app, not for system programs it starts)
-    #[cfg(target_os = "linux")]
-    if std::env::var_os("APPIMAGE").is_some() { ssh.env_remove("LD_LIBRARY_PATH"); }
+    ns2bench_core::sysenv::clean(&mut ssh);
     #[cfg(windows)]
     std::os::windows::process::CommandExt::creation_flags(&mut ssh, 0x0800_0000); // CREATE_NO_WINDOW
     let mut child = ssh
@@ -279,11 +277,13 @@ fn netd_version(bin: &Path) -> Option<String> {
 }
 
 fn output(cmd: &mut Command) -> (bool, String) {
-    // (an AppImage's bundled libraries are for this app, not for system programs it starts)
-    #[cfg(target_os = "linux")]
-    if std::env::var_os("APPIMAGE").is_some() { cmd.env_remove("LD_LIBRARY_PATH"); }
+    ns2bench_core::sysenv::clean(cmd);
     match cmd.stdin(Stdio::null()).output() {
         Ok(o) => (o.status.success(), format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr)).trim().to_string()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            let p = cmd.get_program().to_string_lossy().into_owned();
+            (false, if p == "pkexec" { "pkexec, which asks for the password, isn't installed (Ubuntu, Debian: sudo apt install pkexec)".into() } else { format!("{p} isn't installed") })
+        }
         Err(e) => (false, e.to_string()),
     }
 }

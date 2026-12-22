@@ -67,13 +67,6 @@ fn keep_running_when_hidden() {
     std::mem::forget(activity);
 }
 
-/// The desktop's opener, started with the system's libraries (not an AppImage's bundled ones).
-fn xdg_open() -> std::process::Command {
-    let mut c = std::process::Command::new("xdg-open");
-    if std::env::var_os("APPIMAGE").is_some() { c.env_remove("LD_LIBRARY_PATH"); }
-    c
-}
-
 /// Open a web link in the system browser. Only https: links; everything else stays
 /// inside the app (the engine's own pages) or is refused.
 fn open_external(url: &tauri::Url) {
@@ -81,17 +74,14 @@ fn open_external(url: &tauri::Url) {
         return;
     }
     let u = url.as_str();
+    use ns2bench_core::sysenv::launch;
     #[cfg(target_os = "macos")]
-    let r = std::process::Command::new("/usr/bin/open").arg(u).spawn();
+    let r = launch(std::process::Command::new("/usr/bin/open").arg(u));
     #[cfg(target_os = "windows")]
-    let r = std::process::Command::new("rundll32").args(["url.dll,FileProtocolHandler", u]).spawn();
+    let r = launch(std::process::Command::new("rundll32").args(["url.dll,FileProtocolHandler", u]));
     #[cfg(all(unix, not(target_os = "macos")))]
-    let r = xdg_open().arg(u).spawn();
-    match r {
-        // Reap the launcher so it doesn't linger as a zombie.
-        Ok(mut child) => { std::thread::spawn(move || { let _ = child.wait(); }); }
-        Err(e) => eprintln!("NS2Bench: could not open {u}: {e}"),
-    }
+    let r = launch(std::process::Command::new("xdg-open").arg(u));
+    if let Err(e) = r { eprintln!("NS2Bench: could not open {u}: {e}"); }
 }
 
 /// Save downloads (bug-report bundle, screenshots, logs) to the Downloads folder,
@@ -181,13 +171,8 @@ fn no_engine_page(target: &tauri::Url) -> tauri::Url {
 fn open_logs() {
     let dir = ns2bench_core::config::state_dir().join("logs");
     let _ = std::fs::create_dir_all(&dir);
-    let _ = if cfg!(target_os = "macos") {
-        std::process::Command::new("open").arg(&dir).spawn()
-    } else if cfg!(windows) {
-        std::process::Command::new("explorer").arg(&dir).spawn()
-    } else {
-        xdg_open().arg(&dir).spawn()
-    };
+    let opener = if cfg!(target_os = "macos") { "open" } else if cfg!(windows) { "explorer" } else { "xdg-open" };
+    let _ = ns2bench_core::sysenv::launch(std::process::Command::new(opener).arg(&dir));
 }
 
 fn main() {
@@ -302,6 +287,16 @@ fn main() {
             app.add_capability(cap)?;
             #[cfg(target_os = "linux")]
             titlebar::use_the_desktops_buttons();
+            // Stopped from outside (logging out, `kill`, Ctrl+C in a terminal): quit as the menu
+            // does, letting go of the console first, instead of being cut off mid-way.
+            #[cfg(unix)]
+            {
+                let handle = app.handle().clone();
+                tauri::async_runtime::spawn(async move {
+                    ns2bench_core::sysenv::asked_to_end().await;
+                    handle.exit(0);
+                });
+            }
             let mut window = app.config().app.windows.iter().find(|w| w.label == "main")
                 .expect("main window configuration").clone();
             window.url = WebviewUrl::External(if attach || ours { target.clone() } else { no_engine_page(&target) });

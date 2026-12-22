@@ -33,7 +33,9 @@ fn target() -> Option<PathBuf> {
 }
 
 fn path_dirs() -> Vec<PathBuf> {
-    std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect()).unwrap_or_default()
+    // (not the AppImage's own folders: a terminal doesn't have them, and they are gone when it quits)
+    let own = ns2bench_core::sysenv::appdir();
+    std::env::var_os("PATH").map(|p| std::env::split_paths(&p).filter(|d| own.as_ref().is_none_or(|o| !d.starts_with(o))).collect()).unwrap_or_default()
 }
 
 /// The `ns2bench` a terminal would run, if any.

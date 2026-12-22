@@ -883,3 +883,17 @@ test('the test editor loses nothing: typos, Esc, pauses, waits; large text fits 
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+test('the buttons under "No picture" are readable in every theme', async () => {
+  const { p, ctx } = await page();
+  for (const theme of ['light', 'dark', 'peach', 'oled']) {
+    const same = await p.evaluate((name) => {
+      document.documentElement.dataset.theme = name;
+      document.querySelector('#no-picture').hidden = false;
+      const light = (c) => { const x = document.createElement('canvas').getContext('2d'); x.fillStyle = c; x.fillRect(0, 0, 1, 1); const d = x.getImageData(0, 0, 1, 1).data; return (d[0] + d[1] + d[2]) / 3; };
+      return [...document.querySelectorAll('#no-picture button')].filter((b) => { const s = getComputedStyle(b); return Math.abs(light(s.color) - light(s.backgroundColor)) < 90; }).map((b) => b.id);
+    }, theme);
+    assert.deepEqual(same, [], theme);
+  }
+  await ctx.close();
+});

@@ -688,7 +688,7 @@ async function power() {
   $('#power-command').value = s.button_command || ''; $('#power-wake-button').checked = !!s.wake_with_button;
   powerHidden = s.button_command === null && !!s.button_command_set;
   $('#power-command').placeholder = s.button_command === null && s.button_command_set ? t('(set; only visible in the NS2Bench app window)') : 'curl -X POST http://homeassistant.local:8123/api/webhook/switch-power';
-  $('#power-cec-tool').textContent = p.cec_tool ? `${t('CEC tool found:')} ${p.cec_tool}` : t('No CEC tool on this computer yet: install libcec (macOS: brew install libcec; Windows: the Pulse-Eight installer; Linux: the libcec or cec-utils package).');
+  $('#power-cec-tool').textContent = p.cec_tool ? `${t('CEC tool found:')} ${p.cec_tool}` : t('No CEC tool on this computer yet: install libcec (macOS: brew install libcec; Windows: the Pulse-Eight installer; Linux: the cec-utils package).');
   powerButtons(p);
 }
 function powerButtons(p) {
@@ -738,7 +738,8 @@ document.addEventListener('ns2bench:wake', run(wakeConsole));
     try {
       const r = await invoke('tray_configure', { minimize: !mac && min.checked, close: close.checked,
         labels: { show: t('Show NS2Bench'), quit: t('Quit NS2Bench'), tooltip: 'NS2Bench' } });
-      $('#tray-note').textContent = r.available ? '' : t('This system has no tray (on Linux, install libayatana-appindicator3), so closing the window quits NS2Bench.');
+      if (r.minimize === false) $('#tray-min-row').hidden = true;      // (Wayland: an app isn't told)
+      $('#tray-note').textContent = r.available ? '' : t('This desktop shows no tray icons (GNOME: turn on the AppIndicator extension), so closing the window quits NS2Bench.');
     } catch (e) { $('#tray-note').textContent = String(e); }
   }
   if (invoke) {
@@ -760,14 +761,16 @@ async function captureCards() {
   // (older engines left out the kind on macOS: anything not a sound device is a camera there)
   return (r.devices || []).filter((d) => d.kind === 'video' || (!d.kind && d.formats));
 }
-function cardSelect(cards, used, mine) {
+function cardSelect(cards, used, mine, mineName) {
   const sel = document.createElement('select');
   sel.append(new Option(t('Not set: use a free card when one is connected'), ''));
   // its saved card stays its card while unplugged (or saving would forget it)
-  if (mine && !cards.some((d) => d.id === mine)) sel.append(new Option(`${mine} (${t('not connected')})`, mine));
+  if (mine && !cards.some((d) => d.id === mine)) sel.append(new Option(`${mineName || mine} (${t('not connected')})`, mine));
   for (const d of cards) {
     const by = used.get(d.id);
-    const o = new Option(by && d.id !== mine ? t('%1 (used by %2)').replace('%1', () => d.name || d.id).replace('%2', () => by) : (d.name || d.id), d.id);
+    // two cards of one model: told apart by their number (Linux; other systems number the names)
+    const name = d.node && cards.some((x) => x !== d && x.name === d.name) ? `${d.name} · ${d.node}` : d.name || d.id;
+    const o = new Option(by && d.id !== mine ? t('%1 (used by %2)').replace('%1', () => name).replace('%2', () => by) : name, d.id);
     o.disabled = !!by && d.id !== mine;
     sel.append(o);
   }
@@ -869,7 +872,7 @@ async function consolesPane() {
     const model = modelSelect(c.model);
     const color = Object.assign(document.createElement('input'), { type: 'color', value: /^#[0-9a-f]{6}$/i.test(c.color) ? c.color : '#888888' });
     const ip = Object.assign(document.createElement('input'), { value: c.network_ip || '', placeholder: '192.168.86.251', spellcheck: false });
-    const card = cardSelect(cards, used, c.video?.device || '');
+    const card = cardSelect(cards, used, c.video?.device || '', c.video?.device_name);
     name.dataset.field = 'name'; model.dataset.field = 'model'; ip.dataset.field = 'ip'; card.dataset.field = 'card';
     // the controller on this console: its type's own Pro Controller, or controller + keyboard
     const ctl = document.createElement('select');

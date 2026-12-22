@@ -159,7 +159,7 @@ async fn seen(b: &S) -> R<(Vec<String>, String)> {
     let f = c.frames.latest().filter(|f| f.at.elapsed() < std::time::Duration::from_secs(5)).ok_or_else(|| ApiError(StatusCode::SERVICE_UNAVAILABLE, "no live video".into()))?;
     let j = f.jpeg.clone();
     let picture = tokio::task::spawn_blocking(move || crate::picture::to_text(&j)).await.map_err(|e| bad(e.to_string()))??;
-    let lines = crate::ocr::read(b.ext.ocr, &f.jpeg, None, false).await.unwrap_or_default();
+    let lines = crate::ocr::read(b.ext.ocr(), &f.jpeg, None, false).await.unwrap_or_default();
     Ok((lines.into_iter().map(|l| l.text.trim().to_string()).filter(|t| t.chars().count() > 1).take(60).collect(), picture))
 }
 

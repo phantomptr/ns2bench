@@ -275,3 +275,11 @@ test('a number as the API token, long waits and lists that are no test are told,
   const { reports } = await (await fetch(`${URL}/api/reports`)).json();
   assert.equal(reports.find((r) => r.test === 'mine').id, null);
 });
+
+// (the last test here: it ends the engine)
+test('stopped from outside, the engine quits properly', { skip: process.platform === 'win32' && 'no signals on Windows' }, async () => {
+  const done = new Promise((r) => engine.once('exit', (code, signal) => r({ code, signal })));
+  engine.kill('SIGTERM');
+  assert.deepEqual(await done, { code: 0, signal: null });
+  assert.equal(existsSync(join(home, '.ns2bench/logs/.running-serve')), false, 'the next start does not report a crash');
+});

@@ -231,8 +231,7 @@ pub fn quiet(program: impl AsRef<std::ffi::OsStr>) -> Command {
     // never the parent's stdin (a GUI app on Windows has none); callers that feed one set it again
     c.stdin(std::process::Stdio::null());
     // (an AppImage's bundled libraries are for this app, not for system programs it starts)
-    #[cfg(target_os = "linux")]
-    if std::env::var_os("APPIMAGE").is_some() { c.env_remove("LD_LIBRARY_PATH"); }
+    crate::sysenv::clean(c.as_std_mut());
     #[cfg(windows)]
     c.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     c
@@ -610,6 +609,8 @@ async fn run_ffmpeg(cfg: &Value, hub: &Arc<FrameHub>) -> Result<()> {
         let n = capture_read(&mut out, &mut chunk, Duration::from_secs(10)).await?;
         if n == 0 {
             tokio::time::sleep(Duration::from_millis(100)).await;
+            // (collected here: a program nobody waits for stays in the process list as a dead entry)
+            let _ = tokio::time::timeout(Duration::from_secs(2), child.kill()).await;
             let e = crate::logs::mask_urls(&tail.lock().unwrap()).into_owned();
             // Only a refused format switches to the card's default; "in use" (OBS) or an unplugged
             // card is not the format's fault.
@@ -679,6 +680,23 @@ pub async fn supervise(cfg: Arc<Mutex<Value>>, hub: Arc<FrameHub>, logs: LogHub,
                 }
             }
         }
+        // Linux: remember the card's name, and find it again by it in another USB port.
+        if cfg!(target_os = "linux") && name == "ffmpeg" && c["ffmpeg_input"].is_null() {
+            let (dev, root) = (c["device"].as_str().unwrap_or(""), std::path::Path::new("/"));
+            let changed = if std::path::Path::new(dev).exists() {
+                v4l_name(root, dev).filter(|n| c["device_name"] != n.as_str()).map(|n| ("device_name", n))
+            } else {
+                let used = taken.as_ref().map(|t| t()).unwrap_or_default();
+                moved_card(c["device_name"].as_str().unwrap_or(""), &list_devices().await, &used, |u| std::path::Path::new(u).exists())
+                    .inspect(|to| logs.add("bench", format!("video: the capture card is in another USB port now: using {to}"))).map(|to| ("device", to))
+            };
+            if let Some((key, value)) = changed {
+                // (unless it was set to another card while this looked)
+                { let mut g = cfg.lock().unwrap(); if g["device"] != c["device"] { continue; } g[key] = value.into(); }
+                if let Some(save) = &save { save(); }
+                continue;
+            }
+        }
         let start = format!("video ({name}): {} {}x{}@{} q{}", c["device"].as_str().unwrap_or("default"), c["width"], c["height"], c["fps"], c["quality"]);
         // (a console asleep for long, nobody watching: its card stays closed until the next look)
         let resting = name == "avf" && hub.resting();
@@ -746,6 +764,49 @@ pub async fn supervise(cfg: Arc<Mutex<Value>>, hub: Arc<FrameHub>, logs: LogHub,
         tokio::time::sleep(delay).await;
         delay = (delay * 2).min(Duration::from_secs(15));
     }
+}
+
+// ------------------------------------------------------------------ Linux: names that stay
+
+/// /dev/video4 -> /dev/v4l/by-path/pci-...-usb-0:5:1.0-video-index0: the USB port a card is in.
+/// The number is handed out in the order cards were found and can be another card's after a
+/// restart or a replug. (by-id is no help: two cards of one model share it.) As it is when there
+/// is no such name (virtual cameras, other systems).
+pub fn stable_device(root: &std::path::Path, dev: &str) -> String {
+    if !cfg!(target_os = "linux") || !dev.starts_with("/dev/video") { return dev.to_string(); }
+    let node = dev.trim_start_matches("/dev/");
+    let mut names: Vec<String> = std::fs::read_dir(root.join("dev/v4l/by-path")).into_iter().flatten().flatten()
+        .filter(|e| std::fs::read_link(e.path()).is_ok_and(|t| t.file_name().is_some_and(|f| f == node)))
+        .filter_map(|e| e.file_name().into_string().ok())
+        // (newer systems add the same port once more as "usbv2-" or "usbv3-", by its speed)
+        .filter(|n| !n.contains("-usbv")).collect();
+    names.sort();
+    names.first().map_or_else(|| dev.to_string(), |n| format!("/dev/v4l/by-path/{n}"))
+}
+
+/// The node behind a device name: "video4".
+fn video_node(root: &std::path::Path, dev: &str) -> Option<String> {
+    let p = root.join(dev.trim_start_matches('/'));
+    let real = std::fs::read_link(&p).unwrap_or(p);
+    real.file_name().map(|f| f.to_string_lossy().into_owned()).filter(|f| f.starts_with("video"))
+}
+
+/// The card's name as the kernel has it, without saying it twice ("UGREEN 15389: UGREEN 15389").
+fn v4l_name(root: &std::path::Path, dev: &str) -> Option<String> {
+    let n = std::fs::read_to_string(root.join("sys/class/video4linux").join(video_node(root, dev)?).join("name")).ok()?;
+    let n = n.trim();
+    let once = n.split_once(": ").filter(|(a, b)| a == b).map_or(n, |(a, _)| a);
+    (!once.is_empty()).then(|| once.to_string())
+}
+
+/// A card that is not where it was: the one free card with its name, now in another USB port.
+/// None when that could be a guess (two such cards, or another console's is missing as well).
+fn moved_card(name: &str, devices: &Value, used: &[String], connected: impl Fn(&str) -> bool) -> Option<String> {
+    if name.is_empty() || used.iter().any(|u| !connected(u)) { return None; }
+    let mut same = devices.as_array()?.iter().filter(|d| d["kind"] == "video" && d["name"] == name)
+        .filter_map(|d| d["id"].as_str()).filter(|id| !used.iter().any(|u| u == id));
+    let one = same.next()?;
+    same.next().is_none().then(|| one.to_string())
 }
 
 // ------------------------------------------------------------------ Windows (DirectShow) and Linux devices
@@ -1006,9 +1067,10 @@ pub async fn list_devices() -> Value {
     nodes.sort_by_key(|n| n.trim_start_matches("/dev/video").parse::<u32>().unwrap_or(u32::MAX));
     let found = futures::future::join_all(nodes.into_iter().map(|dev| async move {
         let base = dev.trim_start_matches("/dev/").to_string();
-        let name = std::fs::read_to_string(format!("/sys/class/video4linux/{base}/name")).map(|s| s.trim().to_string()).unwrap_or_else(|_| dev.clone());
+        let root = std::path::Path::new("/");
+        let name = v4l_name(root, &dev).unwrap_or(base);
         let formats = parse_v4l2_formats(&ffmpeg_text(&["-hide_banner", "-f", "v4l2", "-list_formats", "all", "-i", &dev], Duration::from_secs(3)).await);
-        (!formats.is_empty()).then(|| json!({"id": dev, "name": name, "kind": "video", "formats": formats}))
+        (!formats.is_empty()).then(|| json!({"id": stable_device(root, &dev), "node": dev, "name": name, "kind": "video", "formats": formats}))
     })).await;
     out.extend(found.into_iter().flatten());
     // the sound side of capture cards (and other recording devices): picked under Picture & sound,
@@ -1057,7 +1119,7 @@ fn usb_device(link: &std::path::Path) -> Option<std::path::PathBuf> {
 
 /// The sound device that is part of the same USB device as this capture card (Linux).
 pub fn alsa_pair(root: &std::path::Path, video_dev: &str) -> Option<String> {
-    let base = video_dev.trim_start_matches("/dev/");
+    let base = video_node(root, video_dev)?;
     let usb = usb_device(&root.join(format!("sys/class/video4linux/{base}/device")))?;
     alsa_captures(root).into_iter().find(|a| a.usb.as_deref() == Some(usb.as_path())).map(|a| a.id)
 }
@@ -1089,12 +1151,38 @@ mod alsa_tests {
         assert_eq!(super::alsa_pair(&root, "/dev/video0").as_deref(), Some("hw:CARD=Capture1,DEV=0"));
         assert_eq!(super::alsa_pair(&root, "/dev/video2").as_deref(), Some("hw:CARD=Capture2,DEV=0"));
         assert_eq!(super::alsa_pair(&root, "/dev/video9"), None);
+        // by their USB ports, which stay when the numbers change
+        if cfg!(target_os = "linux") {
+            mk("dev/v4l/by-path");
+            for (link, node) in [("pci-0-usb-0:2:1.0-video-index0", 0), ("pci-0-usbv3-0:2:1.0-video-index0", 0), ("pci-0-usb-0:3:1.0-video-index0", 2)] {
+                std::os::unix::fs::symlink(format!("../../video{node}"), root.join("dev/v4l/by-path").join(link)).unwrap();
+            }
+            put("sys/class/video4linux/video2/name", "UGREEN 15389: UGREEN 15389\n");
+            let port = super::stable_device(&root, "/dev/video2");
+            assert_eq!(port, "/dev/v4l/by-path/pci-0-usb-0:3:1.0-video-index0");
+            assert_eq!(super::stable_device(&root, "/dev/video0"), "/dev/v4l/by-path/pci-0-usb-0:2:1.0-video-index0");
+            assert_eq!(super::stable_device(&root, "/dev/video60"), "/dev/video60", "a virtual camera has no port");
+            assert_eq!(super::alsa_pair(&root, &port).as_deref(), Some("hw:CARD=Capture2,DEV=0"));
+            assert_eq!(super::v4l_name(&root, &port).as_deref(), Some("UGREEN 15389"));
+        }
         let _ = std::fs::remove_dir_all(&root);
     }
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_card_in_another_port_is_found_again_only_when_it_is_no_guess() {
+        let d = |id: &str, name: &str| serde_json::json!({"id": id, "name": name, "kind": "video"});
+        let used = vec!["port-2".to_string()];
+        let one = serde_json::json!([d("cam", "Webcam"), d("port-2", "UGREEN"), d("port-3", "UGREEN")]);
+        assert_eq!(super::moved_card("UGREEN", &one, &used, |_| true).as_deref(), Some("port-3"));
+        assert_eq!(super::moved_card("UGREEN", &one, &used, |_| false), None, "the other console's card is missing too");
+        assert_eq!(super::moved_card("UGREEN", &one, &[], |_| true), None, "two cards it could be");
+        assert_eq!(super::moved_card("Elgato", &one, &used, |_| true), None);
+        assert_eq!(super::moved_card("", &one, &used, |_| true), None);
+    }
+
     #[test]
     fn standby_thins_pictures_and_h264_goes_on_from_a_keyframe() {
         use super::{Bytes, FrameHub};

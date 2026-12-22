@@ -150,9 +150,16 @@ pub fn crop(jpeg: &[u8], r: [f64; 4]) -> Result<Vec<u8>> {
     Ok(out)
 }
 
+/// How to get text reading on this computer.
+pub fn hint() -> &'static str {
+    if cfg!(target_os = "macos") { "install the Xcode command line tools (xcode-select --install)" }
+    else if cfg!(windows) { "install Tesseract (https://github.com/UB-Mannheim/tesseract/wiki)" }
+    else { "install tesseract (Ubuntu, Debian: sudo apt install tesseract-ocr); NS2Bench finds it by itself" }
+}
+
 /// OCR a frame (optionally a region of it); lines in reading order, boxes in frame coordinates.
 pub async fn read(engine: Option<Engine>, jpeg: &[u8], region: Option<[f64; 4]>, fast: bool) -> Result<Vec<Line>> {
-    let engine = engine.ok_or_else(|| anyhow!("no OCR engine: on macOS install Xcode command line tools; elsewhere install tesseract"))?;
+    let engine = engine.ok_or_else(|| anyhow!("no OCR engine: {}", hint()))?;
     let data = match region {
         Some(r) => {
             let j = jpeg.to_vec();

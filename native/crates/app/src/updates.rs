@@ -404,10 +404,14 @@ async fn install(path: &Path, relaunch: bool) -> Result<()> {
         let _ = std::fs::rename(&backup, &current);
         return Err(e.into());
     }
-    if let Err(e) = std::process::Command::new("/bin/sh")
+    // (started as a service, everything in it ends with the app: the restart needs a place of its own)
+    let service = std::fs::read_to_string("/proc/self/cgroup").is_ok_and(|c| c.trim_end().ends_with(".service")) && ns2bench_core::ocr::which("systemd-run");
+    let mut next = std::process::Command::new(if service { "systemd-run" } else { "/bin/sh" });
+    ns2bench_core::sysenv::clean(&mut next);
+    if service { next.args(["--user", "--quiet", "--collect", "--scope", "--", "/bin/sh"]); }
+    if let Err(e) = next
         .arg("-c")
         .arg(r#"while kill -0 "$1" 2>/dev/null; do sleep 1; done; [ "$3" = 1 ] && exec "$2""#)
-        .env_remove("LD_LIBRARY_PATH")
         .arg("ns2bench-update")
         .arg(std::process::id().to_string())
         .arg(&current)
@@ -480,6 +484,11 @@ pub async fn update_action(
                     u.manual = true;
                     u.message = "This copy was installed as a system package: download the new .deb from https://github.com/phantomptr/ns2bench/releases/latest".into();
                 }
+                #[cfg(target_os = "linux")]
+                if let Some(dir) = appimage().and_then(|p| p.parent().map(Path::to_path_buf)).filter(|d| u.available && !may_write(d)) {
+                    u.manual = true;
+                    u.message = format!("NS2Bench may not change files in {}, so it can't update itself there. Move the AppImage to a folder of yours, or download the new one from https://github.com/phantomptr/ns2bench/releases/latest", dir.display());
+                }
             }
             "download" if u.manual => bail!("{}", u.message.clone()),
             "download" => download(&mut u).await?,
@@ -509,6 +518,12 @@ pub async fn update_action(
         return Err(e.to_string());
     }
     Ok(json!(*u))
+}
+#[cfg(target_os = "linux")]
+fn may_write(dir: &Path) -> bool {
+    use std::os::unix::ffi::OsStrExt;
+    // SAFETY: access() with a valid C string.
+    std::ffi::CString::new(dir.as_os_str().as_bytes()).is_ok_and(|p| unsafe { libc::access(p.as_ptr(), libc::W_OK | libc::X_OK) == 0 })
 }
 /// Lower-case hex of a digest (sha2 0.11 digests don't implement LowerHex).
 pub(crate) fn hex(bytes: &[u8]) -> String {

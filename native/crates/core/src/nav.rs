@@ -34,7 +34,7 @@ impl Bench {
         let f = c.frames.latest().filter(|f| f.at.elapsed() < Duration::from_secs(5)).ok_or_else(|| {
             anyhow!("no live video ({})", c.frames.error.lock().unwrap().clone().unwrap_or("waiting".into()))
         })?;
-        ocr::read(self.ext.ocr, &f.jpeg, region, fast).await
+        ocr::read(self.ext.ocr(), &f.jpeg, region, fast).await
     }
 
     pub fn classify(&self, lines: &[Line]) -> Vec<String> {

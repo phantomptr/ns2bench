@@ -19,12 +19,22 @@ use std::time::{Duration, Instant};
 /// What the consoles share: the OCR engine. (Each console has its own recorder, sound and
 /// menu profile: crate::console::Console.)
 pub struct Ext {
-    pub ocr: Option<Engine>,
+    cfg: Option<Value>,
+    /// The engine, or none and when it was last looked for.
+    found: std::sync::Mutex<(Option<Engine>, Instant)>,
 }
 
 impl Ext {
     pub fn new(cfg: &crate::Config) -> Ext {
-        Ext { ocr: ocr::make_engine(cfg.raw.get("ocr")) }
+        let cfg = cfg.raw.get("ocr").cloned();
+        Ext { found: std::sync::Mutex::new((ocr::make_engine(cfg.as_ref()), Instant::now())), cfg }
+    }
+
+    /// None yet is asked again: tesseract may be installed while NS2Bench runs.
+    pub fn ocr(&self) -> Option<Engine> {
+        let mut f = self.found.lock().unwrap();
+        if f.0.is_none() && f.1.elapsed() > Duration::from_secs(5) { *f = (ocr::make_engine(self.cfg.as_ref()), Instant::now()); }
+        f.0
     }
 }
 
@@ -471,7 +481,7 @@ async fn watch_health(b: Arc<crate::Bench>, c: Arc<crate::console::Console>) {
 }
 
 pub fn status(b: &crate::Bench, target: Option<&crate::console::Console>, s: &mut Value) {
-    s["ocr"] = json!({"engine": b.ext.ocr.map(|e| e.name()), "screen_log": b.screen_log.load(Ordering::Relaxed)});
+    s["ocr"] = json!({"engine": b.ext.ocr().map(|e| e.name()), "screen_log": b.screen_log.load(Ordering::Relaxed)});
     if let Some(c) = target {
         s["dvr"] = c.dvr.status();
         s["audio"] = c.audio.status();
@@ -483,7 +493,7 @@ async fn watch_screen(b: Arc<crate::Bench>, c: Arc<crate::console::Console>) {
     let mut recent: Vec<HashSet<String>> = vec![];
     loop {
         tokio::time::sleep(Duration::from_secs(1)).await;
-        if !b.screen_log.load(Ordering::Relaxed) || b.ext.ocr.is_none() || c.frames.latest().is_none() || c.power.lock().unwrap().0 == "asleep" {
+        if !b.screen_log.load(Ordering::Relaxed) || b.ext.ocr().is_none() || c.frames.latest().is_none() || c.power.lock().unwrap().0 == "asleep" {
             recent.clear();
             continue;
         }
@@ -582,8 +592,8 @@ pub fn health(b: &crate::Bench) -> Value {
             "fix": "Wake it: press a button on its own controller, or use the power tool if HDMI-CEC or a power-button command is set up (Settings → Devices → Power and wake)."}));
     } else if !video_ok {
         let why = st["video"]["error"].as_str().unwrap_or("no picture yet").to_string();
-        problems.push(json!({"area": "video", "problem": why,
-            "fix": crate::logs::hint_for("bench", "no video data").unwrap_or_default()}));
+        let fix = crate::logs::hint_for("bench", &why).or_else(|| crate::logs::hint_for("bench", "no video data"));
+        problems.push(json!({"area": "video", "problem": why, "fix": fix.unwrap_or_default()}));
     }
     let backend = st["input"]["backend"].as_str().unwrap_or("none");
     let input_ok = backend != "none" && st["input"]["connected"].as_bool().unwrap_or(false);
@@ -601,7 +611,7 @@ pub fn health(b: &crate::Bench) -> Value {
             "fix": crate::logs::hint_for("bench", "manual-only").unwrap_or_default()}));
     }
     json!({"ok": problems.is_empty(), "video": video_ok, "input": input_ok, "agents_allowed": !manual,
-           "ocr": b.ext.ocr.is_some(), "problems": problems, "version": env!("CARGO_PKG_VERSION")})
+           "ocr": b.ext.ocr().is_some(), "problems": problems, "version": env!("CARGO_PKG_VERSION")})
 }
 
 /// Saved test reports, newest first.
@@ -705,7 +715,7 @@ async fn get_ocr(State(b): State<S>, Query(q): Query<HashMap<String, String>>) -
     let region = ocr::parse_region(&q.get("region").map(|s| Value::String(s.clone())).unwrap_or(Value::Null))?;
     let fast = matches!(q.get("fast").map(String::as_str), Some("1" | "true"));
     let lines = b.read_screen(region, fast).await.map_err(unavailable)?;
-    Ok(Json(json!({"engine": b.ext.ocr.map(|e| e.name()), "text": ocr::join(&lines, "\n"), "lines": lines})))
+    Ok(Json(json!({"engine": b.ext.ocr().map(|e| e.name()), "text": ocr::join(&lines, "\n"), "lines": lines})))
 }
 
 async fn post_wait_text(State(b): State<S>, h: HeaderMap, Json(v): Json<Value>) -> R<Json<Value>> {

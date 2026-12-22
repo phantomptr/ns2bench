@@ -155,11 +155,18 @@ impl AudioHub {
             };
             crate::video::quiet(crate::video::ffmpeg()).args(["-hide_banner", "-loglevel", "error", "-nostdin"]).args(&input)
                 .args(["-ac", "2", "-ar", "48000", "-f", "s16le", "-"]).stdout(std::process::Stdio::piped())
-                .stderr(std::process::Stdio::null()).kill_on_drop(true).spawn()?
+                .stderr(std::process::Stdio::piped()).kill_on_drop(true).spawn()?
         };
         logs.add("bench", format!("audio: {}", self.st.lock().unwrap().device.clone().unwrap_or_default()));
         self.st.lock().unwrap().error = None;
         let mut out = child.stdout.take().unwrap();
+        // the last thing it said, for when it stops (read all along: a full pipe would stall it)
+        let said = child.stderr.take().map(|err| tokio::spawn(async move {
+            use tokio::io::AsyncBufReadExt;
+            let (mut lines, mut last) = (tokio::io::BufReader::new(err).lines(), String::new());
+            while let Ok(Some(l)) = lines.next_line().await { if !l.trim().is_empty() { last = l.trim().chars().take(300).collect(); } }
+            last
+        }));
         let mut win: Vec<i16> = Vec::with_capacity(RATE * CHANNELS / 5);
         loop {
             if self.generation.load(std::sync::atomic::Ordering::Relaxed) != gen {
@@ -169,7 +176,12 @@ impl AudioHub {
             // A capture that goes silent without exiting is restarted too.
             match crate::pause::timeout(Duration::from_secs(5), out.read_exact(&mut buf)).await {
                 Some(Ok(_)) => {}
-                Some(Err(_)) => bail!("audio capture stopped"),
+                Some(Err(_)) => {
+                    // (waited for: otherwise it stays in the process list as a dead entry)
+                    let _ = tokio::time::timeout(Duration::from_secs(2), child.kill()).await;
+                    let why = match said { Some(s) => tokio::time::timeout(Duration::from_secs(1), s).await.ok().and_then(|r| r.ok()).unwrap_or_default(), None => String::new() };
+                    if why.is_empty() { bail!("audio capture stopped") } else { bail!("audio capture stopped: {why}") }
+                }
                 None if self.generation.load(std::sync::atomic::Ordering::Relaxed) != gen => return Ok(()),
                 None => bail!("audio capture stalled"),
             }

@@ -6,7 +6,34 @@ What's new in NS2Bench, written for humans.
 
 ## Unreleased
 
-- **Linux AppImage:** the window has its minimize and maximize buttons on Ubuntu again, and follows your desktop's button setting.
+This release is about Linux: NS2Bench was gone through on Ubuntu 26.04, and what didn't work there was fixed.
+
+**Capture cards on Linux**
+
+- **Each console keeps its own card.** Cards are known by their USB port now. Before, after a restart or replug two consoles could swap pictures. Your setup is moved over by itself.
+- **A card moved to another USB port is found again,** as long as there is no doubt which one it is.
+- **Two cards of the same model** can be told apart in Settings → Consoles.
+- **An unplugged or busy card is called that.** NS2Bench said ffmpeg wasn't installed.
+- When sound stops, the log says why.
+
+**The app on Linux**
+
+- **AppImage:** the window has its minimize and maximize buttons on Ubuntu, and follows your desktop's button setting.
+- **AppImage:** power-button commands (such as `curl`), the browser, ssh and other programs that NS2Bench starts no longer fail because of the AppImage's own files.
+- **AppImage:** Settings no longer says the `ns2bench` command is installed when it isn't. In a folder NS2Bench can't change, it says so instead of downloading an update it can't install.
+- **Stopping NS2Bench from outside** (`kill`, a service, Ctrl+C) quits properly: buttons are let go, and the next start doesn't report a crash.
+- "Minimize to the system tray" is hidden on Wayland, where it can't work.
+
+**Better answers**
+
+- **Text reading starts by itself** once you install tesseract, without a restart, and the advice fits your system.
+- **The network helper says why it won't run,** in the Logs and in the check. Docker is the usual reason.
+- **Serial ports:** a port you may not open is named, with the command that fixes it. Advice also works on desktops in other languages.
+- **Bug reports on Linux** include what matters there (desktop, permissions) and go to your Downloads folder in any language. `ns2bench report -o` works with folders that have a dot in their name.
+- HDMI-CEC is no longer offered on computers that can't do it.
+
+**Everywhere**
+
 - **Light theme:** the buttons under "No picture from the console" are readable.
 
 ## 0.0.42

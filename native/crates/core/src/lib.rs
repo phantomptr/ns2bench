@@ -78,18 +78,19 @@ pub async fn serve(cfg: Config) -> anyhow::Result<()> {
     let _ = RUNNING.set(bench.clone());
     let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
     let served = axum::serve(listener, app).with_graceful_shutdown(async move {
-        let _ = tokio::signal::ctrl_c().await;
+        sysenv::asked_to_end().await;
         bench.hub.stop().await;
         let _ = stop.send(());
     });
     // (an open page's picture never ends by itself: what is still open 2 s later is cut off)
     let late = async { let _ = stopped.await; tokio::time::sleep(std::time::Duration::from_secs(2)).await; };
     tokio::select! { r = served => r?, () = late => {} }
-    report::trace("stopped (Ctrl+C)");
+    report::trace("stopped (asked to end)");
     Ok(())
 }
 
 pub mod settings;
+pub mod sysenv;
 pub mod console;
 pub mod detect;
 pub mod netseen;

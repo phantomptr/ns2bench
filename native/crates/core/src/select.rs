@@ -181,14 +181,14 @@ async fn look(b: &Bench, after: Option<(&Look, Option<At>)>) -> Result<Look> {
         }
     }
     let f = calib::settle(&c.frames).await?;
-    let lines = ocr::read(b.ext.ocr, &f.jpeg, None, false).await?;
+    let lines = ocr::read(b.ext.ocr(), &f.jpeg, None, false).await?;
     Ok(Look::new(lines, gray(&f.jpeg).await?))
 }
 
 /// Reading has to be steady for this: a line that is missing or read differently for a moment looks
 /// like a highlight that moved. The Mac's reader is; with tesseract it ended on the wrong item in
 /// tests, so it is refused there rather than pressing something nobody meant.
-pub fn supported(b: &Bench) -> bool { matches!(b.ext.ocr, Some(ocr::Engine::Vision)) }
+pub fn supported(b: &Bench) -> bool { matches!(b.ext.ocr(), Some(ocr::Engine::Vision)) }
 
 /// Move to the item that says `text`, then press `then` (if given).
 /// {found, sure, moves, text, box}: not `sure` when the item only showed up as the name of what is

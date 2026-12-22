@@ -52,7 +52,7 @@ pub async fn watch(b: Arc<Bench>, c: Arc<Console>) {
     let mut told_frozen = false;
     let mut last_read: Option<Instant> = None;
     // (the Mac reads text in a moment; tesseract keeps a processor busy for a second or two)
-    let every = Duration::from_secs(if matches!(b.ext.ocr, Some(ocr::Engine::Vision)) { 4 } else { 12 });
+    let every = Duration::from_secs(if matches!(b.ext.ocr(), Some(ocr::Engine::Vision)) { 4 } else { 12 });
     loop {
         tokio::time::sleep(Duration::from_secs(1)).await;
         let on = b.crash_catcher.load(std::sync::atomic::Ordering::Relaxed);
@@ -62,10 +62,10 @@ pub async fn watch(b: Arc<Bench>, c: Arc<Console>) {
         let moved = last.as_ref().is_none_or(|l| l.dimensions() != img.dimensions() || crate::calib::diff(l, &img) > 3.0);
         last = Some(img);
         if moved { still_since = Instant::now(); read = false; pushes = 0; told_frozen = false; continue; }
-        if !read && still_since.elapsed() >= Duration::from_millis(1500) && last_read.is_none_or(|t| t.elapsed() >= every) && b.ext.ocr.is_some() {
+        if !read && still_since.elapsed() >= Duration::from_millis(1500) && last_read.is_none_or(|t| t.elapsed() >= every) && b.ext.ocr().is_some() {
             read = true;
             last_read = Some(Instant::now());
-            let Ok(lines) = ocr::read(b.ext.ocr, &f.jpeg, None, true).await else { continue };
+            let Ok(lines) = ocr::read(b.ext.ocr(), &f.jpeg, None, true).await else { continue };
             if let Some(what) = error_on(&lines) {
                 // (the same error still on the screen, dimmed or not, is one crash)
                 if let Some((_, t)) = before.as_mut().filter(|(w, t)| *w == what && t.elapsed() < SAME_AGAIN) { *t = Instant::now(); continue; }
