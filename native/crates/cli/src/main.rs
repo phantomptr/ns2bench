@@ -203,7 +203,7 @@ enum Cmd {
     Sequence { file: String },
     /// Go to a known screen and verify it, e.g. `navigate home`
     Navigate { route: String },
-    /// Move the highlight to the menu item that says this text, by reading the screen
+    /// Move the highlight to the menu item that says this text, by reading the screen (macOS)
     Goto {
         text: String,
         /// press this button once there, e.g. A

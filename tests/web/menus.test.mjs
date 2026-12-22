@@ -15,7 +15,7 @@ import { chromium } from 'playwright';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const exe = join(root, 'native/target/debug', process.platform === 'win32' ? 'ns2bench.exe' : 'ns2bench');
 const PORT = 7860 + (process.pid % 100), BASE = `http://127.0.0.1:${PORT}`, KEY = 'menukey123456';
-let engine, home, browser, page, video, bridge, frame, glow, ocr = false, presses = [], drawing = Promise.resolve();
+let engine, home, browser, page, video, bridge, frame, glow, ocr = false, steady = false, presses = [], drawing = Promise.resolve();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function until(fn, ms = 20000) { const end = Date.now() + ms; for (;;) { try { const v = await fn(); if (v) return v; } catch { /* not yet */ } if (Date.now() > end) throw new Error('timed out'); await sleep(150); } }
 
@@ -81,6 +81,7 @@ before(async () => {
   const health = await until(async () => { const h = await (await fetch(`${BASE}/api/health`)).json(); return h.video && h.input && h; });
   // (the Mac's reader is compiled on first use)
   if (health.ocr) ocr = await until(async () => (await (await fetch(`${BASE}/api/ocr`)).json()).text?.includes('System Settings'), 90000).catch(() => false);
+  steady = ocr && (await (await fetch(`${BASE}/api/ocr`)).json()).engine === 'vision';
 }, { timeout: 150000 });
 after(async () => { engine?.kill(); video?.closeAllConnections(); video?.close(); bridge?.close(); await browser?.close(); if (home) rmSync(home, { recursive: true, force: true }); setTimeout(() => process.exit(), 500).unref(); });
 
@@ -93,7 +94,7 @@ const post = async (path, body, page_ = false) => {
 
 for (const [menu, from, text, most] of [['list', 0, 'Users', 22], ['list', 2, 'Factory Reset', 32], ['list', 11, 'Airplane Mode', 64], ['panes', 0, 'Themes', 14], ['panes', 1, 'User Settings', 20], ['home', 0, 'Space Farmer', 28], ['grid', 0, 'Reboot', 20], ['grid', 11, 'Paste', 22]]) {
   test(`go to ${text} (${menu})`, async (t) => {
-    if (!ocr) return t.skip('no text recognition');
+    if (!steady) return t.skip('needs the Mac’s text recognition');
     await show(menu, from);
     const r = await post('/api/select', { text, then: 'A' });
     await drawing;
@@ -107,7 +108,7 @@ for (const [menu, from, text, most] of [['list', 0, 'Users', 22], ['list', 2, 'F
 }
 
 test('an item that is not there is said to be missing, and nothing is chosen', async (t) => {
-  if (!ocr) return t.skip('no text recognition');
+  if (!steady) return t.skip('needs the Mac’s text recognition');
   await show('grid', 5);
   const r = await post('/api/select', { text: 'Nothing like it', then: 'A' });
   assert.equal(r.found, false);
@@ -115,7 +116,7 @@ test('an item that is not there is said to be missing, and nothing is chosen', a
 });
 
 test('what an agent did becomes a test that plays without it', async (t) => {
-  if (!ocr) return t.skip('no text recognition');
+  if (!steady) return t.skip('needs the Mac’s text recognition');
   await post('/api/agent_run', { action: 'clear' }, true);
   await show('grid', 0);
   await post('/api/press', { buttons: ['RIGHT'] });
@@ -130,6 +131,13 @@ test('what an agent did becomes a test that plays without it', async (t) => {
   assert.equal(r.passed, true, JSON.stringify(r.steps));
   await drawing;
   assert.equal(chosen(), 'Settings');
+});
+
+test('going to a text is refused where reading is not steady', async (t) => {
+  if (!ocr || steady) return t.skip('only without the Mac’s text recognition');
+  const r = await fetch(`${BASE}/api/select`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"text": "Users", "then": "A"}' });
+  assert.ok(r.status >= 400);
+  assert.match(await r.text(), /macOS only/);
 });
 
 test('an error screen is kept with its clip and the inputs before it', async (t) => {

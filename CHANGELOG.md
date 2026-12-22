@@ -13,7 +13,7 @@ What's new in NS2Bench, written for humans.
 - **See why a test failed.** The result shows the step that failed, a screenshot and the video of the moments before it. You can stop a running test at any time.
 - **Watch, save and delete clips in the app**, instead of looking for the files.
 - **Agents** can list and run your saved tests. Only you can record, save or delete them.
-- **Go to this text.** Agents, tests and the command line can say "Controllers", and NS2Bench moves there by reading the screen. It works in any language and in lists that scroll, and saves agents dozens of single presses.
+- **Go to this text.** Agents, tests and the command line can say "Controllers", and NS2Bench moves there by reading the screen. It works in any language and in lists that scroll, and saves agents dozens of single presses. *(On a Mac for now.)*
 - **Turn an agent's run into a test.** Let an agent do something once, then press Make a test of what the agent did. The test repeats it without the agent.
 - **Catch crashes.** When the console shows an error screen, NS2Bench saves the last 30 seconds, the screen and the last buttons under Results. It also tells you when a game no longer reacts. You can turn it off there.
 - **Volume slider** for the console's sound, under Picture & sound.
@@ -29,6 +29,7 @@ What's new in NS2Bench, written for humans.
 - **Private things:** passwords inside video addresses stay out of logs and bug reports, and so do single letters pressed one by one.
 - **API token:** a token written without quotes counts. If the settings file can't be read, the API stays closed instead of open.
 - **Test results** are kept when the disk is full or NS2Bench quits in the middle. The oldest are deleted after 500 results or 5 GB.
+- **Reading text on Linux and Windows** no longer uses every processor core.
 - **Clips and sound** keep working when the computer's clock is changed.
 
 **Tested** with a simulated console, Bridge and gamepad on macOS, Windows and Linux. **Not tested yet on a real Switch:** recording and replaying, Go to this text, and catching crashes. Replays come close to your timing but are not frame-perfect. Keys you type while recording are saved in the test, so don't type a password.

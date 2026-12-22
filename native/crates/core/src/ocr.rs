@@ -71,7 +71,8 @@ pub fn make_engine(cfg: Option<&Value>) -> Option<Engine> {
 }
 
 async fn pipe(cmd: &str, args: &[&str], input: &[u8]) -> Result<Vec<u8>> {
-    let mut child = crate::video::quiet(cmd).args(args).stdin(Stdio::piped()).stdout(Stdio::piped())
+    // (tesseract on every core is no faster for one screen, and leaves nothing for the video)
+    let mut child = crate::video::quiet(cmd).args(args).env("OMP_THREAD_LIMIT", "1").stdin(Stdio::piped()).stdout(Stdio::piped())
         .stderr(Stdio::piped()).kill_on_drop(true).spawn()?;
     let mut stdin = child.stdin.take().unwrap();
     let data = input.to_vec();
