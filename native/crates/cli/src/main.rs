@@ -587,8 +587,16 @@ async fn run(cli: Cli) -> Res<ExitCode> {
             let mut failed = 0;
             let mut cases: Vec<String> = vec![];
             for f in files {
-                let test: Value = serde_json::from_str(&std::fs::read_to_string(&f).map_err(|e| format!("{f}: {e}"))?)
-                    .map_err(|e| format!("{f}: {e}"))?;
+                let read = std::fs::read_to_string(&f).map_err(|e| e.to_string()).and_then(|t| serde_json::from_str::<Value>(&t).map_err(|e| e.to_string()));
+                let test = match read {
+                    Ok(t) => t,
+                    Err(e) => {
+                        failed += 1;
+                        cases.push(junit_case(&f, &json!({"name": f}), &e));
+                        if raw { pretty(&json!({"file": f, "passed": false, "error": e})); } else { println!("FAIL  {f}: {e}"); }
+                        continue;
+                    }
+                };
                 // (refused, as for a typo in one file: say so and go on with the other files)
                 let r = match post(&c, "/api/test", json!({"test": test, "stop_on_fail": !keep_going})).await {
                     Ok(r) => r,

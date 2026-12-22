@@ -792,6 +792,10 @@ test('tests & clips: record what is played, save it, run it, stop one, see resul
     await p.click('#btn-tests');
     await p.locator('#lib-tests > li', { hasText: 'Long' }).getByRole('button', { name: 'Run' }).click();
     await waitFor(() => held(2));
+    for (const [path, body] of [['/api/test/stop', {}], ['/api/press', { buttons: ['X'] }], ['/api/control', { usb_mode: 'standard' }], ['/api/power', { action: 'wake' }]]) {
+      const r = await fetch(BASE + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      assert.equal(r.status, 409, `${path} waits for the person's test`);
+    }
     const t0 = Date.now();
     await p.click('#run-stop');
     await p.waitForSelector('#run-bar', { state: 'hidden' });
@@ -857,6 +861,13 @@ test('the test editor loses nothing: typos, Esc, pauses, waits; large text fits 
   await p.click('#test-save');
   await p.waitForSelector('[data-view="tests"]:not([hidden])');
   assert.deepEqual((await saved()).steps, [{ press: ['X'] }]);
+  // what was typed is shown to the page only
+  await p.evaluate(async () => (await import('/static/client.js')).apiFetch('/api/tests', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ test: { name: 'Typed', steps: [{ key: 'Q' }, { type: 'secret' }, { key: 'ENTER' }] } }) }));
+  const typed = async (inPage) => JSON.stringify(inPage ? await p.evaluate(async () => (await (await import('/static/client.js')).apiFetch('/api/tests/typed')).json()) : await (await fetch(`${BASE}/api/tests/typed`)).json());
+  assert.match(await typed(true), /secret/);
+  assert.doesNotMatch(await typed(false), /secret|"Q"/);
+  assert.match(await typed(false), /ENTER/);
   // Block agents and the crash catcher stay as they were left
   await p.click('[data-lib="results"]');
   assert.equal(await p.isChecked('#crash-catcher'), true);

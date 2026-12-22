@@ -6,8 +6,6 @@ What's new in NS2Bench, written for humans.
 
 ## Unreleased
 
-(0.0.40 was never published. Everything in it is here.)
-
 **New**
 
 - **New: Tests & clips.** A button at the top opens your tests, their results and your saved clips in one place. Three example tests are included.
@@ -34,6 +32,10 @@ What's new in NS2Bench, written for humans.
 - **Clips and sound** keep working when the computer's clock is changed.
 
 **Tested** with a simulated console, Bridge and gamepad on macOS, Windows and Linux. **Not tested yet on a real Switch:** recording and replaying, Go to this text, and catching crashes. Replays come close to your timing but are not frame-perfect. Keys you type while recording are saved in the test, so don't type a password.
+
+## 0.0.40
+
+Never published: everything in it is part of 0.0.41.
 
 ## 0.0.39
 

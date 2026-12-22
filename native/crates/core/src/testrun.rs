@@ -67,7 +67,7 @@ async fn run_step(b: &Bench, step: &Value, dir: &Path, shots: &mut Vec<String>, 
         return Ok((ok, format!("{text:?}: {}", if ok { "found" } else { "not found" })));
     }
     if let Some(text) = s("expect_gone") {
-        let (ok, _) = wait_for(b, t.unwrap_or(4000), |ls| (ocr::matches(ls, &text, false).is_none(), String::new())).await?;
+        let (ok, _) = wait_for(b, t.unwrap_or(4000), |ls| (ocr::matches(ls, &text, step["regex"] == true).is_none(), String::new())).await?;
         return Ok((ok, if ok { format!("{text:?} gone") } else { format!("{text:?}: still visible") }));
     }
     if let Some(text) = s("select") {
@@ -135,6 +135,8 @@ fn keep(b: &Bench, path: &Path, data: &[u8]) -> bool {
 const MOST_REPORTS: usize = 500;
 const MOST_REPORT_BYTES: u64 = 5_000_000_000;
 
+pub fn prune() -> usize { prune_reports(&reports_dir(), MOST_REPORTS, MOST_REPORT_BYTES) }
+
 /// Months of runs add up: the oldest results go once there are more than 500, or 5 GB of them.
 /// Only folders a run made (they have a report.json); other files there are the person's.
 pub fn prune_reports(root: &Path, most: usize, most_bytes: u64) -> usize {
@@ -184,7 +186,11 @@ pub async fn run_test(b: &Bench, test: &Value, source: &str, stop_on_fail: bool)
         fn drop(&mut self) { *self.0.test_now.lock().unwrap() = None; self.0.hub.person_test.store(false, std::sync::atomic::Ordering::SeqCst); }
     }
     let _over = Over(b);
-    if source == "test" { b.hub.person_test.store(true, std::sync::atomic::Ordering::SeqCst); }
+    if source == "test" {
+        b.hub.person_test.store(true, std::sync::atomic::Ordering::SeqCst);
+        // (what an agent still held would be played into the test)
+        b.hub.clear_agent();
+    }
     let dir = new_dir(&reports_dir(), &format!("{}-{}", chrono::Local::now().format("%Y%m%d-%H%M%S"), slug(&name)))?;
     let at = chrono::Local::now().format("%Y-%m-%dT%H:%M:%S").to_string();
     // (there from the start: a run cut off by a quit or a crash is still listed, as not finished)
@@ -245,6 +251,7 @@ pub async fn run_test(b: &Bench, test: &Value, source: &str, stop_on_fail: bool)
         results.push(json!({"n": n, "step": shown, "ok": ok, "detail": detail, "ms": s0.elapsed().as_millis() as u64}));
         if optional { results.last_mut().unwrap()["optional"] = true.into(); }
         if stop { passed = false; break; }
+        if ok { unsent = 0; }
         // (an optional step may fail: the test goes on, and can still pass)
         if !ok && !optional {
             passed = false;
@@ -301,7 +308,7 @@ pub async fn run_test(b: &Bench, test: &Value, source: &str, stop_on_fail: bool)
         md.push(if s.ends_with(".jpg") { format!("![{s}]({s})") } else { format!("[{s}]({s})") });
     }
     keep(b, &dir.join("report.md"), (md.join("\n") + "\n").as_bytes());
-    let gone = tokio::task::spawn_blocking(|| prune_reports(&reports_dir(), MOST_REPORTS, MOST_REPORT_BYTES)).await.unwrap_or(0);
+    let gone = tokio::task::spawn_blocking(prune).await.unwrap_or(0);
     if gone > 0 { b.logs.add("bench", format!("deleted the {gone} oldest test results (at most {MOST_REPORTS}, or 5 GB, are kept)")); }
     let msg = format!("test {}: {name} ({duration} s) → {}", if stop { "stopped" } else if passed { "passed" } else { "FAILED" }, dir.display());
     if stop { b.logs.add("bench", msg) } else if passed { b.logs.notify("bench", "info", "Test passed", msg) } else { b.logs.notify("bench", "error", "Test failed", msg) }

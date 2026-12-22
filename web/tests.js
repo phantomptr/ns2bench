@@ -282,14 +282,14 @@ function edit({ id = null, test, checks = [], dirty = false }) {
 }
 function checkRow(s, key) {
   const input = own(el('input', { value: s[key], ariaLabel: t('Text to look for') }));
-  input.oninput = () => { s[key] = input.value; draft.dirty = true; };
+  input.oninput = () => { s[key] = input.value; draft.dirty = true; drawJson(); };
   const seen = draft.lines.get(s);
   let pick = null;
   if (seen) {
     // everything that was on the screen then, to pick from
     pick = own(el('select', { ariaLabel: t('Text that was on the screen') }, ...[...new Set([s[key], ...seen])].map((l) => el('option', { value: l, textContent: l }))));
     pick.value = s[key];
-    pick.onchange = () => { input.value = s[key] = pick.value; draft.dirty = true; };
+    pick.onchange = () => { input.value = s[key] = pick.value; draft.dirty = true; drawJson(); };
   }
   return el('div', { className: 'lib-check' }, el('span', { textContent: key === 'expect_gone' ? t('The screen no longer shows') : t('The screen shows') }), input, pick);
 }
@@ -309,6 +309,7 @@ function waitField(s) {
     const ms = Math.round(Math.max(0, Math.min(300, Number(input.value) || 0)) * 1000);
     if (ms) s.wait_ms = ms; else delete s.wait_ms;
     draft.dirty = true;
+    drawJson();
   };
   return el('label', { className: 'lib-wait' }, el('span', { textContent: t('then wait') }), input, 's');
 }

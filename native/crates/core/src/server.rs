@@ -83,6 +83,14 @@ pub fn from_browser(headers: &HeaderMap) -> bool {
         && ui_key_ok(headers.get("x-ns2bench-ui").and_then(|v| v.to_str().ok()))
 }
 
+/// The page, also for a GET (which carries no Origin: browsers mark it same-origin instead, and
+/// older web views send only the app window's key).
+pub fn is_page(h: &HeaderMap) -> bool {
+    let same_origin = h.get("sec-fetch-site").and_then(|v| v.to_str().ok()) == Some("same-origin");
+    let key = h.get("x-ns2bench-ui").and_then(|v| v.to_str().ok());
+    from_browser(h) || ((same_origin || has_ui_key()) && key.is_some() && ui_key_ok(key))
+}
+
 /// Reject cross-site browser requests and DNS-rebinding host names. A page on
 /// another site must never drive the console, even when no token is configured.
 pub fn guard_request(headers: &HeaderMap, path: &str) -> std::result::Result<(), &'static str> {
@@ -384,6 +392,7 @@ async fn control(State(b): State<S>, h: HeaderMap, Json(body): Json<Value>) -> R
         if blocked {
             return Err(ApiError(StatusCode::CONFLICT, "manual-only mode is on: only the person at the NS2Bench page can switch the USB mode".into()));
         }
+        crate::settings::agents_blocked(&b, &h, &body)?;
         // Not in the middle of an agent's input: the controller disconnects during the switch.
         let _quiet = b.hub.configuration_guard().map_err(|e| ApiError(StatusCode::CONFLICT, e.to_string()))?;
         // (kept as the board's start-up mode only when the person picked it on the page)

@@ -163,7 +163,7 @@ HTTP (JSON, `127.0.0.1:7630`; binding elsewhere requires `server.token`):
 | `GET /api/where` · `GET /api/routes` · `POST /api/navigate` | which screen; known routes; go somewhere and verify |
 | `POST /api/select` `{"text": "Controllers", "then": "A"}` | move the highlight to the item that says this, by reading the screen, then press a button (`then`, optional). Also `regex`, `direction` (where to look first) and `max` moves. Answers `found`, `sure`, `moves` |
 | `POST /api/test` `{"id": "…"}` or `{"test": {…}}` · `POST /api/test/stop` | run a saved test, or the one sent; stop the running one (see *Testing the console*) |
-| `GET /api/tests` · `GET /api/tests/{id}` | the saved tests and the examples; one test. Saving, deleting and recording (`POST /api/tests`, `/api/tests/delete`, `/api/record`) are for the page only |
+| `GET /api/tests` · `GET /api/tests/{id}` | the saved tests and the examples; one test (what was typed in it is hidden from everyone but the page). Saving, deleting and recording (`POST /api/tests`, `/api/tests/delete`, `/api/record`) are for the page only |
 | `POST /api/clip` · `GET /api/clips` · `GET /clips/{name}` · `GET /api/reports` | save the last N seconds of video; list and download clips; list test reports. `GET /api/reports/{name}` is one report, `GET /reports/{name}/{file}` its screenshots, clip and log; deleting is for the page only |
 | `GET /api/doctor` · `POST /api/doctor {"probe":true}` | end-to-end health check (the probe presses RIGHT/LEFT on HOME) |
 | `GET /api/diagnostics?lines=40` · `GET /api/bundle` | Markdown summary; zip of logs, status, screenshot, config |

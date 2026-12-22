@@ -83,7 +83,17 @@ async fn list() -> Json<Value> {
     Json(json!({"dir": tests_dir(), "tests": tests}))
 }
 
-async fn one(Path(id): Path<String>) -> R<Json<Value>> { Ok(Json(json!({"id": id, "test": load(&id)?}))) }
+/// One test. What the person typed while recording is for the page only: it can be a password.
+async fn one(h: HeaderMap, Path(id): Path<String>) -> R<Json<Value>> {
+    let mut test = load(&id)?;
+    if !crate::server::is_page(&h) {
+        for s in test["steps"].as_array_mut().into_iter().flatten() {
+            if s["type"].is_string() { s["type"] = "(hidden)".into(); }
+            for k in ["key", "key_down", "key_up"] { if let Some(n) = s[k].as_str().map(|n| crate::inputs::shown_key(n).to_string()) { s[k] = n.into(); } }
+        }
+    }
+    Ok(Json(json!({"id": id, "test": test})))
+}
 
 /// {"test": {...}} a new test; with "id", that test's new content.
 async fn save(h: HeaderMap, Json(v): Json<Value>) -> R<Json<Value>> {

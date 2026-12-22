@@ -19,9 +19,13 @@ pub fn error_on(lines: &[Line]) -> Option<String> {
     let code = CODE.get_or_init(|| regex::Regex::new(r"(?:^|[^0-9-])(2[0-9]{3}-[0-9]{4})(?:[^0-9-]|$)").unwrap());
     // (an error screen says little; a page full of text with such a number in it is something else)
     if lines.len() > 25 { return None; }
-    let found = lines.iter().find_map(|l| code.captures(&l.text).map(|c| c[1].to_string()));
     let all = ocr::join(lines, " ").to_lowercase();
-    match (found, PHRASES.iter().any(|p| all.contains(p))) {
+    let known = PHRASES.iter().any(|p| all.contains(p));
+    let codes: Vec<String> = lines.iter().flat_map(|l| code.captures_iter(&l.text)).map(|c| c[1].to_string()).collect();
+    // ("© 2017-2024": two years are no error code, unless the screen speaks of an error and has no other)
+    let years = |c: &str| c.starts_with("20") && (c[5..].starts_with("20") || c[5..].starts_with("19"));
+    let found = codes.iter().find(|c| !years(c)).or(codes.first().filter(|_| known || all.contains("error"))).cloned();
+    match (found, known) {
         (Some(c), _) => Some(format!("Error {c}")),
         (None, true) => Some("The software closed with an error".into()),
         _ => None,
@@ -46,7 +50,9 @@ pub async fn watch(b: Arc<Bench>, c: Arc<Console>) {
     let mut before: Option<(String, Instant)> = None;     // the last error said
     let mut pushes = 0u32;                                // seconds with input while nothing moved
     let mut told_frozen = false;
-    let mut last_read = Instant::now() - Duration::from_secs(60);
+    let mut last_read: Option<Instant> = None;
+    // (the Mac reads text in a moment; tesseract keeps a processor busy for a second or two)
+    let every = Duration::from_secs(if matches!(b.ext.ocr, Some(ocr::Engine::Vision)) { 4 } else { 12 });
     loop {
         tokio::time::sleep(Duration::from_secs(1)).await;
         let on = b.crash_catcher.load(std::sync::atomic::Ordering::Relaxed);
@@ -56,12 +62,13 @@ pub async fn watch(b: Arc<Bench>, c: Arc<Console>) {
         let moved = last.as_ref().is_none_or(|l| l.dimensions() != img.dimensions() || crate::calib::diff(l, &img) > 3.0);
         last = Some(img);
         if moved { still_since = Instant::now(); read = false; pushes = 0; told_frozen = false; continue; }
-        if !read && still_since.elapsed() >= Duration::from_millis(1500) && last_read.elapsed() >= Duration::from_secs(4) && b.ext.ocr.is_some() {
+        if !read && still_since.elapsed() >= Duration::from_millis(1500) && last_read.is_none_or(|t| t.elapsed() >= every) && b.ext.ocr.is_some() {
             read = true;
-            last_read = Instant::now();
+            last_read = Some(Instant::now());
             let Ok(lines) = ocr::read(b.ext.ocr, &f.jpeg, None, true).await else { continue };
             if let Some(what) = error_on(&lines) {
-                if before.as_ref().is_some_and(|(w, t)| *w == what && t.elapsed() < SAME_AGAIN) { continue; }
+                // (the same error still on the screen, dimmed or not, is one crash)
+                if let Some((_, t)) = before.as_mut().filter(|(w, t)| *w == what && t.elapsed() < SAME_AGAIN) { *t = Instant::now(); continue; }
                 before = Some((what.clone(), Instant::now()));
                 keep(&b, &c, &what, &f.jpeg, &lines).await;
             }
@@ -108,6 +115,7 @@ async fn keep(b: &Bench, c: &Console, what: &str, jpeg: &[u8], lines: &[Line]) {
     report["dir"] = dir.to_string_lossy().into();
     if let Err(e) = std::fs::write(dir.join("report.json"), report.to_string()) { b.logs.error("bench", format!("{name}: could not be saved ({e})")); return; }
     let _ = std::fs::write(dir.join("summary.json"), sum.to_string());
+    let _ = tokio::task::spawn_blocking(crate::testrun::prune).await;
     b.logs.notify("bench", "error", "The console shows an error", format!("{name}: the clip, the screen and the last inputs were saved in {}", dir.display()));
 }
 
@@ -121,7 +129,8 @@ mod tests {
         assert_eq!(error_on(&screen(&["Error Code: 2168-0002", "OK"])).unwrap(), "Error 2168-0002");
         assert_eq!(error_on(&screen(&["エラーコード 2811-1007", "とじる"])).unwrap(), "Error 2811-1007");
         assert!(error_on(&screen(&["The software was closed because", "an error occurred.", "OK"])).is_some());
-        for other in [&["System Settings", "Serial 12168-00023"][..], &["Friend code SW-2168-0002-1111"], &["12:45", "2026-12-21"], &["No errors"]] { assert_eq!(error_on(&screen(other)), None, "{other:?}"); }
+        for other in [&["System Settings", "Serial 12168-00023"][..], &["Friend code SW-2168-0002-1111"], &["12:45", "2026-12-21"], &["No errors"], &["© 2017-2024 Nintendo", "PRESS A"], &["© 2023-2025"]] { assert_eq!(error_on(&screen(other)), None, "{other:?}"); }
         assert!(error_on(&screen(&["2168-0002"; 30])).is_none());
+        assert_eq!(error_on(&screen(&["© 2017-2024", "Error Code: 2002-4064"])).unwrap(), "Error 2002-4064");
     }
 }

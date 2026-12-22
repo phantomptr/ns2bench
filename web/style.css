@@ -610,7 +610,7 @@ dialog button, .inbox button { touch-action: auto; }
 dialog.library { width: min(800px, calc(var(--vw) - 24px)); max-height: calc(var(--vh) - 24px); overflow: auto; }
 .library [hidden], .run-bar[hidden] { display: none; }
 .library .field { display: grid; gap: 4px; margin: 12px 0 8px; }
-.library input[type=text], .library .lib-check input, .library select, .library textarea { min-width: 0; width: 100%; font: inherit; color: var(--text); background: var(--field); border: 1px solid var(--line); border-radius: var(--r-field); padding: 8px 10px; }
+.library input[type=text], .library input[type=number], .library .lib-check input, .library select, .library textarea { min-width: 0; width: 100%; font: inherit; color: var(--text); background: var(--field); border: 1px solid var(--line); border-radius: var(--r-field); padding: 8px 10px; }
 .library textarea { font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; margin-top: 8px; resize: vertical; }
 .library video { display: block; width: 100%; max-height: calc(var(--vh) * 0.6); background: #000; border-radius: var(--r-card); margin: 0 0 12px; }
 .library details { margin: 12px 0; }

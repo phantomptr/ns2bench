@@ -408,12 +408,9 @@ pub async fn get_power(State(b): State<S>, h: HeaderMap) -> Json<Value> {
     let set = !s["button_command"].as_str().unwrap_or("").is_empty();
     let (cec, button) = (s["cec"] == true, s["wake_with_button"] == true);
     // The command may hold a secret (a webhook address): only the page sees it.
-    // (a page's own GET carries no Origin header; browsers mark it same-origin instead. Without
-    // this the page never got the command back, and its next save wrote an empty one.)
-    let same_origin = h.get("sec-fetch-site").and_then(|v| v.to_str().ok()) == Some("same-origin");
-    // (older web views send no such mark: there the app window's key alone says it is the page)
-    let key = h.get("x-ns2bench-ui").and_then(|v| v.to_str().ok());
-    let page = crate::server::from_browser(&h) || ((same_origin || crate::server::has_ui_key()) && key.is_some() && crate::server::ui_key_ok(key));
+    // (without telling its own GET from others, the page never got the command back, and its next
+    // save wrote an empty one)
+    let page = crate::server::is_page(&h);
     if !page {
         s["button_command"] = Value::Null;
     }

@@ -722,7 +722,7 @@ async fn post_wait_text(State(b): State<S>, h: HeaderMap, Json(v): Json<Value>) 
         let ms = t0.elapsed().as_millis() as u64;
         if hit.is_none() == gone {
             // (an agent that waited for this had a reason: a check in the test made from its run)
-            b.agent_did(&source_of(&h, &v), if gone { json!({"expect_gone": pattern, "timeout_ms": 10_000}) } else { json!({"expect_text": pattern, "regex": regex, "timeout_ms": 10_000}) });
+            b.agent_did(&source_of(&h, &v), if gone { json!({"expect_gone": pattern, "regex": regex, "timeout_ms": 10_000}) } else { json!({"expect_text": pattern, "regex": regex, "timeout_ms": 10_000}) });
             return Ok(Json(json!({"found": true, "match": hit, "elapsed_ms": ms, "text": ocr::join(&lines, "\n")})));
         }
         if t0.elapsed() > timeout {
@@ -812,7 +812,7 @@ async fn post_test(State(b): State<S>, h: HeaderMap, Json(v): Json<Value>) -> R<
 }
 
 async fn post_clip(State(b): State<S>, h: HeaderMap, Json(v): Json<Value>) -> R<Json<Value>> {
-    crate::settings::agents_blocked(&b, &h, &v)?;
+    crate::settings::blocked_only(&b, &h, &v)?;
     let label = crate::testrun::slug(v["label"].as_str().unwrap_or("clip"));
     let c = b.target()?;
     let label = if b.list().len() > 1 { format!("{}-{label}", c.id) } else { label };

@@ -110,6 +110,15 @@ pub fn load_blocked() -> bool {
 
 /// While Block agents is on, only the person at the NS2Bench page may change things.
 pub fn agents_blocked(b: &S, h: &axum::http::HeaderMap, v: &Value) -> R<()> {
+    // (switching the mode, the console's power or stopping: all of it would break the person's test)
+    if b.hub.person_test.load(std::sync::atomic::Ordering::Relaxed) && crate::server::source_of(h, v) != "ui" {
+        return Err(crate::server::ApiError(axum::http::StatusCode::CONFLICT, "the person at the bench is running a test: wait for it to finish".into()));
+    }
+    blocked_only(b, h, v)
+}
+
+/// Block agents alone: for what doesn't touch the console.
+pub fn blocked_only(b: &S, h: &axum::http::HeaderMap, v: &Value) -> R<()> {
     if crate::server::source_of(h, v) != "ui" && b.hub.manual_only.load(std::sync::atomic::Ordering::Relaxed) {
         return Err(crate::server::ApiError(axum::http::StatusCode::CONFLICT,
             "manual-only mode is on: only the person at the NS2Bench page can change this".into()));
