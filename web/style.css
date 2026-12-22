@@ -692,3 +692,4 @@ dialog.library { width: min(800px, calc(var(--vw) - 24px)); max-height: calc(var
 .phone-url { overflow-wrap: anywhere; user-select: all; -webkit-user-select: all; }
 .hint.bad { color: var(--bad); }
 @media (max-width: 620px) { .bind-row, .bind-head { grid-template-columns: 1fr 1fr 1fr; } .bind-row select { grid-column: 2 / -1; } .bind-head span:last-child { display: none; } }
+#macro-list { margin-top: 10px; } #settings .macro .lib-actions button { margin-top: 0; }

@@ -453,11 +453,13 @@ pub async fn set_power(State(b): State<S>, h: HeaderMap, Json(v): Json<Value>) -
 }
 
 /// POST /api/power {"action": "wake" | "sleep" | "button"}
-pub async fn post_power(State(b): State<S>, h: HeaderMap, Json(v): Json<Value>) -> R<Json<Value>> {
+pub async fn post_power(State(b): State<S>, h: HeaderMap, phone: Option<axum::Extension<crate::phone::Phone>>, Json(v): Json<Value>) -> R<Json<Value>> {
     crate::settings::agents_blocked(&b, &h, &v)?;
     let source = crate::server::source_of(&h, &v);
     // The command's output can include what the command holds: only the page sees it.
-    let full = crate::server::from_browser(&h);
+    let full = crate::server::from_browser(&h) && phone.is_none();
+    // (a phone wakes the console, no more: the power button could put a running one to sleep)
+    if phone.is_some() && v["action"].as_str().unwrap_or("wake") != "wake" { return Err(ApiError(StatusCode::FORBIDDEN, "a phone can only wake the console".into())); }
     let Ok(_one) = BUSY.try_lock() else {
         return Err(ApiError(StatusCode::CONFLICT, "a power action is already running".into()));
     };

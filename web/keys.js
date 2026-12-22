@@ -43,12 +43,16 @@ export const actionOfPad = (n) => byPad.get(n);
 export const wayOf = (button) => ways[button] || '';
 export const turboSpeed = () => (speed in TURBO ? speed : 'normal');
 export function onKeysChanged(fn) { listeners.push(fn); }
-function saved() {
-  for (const kind of ['key', 'pad']) for (const [a, c] of Object.entries(mine[kind])) if (c === (DEFAULTS[kind][a] ?? null)) delete mine[kind][a];
-  write('keys', mine.key, !Object.keys(mine.key).length);
-  write('padbuttons', mine.pad, !Object.keys(mine.pad).length);
-  write('buttonways', ways, !Object.keys(ways).length);
-  write('turbospeed', speed, speed === 'normal');
+const NAME = { key: 'keys', pad: 'padbuttons' };
+/** Only what was changed is written: another window may have changed the rest meanwhile. */
+function saved(...what) {
+  for (const kind of ['key', 'pad']) {
+    if (!what.includes(kind)) continue;
+    for (const [a, c] of Object.entries(mine[kind])) if (c === (DEFAULTS[kind][a] ?? null)) delete mine[kind][a];
+    write(NAME[kind], mine[kind], !Object.keys(mine[kind]).length);
+  }
+  if (what.includes('ways')) write('buttonways', ways, !Object.keys(ways).length);
+  if (what.includes('speed')) write('turbospeed', speed, speed === 'normal');
   index();
   for (const fn of listeners) fn();
 }
@@ -57,11 +61,11 @@ export function bind(kind, action, code) {
   const before = code === null ? undefined : (kind === 'key' ? byKey : byPad).get(code);
   if (before && before !== action) mine[kind][before] = null;
   mine[kind][action] = code;
-  saved();
+  saved(kind);
   return before === action ? undefined : before;
 }
-export function setWay(button, way) { if (way) ways[button] = way; else delete ways[button]; saved(); }
-export function setTurboSpeed(v) { speed = v; saved(); }
+export function setWay(button, way) { if (way) ways[button] = way; else delete ways[button]; saved('ways'); }
+export function setTurboSpeed(v) { speed = v; saved('speed'); }
 export const changed = () => !!(Object.keys(mine.key).length + Object.keys(mine.pad).length + Object.keys(ways).length) || speed !== 'normal';
 export function resetKeys() {
   // (a macro's key is no changed default: it stays, unless a button needs it back)
@@ -71,13 +75,13 @@ export function resetKeys() {
   }
   for (const b of Object.keys(ways)) delete ways[b];
   speed = 'normal';
-  saved();
+  saved('key', 'pad', 'ways', 'speed');
 }
 /** Forget the keys of macros that are gone. */
 export function keepMacros(ids) {
   let gone = false;
   for (const kind of ['key', 'pad']) for (const a of Object.keys(mine[kind])) if (isMacro(a) && !ids.has(a.slice(6))) { delete mine[kind][a]; gone = true; }
-  if (gone) saved();
+  if (gone) saved('key', 'pad');
 }
 index();
 
@@ -98,7 +102,9 @@ export function hints() {
 
 // ------------------------------------------------------------ turbo and "stays down"
 const since = new Map(), latched = new Set();
-let was = new Set();
+let was = new Set(), shortest = 75;
+/** The shortest press the console takes, as calibrated (ms). */
+export function setShortest(ms) { if (ms > 0) shortest = ms; }
 /** The buttons that are down for the console now, from those that are held. Called every frame. */
 export function played(held, now) {
   const out = new Set();
@@ -106,13 +112,14 @@ export function played(held, now) {
     const way = ways[b];
     if (!was.has(b)) { since.set(b, now); if (way === 'toggle') { if (latched.has(b)) latched.delete(b); else latched.add(b); } }
     if (way === 'turbo') {
-      const half = 500 / TURBO[turboSpeed()];
-      if (Math.floor((now - since.get(b)) / half) % 2 === 0) out.add(b);
+      // (the engine keeps a press down for the shortest one: the pause has to come after that)
+      const half = 500 / TURBO[turboSpeed()], down = Math.max(half, shortest), up = Math.max(half, 55);
+      if ((now - since.get(b)) % (down + up) < down) out.add(b);
     } else if (way !== 'toggle') out.add(b);
   }
   was = new Set(held);
   for (const b of latched) { if (ways[b] === 'toggle') out.add(b); else latched.delete(b); }
   return out;
 }
-/** Everything is let go: also what stays down. */
-export function letGo() { latched.clear(); was = new Set(); }
+/** What stays down is let go. (A button still held on a gamepad was not pressed anew: `was` stays.) */
+export function letGo() { latched.clear(); }

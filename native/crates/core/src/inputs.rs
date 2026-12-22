@@ -560,6 +560,8 @@ struct HubState {
     ui_timer: bool,
     /// Bumped with every change of what the person holds: a late timer must not bring back an older one.
     ui_seq: u64,
+    /// How often the person pressed something.
+    ui_presses: u64,
     /// When what the console is sent last changed (anyone's input; not a keep-awake nudge).
     last_input: Instant,
 }
@@ -661,7 +663,7 @@ impl InputHub {
         Arc::new(InputHub {
             st: Mutex::new(HubState {
                 ui: Layer::default(), agent: Layer::default(), run: Layer::default(), last_pad: NEUTRAL_PAD, last_kbd: NEUTRAL_KBD,
-                ui_mouse: 0, agent_mouse: 0, run_mouse: 0, ui_down: HashMap::new(), ui_want: (0, 0, None, 0, vec![]), ui_timer: false, ui_seq: 0, last_input: Instant::now(),
+                ui_mouse: 0, agent_mouse: 0, run_mouse: 0, ui_down: HashMap::new(), ui_want: (0, 0, None, 0, vec![]), ui_timer: false, ui_seq: 0, ui_presses: 0, last_input: Instant::now(),
             }),
             backend,
             manual_only: false.into(),
@@ -763,10 +765,12 @@ impl InputHub {
     fn generation(&self) -> u64 { self.generation.load(std::sync::atomic::Ordering::SeqCst) }
 
     /// Start recording what the person plays; false: already recording.
-    pub fn record_start(&self) -> bool {
+    pub fn record_start(&self, is_macro: bool) -> bool {
         let mut r = self.recording.lock().unwrap();
         if r.is_some() { return false; }
-        *r = Some(crate::record::Recording::new(self.generation()));
+        let mut new = crate::record::Recording::new(self.generation());
+        new.is_macro = is_macro;
+        *r = Some(new);
         true
     }
     pub fn record_stop(&self) -> Option<crate::record::Recording> { self.recording.lock().unwrap().take() }
@@ -869,6 +873,7 @@ impl InputHub {
         {
             let mut st = self.st.lock().unwrap();
             match late { Some(seq) if seq != st.ui_seq => return Ok(()), Some(_) => {} None => st.ui_seq += 1 }
+            if want_b != 0 || want_d != 0 || mods != 0 || !keys6.is_empty() || sticks.is_some_and(|s| s != [CENTER; 4]) { st.ui_presses += 1; }
             let mut down = std::mem::take(&mut st.ui_down);
             let held_now = |k: &(char, u32)| match k.0 {
                 'b' => want_b >> k.1 & 1 == 1,
@@ -1146,6 +1151,9 @@ impl InputHub {
         l.buttons != 0 || l.dpad != 0 || l.kbd_mods != 0 || !l.kbd_keys.is_empty() || st.ui_mouse != 0
             || l.sticks.is_some_and(|s| s.iter().any(|v| v.abs_diff(CENTER) > 8))
     }
+
+    /// Changes whenever the person presses something (not when a page only says that nothing is held).
+    pub fn person_moves(&self) -> u64 { self.st.lock().unwrap().ui_presses }
 
     /// The page went away: release what the person was holding.
     pub fn release_ui(self: &Arc<Self>) {

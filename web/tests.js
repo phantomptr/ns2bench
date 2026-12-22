@@ -192,7 +192,7 @@ $('#test-file').onchange = run(async (e) => {
 // ------------------------------------------------------------ recording
 const play = () => $('#screen').focus({ preventScroll: true });
 async function startRecording(macro) {
-  await api('/api/record', { action: 'start' });
+  await api('/api/record', { action: 'start', macro });
   forMacro = macro;
   recording = true;
   dialog.close();
@@ -218,7 +218,7 @@ $('#run-stop').onclick = run(async () => {
   drawBar({});
   if (!r.steps.length) { toast(t('Nothing was recorded: no button was pressed.'), 'warn'); return; }
   if (document.fullscreenElement) await document.exitFullscreen().catch(() => {});
-  edit({ test: { name: '', steps: r.steps }, checks: r.checks, dirty: true, macro: forMacro });
+  edit({ test: { name: '', steps: r.steps }, checks: r.checks, dirty: true, macro: !!r.macro });
 });
 $('#run-cancel').onclick = run(async () => {
   if (!await sure(t('Throw this recording away?'), '', t('Throw away'))) return;
@@ -253,6 +253,7 @@ export function updateTests(s, drive) {
   $('#test-record').hidden = $('#test-import').hidden = !mine;
   if (recording && !s.recording && !finishing) toast(t('The recording is gone: NS2Bench restarted, or another window ended it.'), 'warn');
   recording = !!s.recording;
+  if (s.recording) forMacro = !!s.recording.macro;      // (also in a page that was reloaded meanwhile)
   $('#test-agent').hidden = !mine || !s.agent_steps;
   if (document.activeElement !== $('#crash-catcher')) $('#crash-catcher').checked = !!s.crash_catcher;
   $('#crash-catcher').disabled = !mine;
@@ -453,7 +454,9 @@ $('#test-add-check').onclick = () => {
   $('#test-steps').lastElementChild.querySelector('input')?.focus();
 };
 $('#test-add-look').onclick = run(async () => {
+  const mineNow = draft;
   const r = await api('/api/look', {});
+  if (!draft || draft !== mineNow) return;               // (another test is open by now)
   const s = { expect_picture: r.picture, timeout_ms: 10000 };
   draft.test.steps.push(s);
   draft.seen.set(s, r);
@@ -604,7 +607,7 @@ async function loadPlaces() {
       }, 'primary'),
       mine && button(t('Delete'), async () => {
         if (!await sure(t('Forget this place?'), p.name, t('Delete'))) return;
-        await api('/api/places/delete', { name: p.name });
+        await api('/api/places/delete', { name: p.name, model: p.model });
         await loadPlaces();
       })))), t('No places yet.'));
 }

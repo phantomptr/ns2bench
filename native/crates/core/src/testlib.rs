@@ -134,7 +134,7 @@ async fn save(h: HeaderMap, Json(v): Json<Value>) -> R<Json<Value>> {
     let mut test = v["test"].clone();
     let steps = crate::testrun::steps_of(&test)?;
     crate::server::check_steps(&steps, crate::testrun::ACTIONS)?;
-    let (id, path) = put(&tests_dir(), v["id"].as_str(), &mut test, &|id| EXAMPLES.iter().any(|e| e.0 == id))?;
+    let (id, path) = put(&tests_dir(), v["id"].as_str(), &mut test, &|id| id == "delete" || EXAMPLES.iter().any(|e| e.0 == id))?;
     Ok(Json(json!({"id": id, "path": path})))
 }
 
@@ -179,7 +179,7 @@ async fn record(State(b): State<S>, h: HeaderMap, Json(v): Json<Value>) -> R<Jso
             b.check_input_target()?;
             if !b.hub.backend.status.lock().unwrap().connected { return Err(ApiError(StatusCode::CONFLICT, "The Bridge isn’t connected, so there is nothing to record yet.".into())); }
             if b.test_now.lock().unwrap().is_some() { return Err(ApiError(StatusCode::CONFLICT, "Another test is running: wait for it to finish, or stop it.".into())); }
-            if !b.hub.record_start() { return Err(ApiError(StatusCode::CONFLICT, "a recording is already running".into())); }
+            if !b.hub.record_start(v["macro"] == true) { return Err(ApiError(StatusCode::CONFLICT, "a recording is already running".into())); }
             b.logs.add("bench", "recording a test: started");
             Ok(Json(json!({"ok": true})))
         }
@@ -248,12 +248,12 @@ async fn compare(axum::extract::Query(q): axum::extract::Query<std::collections:
 /// {"name": "…"}: remember the screen that is showing, and the way to it from the HOME Menu.
 async fn remember(State(b): State<S>, h: HeaderMap, Json(v): Json<Value>) -> R<Json<Value>> {
     crate::settings::agents_blocked(&b, &h, &v)?;
-    Ok(Json(crate::places::remember(&b, v["name"].as_str().unwrap_or("")).await?))
+    Ok(Json(crate::places::remember(&b, v["name"].as_str().unwrap_or(""), from_browser(&h)).await?))
 }
 
 async fn forget(h: HeaderMap, Json(v): Json<Value>) -> R<Json<Value>> {
     page_only(&h)?;
-    crate::places::forget(v["name"].as_str().unwrap_or(""))?;
+    crate::places::forget(v["name"].as_str().unwrap_or(""), v["model"].as_str())?;
     Ok(Json(json!({"ok": true})))
 }
 

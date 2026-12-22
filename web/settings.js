@@ -611,7 +611,7 @@ $('#help-welcome').onclick = () => { dialog.close(); document.dispatchEvent(new 
 $('#help-shortcuts').onclick = () => { dialog.close(); $('#shortcuts').showModal(); };
 $('#prefs-reset').onclick = run(async () => {
   if (!(await ask({ title: t('Reset appearance and layout?'), body: t('Theme, text size, language, accessibility, layout and log filters go back to their defaults. Devices, network and API settings are kept.'), confirm: t('Reset'), destructive: true }))) return;
-  const keep = /^ns2bench\.(update|board|inbox|notify|token|viewOnly|welcomeHidden|drove|lastSeenVersion)/;
+  const keep = /^ns2bench\.(update|board|inbox|notify|token|viewOnly|welcomeHidden|drove|lastSeenVersion|keys|padbuttons|buttonways|turbospeed|clipbuttons)/;
   try { for (const k of Object.keys(localStorage)) if (k.startsWith('ns2bench.') && !keep.test(k)) localStorage.removeItem(k); } catch { /* storage blocked */ }
   await savePrefsNow();
   location.reload();

@@ -21,7 +21,7 @@ pub fn small(jpeg: &[u8]) -> Result<RgbImage> {
     let columns: Vec<usize> = (0..sw).map(|x| x * W as usize / sw).collect();
     for (y, row) in im.as_raw().chunks_exact(sw * 3).enumerate() {
         let base = y * H as usize / sh * W as usize;
-        for (x, p) in row.chunks_exact(3).enumerate() {
+        for (x, p) in row.as_chunks::<3>().0.iter().enumerate() {
             let s = &mut sums[base + columns[x]];
             for i in 0..3 { s[i] += p[i] as u32; }
             s[3] += 1;

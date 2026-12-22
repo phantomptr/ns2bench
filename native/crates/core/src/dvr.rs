@@ -102,7 +102,8 @@ impl Dvr {
             strip = made.ok();
         }
         // (should the drawing fail, the clip is saved without it)
-        while has_ffmpeg {
+        loop {
+            if !has_ffmpeg { break; }
             let wav = pcm.as_ref().map(|p| -> Result<PathBuf> {
                 let w = path.with_extension("tmp.wav");
                 if let Err(e) = std::fs::write(&w, wav_bytes(p)) { let _ = std::fs::remove_file(&w); return Err(e.into()); }
@@ -112,7 +113,7 @@ impl Dvr {
                 .iter().map(|s| s.to_string()).collect();
             args.extend([format!("{fps:.3}"), "-i".into(), "-".into()]);
             if let Some(w) = &wav {
-                args.extend(["-i".into(), w.to_string_lossy().into(), "-c:a".into(), "aac".into(), "-b:a".into(), "160k".into(), "-shortest".into()]);
+                args.extend(["-i".into(), w.to_string_lossy().into()]);
             }
             const EVEN: &str = "scale=trunc(iw/2)*2:trunc(ih/2)*2";
             if let Some(s) = &strip {
@@ -120,11 +121,13 @@ impl Dvr {
                 // (as wide as the picture, whatever that is)
                 let w = image::ImageReader::with_format(std::io::Cursor::new(&frames[0].1), image::ImageFormat::Jpeg).into_dimensions().map_or(1280, |d| d.0) / 2 * 2;
                 let h = w * crate::strip::H / crate::strip::W / 2 * 2;
-                args.extend(["-f".into(), "concat".into(), "-safe".into(), "0".into(), "-i".into(), s.list.to_string_lossy().into(), "-filter_complex".into(),
+                args.extend(["-f".into(), "concat".into(), "-safe".into(), "0".into(), "-i".into(), slashes(&s.list), "-filter_complex".into(),
                     format!("[0:v]{EVEN},pad=iw:ih+{h}:0:0:0x141518[p];[{n}:v]scale={w}:{h}[s];[p][s]overlay=0:H-h:eof_action=repeat[v]"),
                     "-map".into(), "[v]".into()]);
                 if wav.is_some() { args.extend(["-map".into(), "1:a".into()]); }
             } else { args.extend(["-vf".into(), EVEN.into()]); }
+            // (options of the output: after every input)
+            if wav.is_some() { args.extend(["-c:a", "aac", "-b:a", "160k", "-shortest"].map(str::to_string)); }
             args.extend(["-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-movflags", "+faststart"].iter().map(|s| s.to_string()));
             args.push(path.to_string_lossy().into());
             let mut child = crate::video::quiet(crate::video::ffmpeg()).args(&args).stdin(std::process::Stdio::piped())
@@ -173,6 +176,9 @@ impl Dvr {
         Ok((zpath, span_r))
     }
 }
+
+/// The list names its pictures without a folder: ffmpeg finds them beside it by the last "/".
+fn slashes(p: &Path) -> String { let s = p.to_string_lossy(); if cfg!(windows) { s.replace('\\', "/") } else { s.into_owned() } }
 
 /// The drawn buttons of one clip; gone with it.
 struct Strip { dir: PathBuf, list: PathBuf }
@@ -247,7 +253,12 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("ns2bench-clip-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let pads = vec![(t0 + 0.5, [4, 8, 128, 128, 128, 128]), (t0 + 1.0, crate::inputs::NEUTRAL_PAD)];
-        let (p, _) = d.save(None, Some(dir.join("x.mp4")), "x", None, Some(pads)).await.unwrap();
+        // (with sound: that is another input of ffmpeg's)
+        let sound = crate::audio::AudioHub::new(None, 60.0);
+        for i in 0..100 { sound.captured(t0 + (i + 1) as f64 * 0.02, bytes::Bytes::from(vec![40u8; crate::audio::CHUNK])); }
+        let (p, _) = d.save(None, Some(dir.join("x.mp4")), "x", Some(&sound), Some(pads)).await.unwrap();
+        let about = crate::video::quiet(crate::video::ffmpeg()).args(["-i", p.to_str().unwrap()]).output().await.unwrap();
+        assert!(String::from_utf8_lossy(&about.stderr).contains("Audio: aac"), "{}", String::from_utf8_lossy(&about.stderr));
         // a frame while A was down, and one after
         let mut seen = vec![];
         for at in ["0.75", "1.5"] {

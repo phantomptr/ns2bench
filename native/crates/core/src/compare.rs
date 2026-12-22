@@ -6,10 +6,13 @@ use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::path::Path;
 
-/// "07-check-3.jpg" -> "check-3": what a picture is of, without its place in the list.
-fn subject(file: &str) -> &str {
+/// "07-settings.jpg" -> "settings": what a picture is of, without its place in the list. A check that
+/// passed and the same one that failed are both the picture of that step.
+fn subject(file: &str) -> String {
     let stem = file.strip_suffix(".jpg").unwrap_or(file);
-    match stem.split_once('-') { Some((n, rest)) if !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) => rest, _ => stem }
+    let what = match stem.split_once('-') { Some((n, rest)) if !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) => rest, _ => stem };
+    let step = what.strip_prefix("check-").or(what.strip_prefix("failed-step-")).filter(|n| n.bytes().all(|b| b.is_ascii_digit()));
+    step.map_or_else(|| what.to_string(), |n| format!("step {n}"))
 }
 
 fn pictures(r: &Value) -> Vec<(String, String)> {
@@ -17,7 +20,7 @@ fn pictures(r: &Value) -> Vec<(String, String)> {
     r["screenshots"].as_array().into_iter().flatten().filter_map(Value::as_str)
         .filter(|f| f.ends_with(".jpg") && !f.contains("-expected") && !f.contains(['/', '\\']))
         .map(|f| {
-            let s = subject(f).to_string();
+            let s = subject(f);
             let n = seen.entry(s.clone()).and_modify(|n| *n += 1).or_insert(1);
             (if *n == 1 { s } else { format!("{s} ({n})") }, f.to_string())
         }).collect()
@@ -79,17 +82,20 @@ mod tests {
         std::fs::write(da.join("02-end.jpg"), pic(0.2)).unwrap();
         std::fs::write(db.join("01-check-1.jpg"), pic(0.2)).unwrap();
         std::fs::write(db.join("03-end.jpg"), pic(0.7)).unwrap();
+        std::fs::write(da.join("03-check-2.jpg"), pic(0.2)).unwrap();
+        std::fs::write(db.join("02-failed-step-2.jpg"), pic(0.7)).unwrap();
         let run = |shots: Value, ok: bool| json!({"name": "t", "passed": ok, "duration_s": 1.0, "screenshots": shots, "steps": [{"step": {"press": ["A"]}, "ok": true, "detail": "ok"}, {"step": {"expect_text": "x"}, "ok": ok, "detail": "…"}]});
-        let (ra, rb) = (run(json!(["01-check-1.jpg", "02-end.jpg"]), true), run(json!(["01-check-1.jpg", "02-failed-step-2.jpg", "03-end.jpg"]), false));
+        let (ra, rb) = (run(json!(["01-check-1.jpg", "02-end.jpg", "03-check-2.jpg", "04-menu.jpg"]), true), run(json!(["01-check-1.jpg", "02-failed-step-2.jpg", "03-end.jpg"]), false));
         let c = compare((&da, &ra), (&db, &rb));
         let same = compare((&da, &ra), (&da, &ra));
         std::fs::remove_dir_all(&root).unwrap();
-        assert_eq!(same["same"], true, "{same}");
+        assert!(same["steps"].as_array().unwrap().is_empty(), "{same}");
         assert_eq!(c["same"], false);
         assert_eq!(c["steps"].as_array().unwrap().len(), 1);
         let shot = |n: &str| c["pictures"].as_array().unwrap().iter().find(|p| p["name"] == n).unwrap().clone();
-        assert_eq!((shot("check-1")["changed"].clone(), shot("end")["changed"].clone()), (json!(false), json!(true)), "{c}");
-        assert!(shot("failed-step-2")["a"].is_null());
+        assert_eq!((shot("step 1")["changed"].clone(), shot("end")["changed"].clone()), (json!(false), json!(true)), "{c}");
+        assert_eq!(shot("step 2")["changed"], true, "passed before, failed now: {c}");
+        assert!(shot("menu")["b"].is_null());
         assert!(lines(&c).contains("picture end: CHANGED"), "{}", lines(&c));
     }
 }

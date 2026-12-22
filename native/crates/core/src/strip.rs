@@ -27,7 +27,7 @@ fn glyph(c: char) -> [u8; 7] {
 struct Canvas(RgbImage);
 impl Canvas {
     /// A rounded box around (x, y); with r = half its size, a circle.
-    fn shape(&mut self, x: i32, y: i32, w: i32, h: i32, r: i32, c: Rgb<u8>) {
+    fn shape(&mut self, (x, y): (i32, i32), (w, h): (i32, i32), r: i32, c: Rgb<u8>) {
         for yy in y - h / 2..y + h / 2 { for xx in x - w / 2..x + w / 2 {
             let dx = ((xx - x).abs() - (w / 2 - r)).max(0);
             let dy = ((yy - y).abs() - (h / 2 - r)).max(0);
@@ -45,8 +45,8 @@ impl Canvas {
             } }
         } } }
     }
-    fn key(&mut self, x: i32, y: i32, w: i32, h: i32, label: &str, on: bool, lit: Rgb<u8>) {
-        self.shape(x, y, w, h, h.min(w) / 2, if on { lit } else { IDLE });
+    fn key(&mut self, (x, y): (i32, i32), (w, h): (i32, i32), label: &str, on: bool, lit: Rgb<u8>) {
+        self.shape((x, y), (w, h), h.min(w) / 2, if on { lit } else { IDLE });
         self.text(x, y, label, if label.len() > 1 { 2 } else { 3 }, if on { DARK } else { LIGHT });
     }
 }
@@ -57,22 +57,22 @@ pub fn draw(p: &Pad) -> RgbImage {
     const HAT: [u32; 9] = [1, 3, 2, 6, 4, 12, 8, 9, 0];
     let d = HAT[(p[1] as usize).min(8)];
     let mid = H as i32 / 2;
-    c.key(70, 32, 84, 38, "ZL", b(6), LEFT);
-    c.key(70, 84, 84, 38, "L", b(4), LEFT);
-    for (x, y, l, bit) in [(230, 24, "^", 1), (230, 92, "v", 4), (196, mid, "<", 8), (264, mid, ">", 2)] { c.key(x, y, 34, 34, l, d & bit != 0, LEFT); }
-    c.key(1210, 32, 84, 38, "ZR", b(7), RIGHT);
-    c.key(1210, 84, 84, 38, "R", b(5), RIGHT);
-    for (x, y, l, bit) in [(1050, 24, "X", 3), (1050, 92, "B", 1), (1016, mid, "Y", 0), (1084, mid, "A", 2)] { c.key(x, y, 34, 34, l, b(bit), RIGHT); }
+    c.key((70, 32), (84, 38), "ZL", b(6), LEFT);
+    c.key((70, 84), (84, 38), "L", b(4), LEFT);
+    for (x, y, l, bit) in [(230, 24, "^", 1), (230, 92, "v", 4), (196, mid, "<", 8), (264, mid, ">", 2)] { c.key((x, y), (34, 34), l, d & bit != 0, LEFT); }
+    c.key((1210, 32), (84, 38), "ZR", b(7), RIGHT);
+    c.key((1210, 84), (84, 38), "R", b(5), RIGHT);
+    for (x, y, l, bit) in [(1050, 24, "X", 3), (1050, 92, "B", 1), (1016, mid, "Y", 0), (1084, mid, "A", 2)] { c.key((x, y), (34, 34), l, b(bit), RIGHT); }
     for (x, ax, press, lit) in [(390, 2, 10, LEFT), (890, 4, 11, RIGHT)] {
-        c.shape(x, mid, 100, 100, 50, lit);
-        c.shape(x, mid, 92, 92, 46, BACK);
+        c.shape((x, mid), (100, 100), 50, lit);
+        c.shape((x, mid), (92, 92), 46, BACK);
         let at = |v: u32| (v as i32 - CENTER as i32) * 24 / 128;
         let away = at(p[ax]) != 0 || at(p[ax + 1]) != 0;
-        c.shape(x + at(p[ax]), mid + at(p[ax + 1]), 46, 46, 23, if b(press) { LIGHT } else if away { lit } else { IDLE });
+        c.shape((x + at(p[ax]), mid + at(p[ax + 1])), (46, 46), 23, if b(press) { LIGHT } else if away { lit } else { IDLE });
     }
-    for (x, y, l, bit) in [(530, 32, "-", 8), (530, 84, "o", 13), (750, 32, "+", 9), (750, 84, "H", 12)] { c.key(x, y, 40, 40, l, b(bit), LIGHT); }
+    for (x, y, l, bit) in [(530, 32, "-", 8), (530, 84, "o", 13), (750, 32, "+", 9), (750, 84, "H", 12)] { c.key((x, y), (40, 40), l, b(bit), LIGHT); }
     // (only a Pro Controller has these: shown when they were pressed)
-    for (x, l, bit) in [(600, "GL", 15), (640, "C", 14), (680, "GR", 16)] { if b(bit) { c.key(x, mid, 36, 34, l, true, LIGHT); } }
+    for (x, l, bit) in [(600, "GL", 15), (640, "C", 14), (680, "GR", 16)] { if b(bit) { c.key((x, mid), (36, 34), l, true, LIGHT); } }
     c.0
 }
 

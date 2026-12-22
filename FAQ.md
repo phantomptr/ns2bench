@@ -191,6 +191,10 @@ Updates from inside the app (**Settings → Updates**) don't trigger this, so yo
 
 Choose **More info → Run anyway**. The installer isn't signed with a paid certificate yet.
 
+## My phone can't open the phone view.
+
+Check that it's in the same network as the computer (not on mobile data or a guest Wi-Fi), and that Settings → Phone still shows it as on: each time you turn it on there is a new link. If the page doesn't load at all, the computer's firewall is probably in the way: allow incoming connections for NS2Bench.
+
 ## macOS asks for Camera or Microphone again after an update.
 
 From 0.0.3 on, every NS2Bench build carries the same signature, so macOS asks once and remembers, across restarts and updates. Updating from 0.0.2 or older, it asks one last time.

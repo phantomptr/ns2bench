@@ -202,6 +202,8 @@ fn is_apple_double(path: &Path) -> bool {
 fn clean(card: &Path) -> Result<Value> {
     let card = card.canonicalize()?;
     ensure!(card.join("switch").is_dir(), "Expected a Switch SD root");
+    // (a project or a home folder can have a folder called "switch" too)
+    ensure!(!card.join(".git").exists() && !ns2bench_core::config::home().starts_with(&card), "{} is not an SD card", card.display());
     let mut removed = 0usize;
     let mut skipped = Vec::new();
     let mut failed = Vec::new();

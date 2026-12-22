@@ -9,18 +9,14 @@ are welcome on [GitHub](https://github.com/phantomptr/ns2bench/issues/new/choose
 - **Wake from sleep.** Keep the Bridge powered when the console sleeps (separately powered
   board, no back-feeding) and test waking with a HOME press; or HDMI-CEC "Match TV Power
   State" through a CEC-capable device. Today the console must be woken with its button.
-- **Visual checks.** "Expect this region to look like this screenshot" with a tolerance,
-  next to the existing text checks, for screens without text.
-- **Test suites and schedules.** Run a folder of tests, nightly or on demand, with an HTML
-  report (screenshots, clips, timings) and a JUnit file for CI systems.
+- **An HTML report** of a night's scheduled tests, to share.
+- **Go to this text on Windows and Linux.** Their text recognition isn't steady enough yet.
 - **More console profiles.** Screens and routes for System Settings sub-pages, eShop-free
   areas and common homebrew menus, shared as JSON profiles.
 
 ## Agents
 
-- **Richer MCP tools.** "Compare with the last screenshot", and a tool that returns the screen as text plus element
-  positions.
-- **A learned menu map.** Remember which button leads where, and find the way to any screen seen before.
+- **A learned menu map.** Places remember one way each; a map would find ways nobody has shown it.
 - **Safety rails.** Per-agent allow-lists of buttons and routes, rate limits, and a time box
   after which agent input stops automatically.
 
@@ -33,10 +29,8 @@ are welcome on [GitHub](https://github.com/phantomptr/ns2bench/issues/new/choose
 
 ## Everyday use
 
-- **Streaming.** Low-latency WebRTC view for phones and other rooms on the same network.
-- **Macros.** Named button sequences on a hotkey (and for agents).
-- **Accessibility.** Remappable controls, sticky buttons and one-switch scanning so anyone
-  can play with the input they have.
+- **A quicker phone view.** Hardware video (WebRTC) instead of single pictures, over an encrypted connection.
+- **Accessibility.** One-switch scanning, so anyone can play with the input they have.
 
 ## Project
 

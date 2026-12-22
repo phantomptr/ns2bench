@@ -24,7 +24,10 @@ let macros = [];
 export function actionName(a) { return keys.isMacro(a) ? macros.find((m) => m.id === a.slice(6))?.name ?? t('a macro') : nameOf(a); }
 
 // ------------------------------------------------------------ waiting for a key or a gamepad button
-let waiting = null;
+let waiting = null, settling = false;
+const anyDown = () => [...navigator.getGamepads?.() ?? []].some((g) => g?.buttons.some((b) => b.pressed));
+/** A gamepad button is being picked (or the picked one is still down): it is not for the console. */
+export function picking() { if (settling && !anyDown()) settling = false; return !!waiting || settling; }
 function wait(kind, action, button) {
   waiting?.stop();
   const label = button.textContent;
@@ -34,6 +37,7 @@ function wait(kind, action, button) {
   const stop = () => { cancelAnimationFrame(frame); removeEventListener('keydown', key, true); removeEventListener('pointerdown', away, true); button.classList.remove('waiting'); button.textContent = label; waiting = null; };
   const take = (code) => {
     stop();
+    settling = kind === 'pad';
     const lost = keys.bind(kind, action, code);
     draw();
     pane.querySelector(`[data-bind="${CSS.escape(`${kind} ${action}`)}"]`)?.focus();

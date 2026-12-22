@@ -10,8 +10,8 @@ import { toast } from './ui.js';
 import { inputBlock, mountConsoles, updateConsoles, viewed } from './consoles.js';
 import { updatePanel } from './panel.js';
 import { unsaved, updateTests } from './tests.js';
-import { actionOfKey, actionOfPad, bound, BUTTONS, capOf, hints, isMacro, letGo, onKeysChanged, played, STICKS, tiltOf } from './keys.js';
-import { actionName, nowPlaying, startMacro } from './controls.js';
+import { actionOfKey, actionOfPad, bound, BUTTONS, capOf, hints, isMacro, letGo, onKeysChanged, played, setShortest, STICKS, tiltOf } from './keys.js';
+import { actionName, nowPlaying, picking, startMacro } from './controls.js';
 import './phonesettings.js';
 
 const $ = (s) => document.querySelector(s);
@@ -166,7 +166,7 @@ function connect() {
     if (sock !== ws) return;
     const m = JSON.parse(e.data);
     if (m.t === 'pad') { serverPad = m.pad; serverAgent = m.agent ?? [0, 0]; }
-    else if (m.t === 'status') { engineBack(); showStatus(m.status); updateTests(m.status, m.drive !== false); nowPlaying(m.status.test); serverPad = m.status.input.pad; canDrive = m.drive !== false; }
+    else if (m.t === 'status') { engineBack(); showStatus(m.status); updateTests(m.status, m.drive !== false); nowPlaying(m.status.test); setShortest(m.status.input.min_press_ms); serverPad = m.status.input.pad; canDrive = m.drive !== false; }
     else if (m.t === 'event') addEvent(m.event);
     else if (m.t === 'log') { addLog(m.entry); fromLog(m.entry); }
     else if (m.t === 'error') addEvent({ source: 'error', action: m.error, t: Date.now() / 1000 });
@@ -216,7 +216,7 @@ function compose() {
   for (const gp of navigator.getGamepads?.() ?? []) {
     if (!gp) continue;
     pads++;
-    gp.buttons.forEach((b, i) => { if (b.pressed) act(actionOfPad(i)); });
+    if (!picking()) gp.buttons.forEach((b, i) => { if (b.pressed) act(actionOfPad(i)); });
     gp.axes.slice(0, 4).forEach((v, i) => { if (Math.abs(v) > DEADZONE) sticks[i >> 1][i & 1] += v; });
   }
   if (pads !== lastPads) {

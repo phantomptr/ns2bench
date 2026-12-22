@@ -62,10 +62,10 @@ async fn set(State(b): State<S>, h: HeaderMap, Json(v): Json<Value>) -> R<Json<V
     let days: Vec<i64> = v["days"].as_array().into_iter().flatten().filter_map(Value::as_i64).filter(|d| (0..7).contains(d)).collect();
     if v["on"] == true && days.is_empty() { return Err(bad("Pick at least one day.")); }
     let saved = change(|s| {
-        // (turned on, or moved, after its time today: from the next time on, not at once)
+        // (turned on, moved or given another day after its time today: from the next time on, not at once)
         let (day, minute) = now();
         let at = minutes(&time).unwrap_or(0);
-        if s["on"] != v["on"] || s["time"] != time { s["done"] = if minute >= at { day } else { day - 1 }.into(); }
+        if s["on"] != v["on"] || s["time"] != time || s["days"] != json!(days) { s["done"] = if minute >= at { day } else { day - 1 }.into(); }
         s["on"] = (v["on"] == true).into();
         s["time"] = time.clone().into();
         s["days"] = days.clone().into();
@@ -114,22 +114,28 @@ async fn run(b: &Arc<Bench>, s: &Value) -> Result<(usize, usize)> {
     b.check_input_target()?;
     let c = b.target()?;
     let asleep = || c.power.lock().unwrap().0 == "asleep";
-    if asleep() && s["wake"] == true { crate::power::wake(b, "test", false).await; tokio::time::sleep(Duration::from_secs(10)).await; }
+    // (a card that went quiet while the console slept leaves it "unknown": waking one that is on does no harm)
+    let on = c.power.lock().unwrap().0 == "on";
+    if !on && s["wake"] == true { crate::power::wake(b, "test", false).await; tokio::time::sleep(Duration::from_secs(10)).await; }
     ensure!(!asleep(), "the console is asleep");
     // (the Bridge starts with the console)
     for _ in 0..30 { if b.hub.status()["connected"] == true { break; } tokio::time::sleep(Duration::from_secs(1)).await; }
     ensure!(b.hub.status()["connected"] == true, "the Bridge isn’t connected");
     let (mut passed, mut done, total) = (0, 0, tests.len());
+    let person = b.hub.person_moves();
     for (id, mut t) in tests {
+        // (someone came to play: the console is theirs, and stays on)
+        if b.hub.person_moves() != person { b.logs.add("bench", "scheduled tests: stopped, someone is using the console"); break; }
         t["id"] = id.into();
         // (one broken file must not stop the others)
         match crate::testrun::run_test(b, &t, "test", true).await {
-            Ok(r) => { if r["passed"] == true { passed += 1; } if r["stopped"] == true { break; } }
+            Ok(r) if r["stopped"] == true => break,
+            Ok(r) => passed += usize::from(r["passed"] == true),
             Err(e) => b.logs.error("bench", format!("scheduled tests: {} could not run: {e}", t["name"].as_str().unwrap_or("?"))),
         }
         done += 1;
     }
-    if s["sleep"] == true && done == total { if let Err(e) = crate::power::sleep(b).await { b.logs.warn("bench", format!("scheduled tests: the console was not put to sleep ({e})")); } }
+    if s["sleep"] == true && done == total && b.hub.person_moves() == person { if let Err(e) = crate::power::sleep(b).await { b.logs.warn("bench", format!("scheduled tests: the console was not put to sleep ({e})")); } }
     Ok((passed, total))
 }
 

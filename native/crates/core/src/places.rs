@@ -14,7 +14,7 @@ const MOST_PRESSES: usize = 80;
 const MOST_PLACES: usize = 200;
 /// A press held longer than this does something else (HOME opens the quick menu, a direction
 /// runs on), and how far it ran can't be played again.
-const TAP: Duration = Duration::from_millis(600);
+const TAP: Duration = Duration::from_millis(400);
 const HOME: u32 = 1 << 12;
 
 /// What was pressed since HOME.
@@ -98,12 +98,14 @@ fn likeness(want: &[String], lines: &[Line]) -> f64 {
 }
 const ENOUGH: f64 = 0.5;
 
-pub async fn remember(b: &Bench, name: &str) -> Result<Value> {
+/// `replace`: a place of this name may be overwritten (the person's call, not an agent's).
+pub async fn remember(b: &Bench, name: &str, replace: bool) -> Result<Value> {
     let name = name.trim();
     ensure!(!name.is_empty() && name.chars().count() <= 60, "give the place a name (at most 60 characters)");
     b.check_input_target()?;
     let c = b.target()?;
     ensure!(c.profile.lock().unwrap()["routes"].get(name).is_none(), "NS2Bench already has a way called {name}: pick another name");
+    if !replace && find(name, &c.model.lock().unwrap().clone()).is_some() { bail!(crate::inputs::Conflict(format!("there is already a place called {name}: pick another name"))); }
     let steps = b.hub.trail.lock().unwrap().way()?;
     crate::calib::settle(&c.frames).await?;
     let text = telling(&b.read_screen(None, false).await?);
@@ -122,11 +124,11 @@ pub async fn remember(b: &Bench, name: &str) -> Result<Value> {
     Ok(json!({"ok": true, "name": name, "presses": steps.len()}))
 }
 
-pub fn forget(name: &str) -> Result<()> {
+pub fn forget(name: &str, model: Option<&str>) -> Result<()> {
     let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
     let mut list = all();
     let before = list.len();
-    list.retain(|p| !p["name"].as_str().is_some_and(|n| same(n, name)));
+    list.retain(|p| !(p["name"].as_str().is_some_and(|n| same(n, name)) && (model.is_none() || p["model"].as_str() == model)));
     ensure!(list.len() < before, "no place called {name}");
     Ok(save(&list)?)
 }

@@ -13,9 +13,11 @@ use axum::routing::get;
 use axum::{Json, Router};
 use serde_json::{json, Value};
 use std::collections::HashMap;
-use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
+use std::net::{IpAddr, SocketAddr, UdpSocket};
+use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::task::{Context, Poll};
 use std::time::Duration;
 
 /// One phone session, carried by its requests: what is open ends when `live` turns false.
@@ -25,26 +27,34 @@ pub struct Phone { pub live: Arc<AtomicBool>, pub drive: bool }
 pub fn alive(p: &Option<axum::Extension<Phone>>) -> bool { p.as_ref().is_none_or(|p| p.0.live.load(Ordering::Relaxed)) }
 
 #[derive(Default)]
-pub struct Access { token: String, drive: bool, session: Option<Session> }
+pub struct Access {
+    token: String, drive: bool, session: Option<Session>,
+    /// What runs now was started on the phone: it ends with the phone view.
+    pub started_run: bool,
+}
 struct Session { live: Arc<AtomicBool>, task: tokio::task::JoinHandle<()>, at: Arc<Mutex<Result<SocketAddr, String>>> }
-impl Session { fn end(self) { self.live.store(false, Ordering::Relaxed); self.task.abort(); } }
+impl Session {
+    /// Over once this returns: the address is free again.
+    async fn end(self) { self.live.store(false, Ordering::Relaxed); self.task.abort(); let _ = self.task.await; }
+}
 
 pub fn routes(r: Router<S>) -> Router<S> {
     r.route("/api/phone", get(status).post(set)).route("/phone", get(|| async { crate::server::page("phone.html") }))
 }
 
 /// This computer's address on the home network: where its traffic to elsewhere would leave from.
-/// (Nothing is sent: a UDP "connection" only looks up the route.)
+/// (Nothing is sent: a UDP "connection" only looks up the route.) Nothing is guessed: without such a
+/// route the only address left may be the console's own cable, and a VPN's is no home network.
 fn home_address(b: &Bench) -> Result<IpAddr> {
     if let Some(ip) = b.cfg.server["phone_host"].as_str() { return Ok(ip.parse()?); }
     let routed = UdpSocket::bind("0.0.0.0:0").and_then(|s| { s.connect("192.0.2.1:9")?; s.local_addr() }).ok().map(|a| a.ip());
-    let private = |ip: &IpAddr| matches!(ip, IpAddr::V4(v) if v.is_private());
-    // (no way out, as on a network without internet: any private address but the console's own link)
-    let consoles: Vec<Ipv4Addr> = b.list().iter().filter_map(|c| c.network_ip.lock().unwrap().as_ref()?.parse().ok()).collect();
-    let near = |ip: &Ipv4Addr| consoles.iter().any(|c| c.octets()[..3] == ip.octets()[..3]);
-    routed.filter(private).or_else(|| crate::shared_net::interfaces().iter().filter_map(|i| i["address"].as_str()?.parse::<Ipv4Addr>().ok()).find(|ip| !near(ip)).map(IpAddr::V4))
+    let name = |ip: &IpAddr| crate::shared_net::interfaces().iter().find(|i| i["address"].as_str() == Some(&ip.to_string())).and_then(|i| i["name"].as_str().map(str::to_string)).unwrap_or_default();
+    routed.filter(|ip| matches!(ip, IpAddr::V4(v) if v.is_private()) && !tunnel(&name(ip)))
         .ok_or_else(|| anyhow!("This computer is not on a home network (Wi-Fi or cable)."))
 }
+
+/// The names systems give to VPN and other tunnels.
+fn tunnel(name: &str) -> bool { ["utun", "tun", "tap", "ppp", "wg", "ipsec", "tailscale", "zt", "gif"].iter().any(|t| name.starts_with(t)) }
 
 fn info(b: &Bench, page: bool) -> Value {
     let st = b.phone.lock().unwrap();
@@ -67,9 +77,14 @@ async fn status(State(b): State<S>, h: HeaderMap) -> Json<Value> { Json(info(&b,
 /// {"on": true, "drive": true}
 async fn set(State(b): State<S>, h: HeaderMap, Json(v): Json<Value>) -> R<Json<Value>> {
     crate::testlib::page_only(&h)?;
-    let old = b.phone.lock().unwrap().session.take();
+    // One change at a time: two at once would leave a session nobody can end.
+    static ONE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _one = ONE.lock().await;
+    let (old, running) = { let mut st = b.phone.lock().unwrap(); (st.session.take(), st.started_run) };
     let was_on = old.is_some();
-    if let Some(old) = old { old.end(); }
+    if let Some(old) = old { old.end().await; }
+    // (a macro without end, say, must not go on after the phone that started it was shut out)
+    if running { b.test_stop.store(true, Ordering::SeqCst); }
     if v["on"] == true {
         let (live, at) = (Arc::new(AtomicBool::new(true)), Arc::new(Mutex::new(Err("starting".to_string()))));
         let drive = v["drive"] == true;
@@ -103,12 +118,42 @@ async fn serve(b: S, phone: Phone, token: String, drive: bool, at: Arc<Mutex<Res
                 *at.lock().unwrap() = Ok(SocketAddr::new(ip, port));
                 first.notify_one();
                 let moved = async { loop { tokio::time::sleep(Duration::from_secs(10)).await; if home_address(&b).ok() != Some(ip) { break; } } };
+                let listener = Few { listener, room: Arc::new(tokio::sync::Semaphore::new(MOST_CONNECTIONS)) };
                 tokio::select! { _ = async { axum::serve(listener, app.clone()).await } => {} _ = moved => {} }
             }
             Err(e) => { *at.lock().unwrap() = Err(e.to_string()); first.notify_one(); }
         }
         tokio::time::sleep(Duration::from_secs(5)).await;
     }
+}
+
+/// Connections at a time. Anyone on the network can open some without knowing the code: they must
+/// not use up what the engine needs for its own work (a Mac app gets 256 open files).
+const MOST_CONNECTIONS: usize = 32;
+struct Few { listener: tokio::net::TcpListener, room: Arc<tokio::sync::Semaphore> }
+/// A connection that gives its place back when it closes.
+struct Counted { io: tokio::net::TcpStream, _place: tokio::sync::OwnedSemaphorePermit }
+impl axum::serve::Listener for Few {
+    type Io = Counted;
+    type Addr = SocketAddr;
+    async fn accept(&mut self) -> (Counted, SocketAddr) {
+        loop {
+            let Ok(place) = self.room.clone().acquire_owned().await else { std::future::pending().await };
+            match self.listener.accept().await {
+                Ok((io, a)) => return (Counted { io, _place: place }, a),
+                Err(_) => tokio::time::sleep(Duration::from_millis(200)).await,
+            }
+        }
+    }
+    fn local_addr(&self) -> std::io::Result<SocketAddr> { self.listener.local_addr() }
+}
+impl tokio::io::AsyncRead for Counted {
+    fn poll_read(mut self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &mut tokio::io::ReadBuf<'_>) -> Poll<std::io::Result<()>> { Pin::new(&mut self.io).poll_read(cx, buf) }
+}
+impl tokio::io::AsyncWrite for Counted {
+    fn poll_write(mut self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &[u8]) -> Poll<std::io::Result<usize>> { Pin::new(&mut self.io).poll_write(cx, buf) }
+    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> { Pin::new(&mut self.io).poll_flush(cx) }
+    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> { Pin::new(&mut self.io).poll_shutdown(cx) }
 }
 
 /// What a phone may ask for. Anything not listed doesn't exist there.
@@ -155,6 +200,9 @@ mod tests {
     use super::*;
     use axum::body::Body;
     use tower::ServiceExt;
+
+    #[test]
+    fn a_vpn_is_no_home_network() { assert!(tunnel("utun4") && tunnel("wg0") && !tunnel("en0") && !tunnel("wlan0") && !tunnel("")); }
 
     #[test]
     fn only_the_phone_page_is_served() {

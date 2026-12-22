@@ -6,6 +6,32 @@ What's new in NS2Bench, written for humans.
 
 ## Unreleased
 
+**New: your own controls**
+
+- **Change keys and buttons.** Settings → Buttons: click a key or gamepad button, press the new one. The drawn Joy-Con and the keyboard map show your keys.
+- **Turbo and "stays down".** A button can press again and again while you hold it, or stay down until you press it once more.
+- **Macros.** Record a row of presses and play it with one key or gamepad button: once, several times, or until you stop it. Agents can play your macros, but not change them.
+
+**New: phone view**
+
+- **See and play the console on a phone or tablet** in your home network. Settings → Phone shows a code to scan; nothing to install. It is off until you turn it on, needs the link, and can be set to watching only. The connection isn't encrypted, so use it only in a network you trust.
+
+**New: testing**
+
+- **Picture checks.** A test can compare the screen, or a part you draw, with a picture. This also works on screens without text.
+- **Compare two results.** Open a result and pick another run: what changed comes first, with both pictures side by side. Good for before and after an update.
+- **Tests that run by themselves** at a set time, on the days you pick. They can wake the console first, and they wait while you are playing.
+- **Places.** Go to a screen, press Remember this screen, and NS2Bench finds its way back later. *(Needs text recognition, and the console set to English.)*
+- **Smoothness.** Picture & sound → Measure smoothness counts the game's new pictures a second and finds stutters.
+- **The buttons in the clip.** Clips of failed tests and crashes show what was pressed under the picture. Turn it on for your own clips under Tests & clips → Clips. After saving a clip, Watch plays it right away.
+
+**New: for homebrew makers** (command line)
+
+- `ns2bench dev app.nro --send "nxlink {}" --test my-test` sends your app each time you build it, runs a test, and tells you when the console shows an error.
+- `ns2bench sd` works on an SD card in the computer: `snapshot` notes your apps' versions and copies exported saves, `copy` copies a big file and checks it, `clean` removes the files macOS leaves behind.
+
+**Tested** with a simulated console, Bridge and phone on macOS, Windows and Linux. **Not tested yet** on a real Switch or a real phone.
+
 ## 0.0.41
 
 **New**

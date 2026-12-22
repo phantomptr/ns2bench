@@ -40,9 +40,11 @@ Good for:
 
 - **See and hear the console:** live 1080p60 video and sound from any USB HDMI capture card. Screenshots, 30-second clips, and reading on-screen text (OCR).
 - **Drive it:** keyboard, mouse or your own gamepad, sent through a small input device on the console's USB port. On-screen Joy-Con light up with every press.
+- **Your own controls:** change any key or gamepad button, turbo, buttons that stay down, and macros on a key.
+- **On your phone:** scan a code and see, hear and play the console on a phone or tablet in your home network.
 - **Let agents drive it:** an HTTP API and an MCP server (Claude Code, Codex, opencode and others). You watch every agent action live, and one switch blocks agent input.
 - **Catch crashes:** when the console shows an error screen, NS2Bench keeps the last 30 seconds, the screen and the last buttons pressed.
-- **Test it:** press Record, play, and NS2Bench turns it into a test you can run again. A failed test shows a screenshot and a clip of the moments before. A doctor says which part of the setup is broken.
+- **Test it:** press Record, play, and NS2Bench turns it into a test you can run again. A failed test shows a screenshot and a clip of the moments before. Check text or pictures, compare two runs, and let your tests run by themselves at night. A doctor says which part of the setup is broken.
 - **Wakes the console:** HDMI-CEC (a USB-CEC adapter, nothing mechanical) or a power-button presser you set up, so agents and tests recover from Sleep Mode or a crash.
 - **Remembers your setup:** theme, text size, language, layout and notification choices are saved on your computer and are the same in the app and in a browser.
 - **Know what's going on:** logs with levels, and for known problems what happened and what to do. Desktop notifications when the Bridge or the picture drops, a test finishes or an update is ready. **Help → Run the check** tests every part.
@@ -176,7 +178,7 @@ Tested on hardware so far: macOS capture (UGREEN 15389) and a Luckfox Pico Max b
 
 ## API and AI agents
 
-The engine listens on `127.0.0.1:7630`. The MCP server (40 tools: see, find text, wait for the screen, drive, navigate, test, check health, debug) is part of the engine, at `http://127.0.0.1:7630/mcp`, so you see everything an agent does (`ns2bench mcp` is the same server over stdio). Examples for Claude Code, Codex and opencode, and every HTTP endpoint, are in [docs/REFERENCE.md](docs/REFERENCE.md#agents-mcp-and-http-api).
+The engine listens on `127.0.0.1:7630`. The MCP server (45 tools: see, find text, wait for the screen, drive, navigate, test, check health, debug) is part of the engine, at `http://127.0.0.1:7630/mcp`, so you see everything an agent does (`ns2bench mcp` is the same server over stdio). Examples for Claude Code, Codex and opencode, and every HTTP endpoint, are in [docs/REFERENCE.md](docs/REFERENCE.md#agents-mcp-and-http-api).
 
 ## Command line
 
@@ -193,6 +195,9 @@ ns2bench press A && ns2bench wait-screen     # wait for the screen to react (or 
 ns2bench wait-text "Airplane Mode" --timeout 10
 ns2bench test examples/tests/settings-smoke.json
 ns2bench clip --seconds 20                   # also: screenshot, bundle, diagnostics
+ns2bench macro jump-twice                    # play a macro; without a name: list them
+ns2bench dev app.nro --send "nxlink {}"      # homebrew: send it after each build, watch for errors
+ns2bench sd snapshot /Volumes/SD ~/Backups   # an SD card in the computer; also: sd copy, sd clean
 ns2bench logs --follow --level warn          # problems only; also: events, doctor --probe
 ns2bench input --backend serial --serial-port /dev/ttyACM0 --baud 921600
 ```

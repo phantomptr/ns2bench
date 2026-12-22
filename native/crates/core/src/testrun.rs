@@ -183,7 +183,7 @@ pub fn prune_reports(root: &Path, most: usize, most_bytes: u64) -> usize {
 /// What the page shows of the run (and that there is one); dropped, it is over.
 pub struct Running<'a> { b: &'a Bench, _one: tokio::sync::MutexGuard<'a, ()> }
 impl Drop for Running<'_> {
-    fn drop(&mut self) { *self.b.test_now.lock().unwrap() = None; self.b.hub.person_test.store(false, std::sync::atomic::Ordering::SeqCst); }
+    fn drop(&mut self) { self.b.phone.lock().unwrap().started_run = false; *self.b.test_now.lock().unwrap() = None; self.b.hub.person_test.store(false, std::sync::atomic::Ordering::SeqCst); }
 }
 
 /// Take the controller for a test or a macro: one at a time.
@@ -208,7 +208,8 @@ pub fn progress(b: &Bench, step: usize, round: u64) {
 
 /// One step and the wait after it. `due`: when the next step is due; waits count from there, so that
 /// thousands of short steps don't each add their little delay. (someone stopped it, ok, detail)
-pub async fn timed_step(b: &Bench, step: &Value, dir: &Path, shots: &mut Vec<String>, source: &str, due: &mut Instant) -> (bool, bool, String) {
+/// `n`: its number, to keep a picture of what a check saw (0: keep none).
+pub async fn timed_step(b: &Bench, step: &Value, n: usize, dir: &Path, shots: &mut Vec<String>, source: &str, due: &mut Instant) -> (bool, bool, String) {
     // (dropped mid-press, a step lets go of what it holds: see OnDrop in crate::inputs)
     let plan = planned_ms(step, b.hub.min_press());
     let mut bare = step.clone();
@@ -223,6 +224,14 @@ pub async fn timed_step(b: &Bench, step: &Value, dir: &Path, shots: &mut Vec<Str
             r = run_step(b, &bare, dir, shots, source) => r.unwrap_or_else(|e| (false, format!("error: {e}"))),
         }
     };
+    // (what each check saw, at that moment and not after the wait: to compare runs, see crate::compare)
+    if ok && n > 0 && ["expect_text", "wait_text", "expect_screen", "expect_picture", "navigate"].iter().any(|k| step.get(*k).is_some())
+        && shots.iter().filter(|s| s.contains("-check-")).count() < 40 {
+        if let Some(f) = b.target().ok().and_then(|c| c.frames.latest()) {
+            let name = format!("{:02}-check-{n}.jpg", shots.len() + 1);
+            if keep(b, &dir.join(&name), &f.jpeg) { shots.push(name); }
+        }
+    }
     let mut stop = false;
     if ok || step["optional"] == true {
         let now = Instant::now();
@@ -270,7 +279,7 @@ pub async fn run_test(b: &Bench, test: &Value, source: &str, stop_on_fail: bool)
     let (mut shots, mut results, t0) = (vec![], vec![], Instant::now());
     let mut passed = true;
     let (mut clip_saved, mut stop) = (false, false);
-    let (mut failures, mut unsent, mut checks_seen) = (0, 0, 0);
+    let (mut failures, mut unsent) = (0, 0);
     let mut due = Instant::now();
     for (i, step) in steps.iter().enumerate() {
         let n = i + 1;
@@ -283,7 +292,7 @@ pub async fn run_test(b: &Bench, test: &Value, source: &str, stop_on_fail: bool)
         let s0 = Instant::now();
         progress(b, n, 1);
         let plan = planned_ms(step, b.hub.min_press());
-        let (stopped, ok, detail) = timed_step(b, step, &dir, &mut shots, source, &mut due).await;
+        let (stopped, ok, detail) = timed_step(b, step, n, &dir, &mut shots, source, &mut due).await;
         stop |= stopped;
         let optional = step["optional"] == true;
         // typed text stays out of the report (it can be a password), key by key as well
@@ -300,14 +309,6 @@ pub async fn run_test(b: &Bench, test: &Value, source: &str, stop_on_fail: bool)
         if optional { results.last_mut().unwrap()["optional"] = true.into(); }
         if stop { passed = false; break; }
         if ok { unsent = 0; }
-        // (what each check saw, to compare with another run: see crate::compare)
-        if ok && checks_seen < 40 && ["expect_text", "wait_text", "expect_screen", "expect_picture", "navigate"].iter().any(|k| step.get(*k).is_some()) {
-            checks_seen += 1;
-            if let Some(f) = b.target().ok().and_then(|c| c.frames.latest()) {
-                let name = format!("{:02}-check-{n}.jpg", shots.len() + 1);
-                if keep(b, &dir.join(&name), &f.jpeg) { shots.push(name); }
-            }
-        }
         // (an optional step may fail: the test goes on, and can still pass)
         if !ok && !optional {
             passed = false;

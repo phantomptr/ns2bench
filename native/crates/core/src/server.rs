@@ -109,7 +109,7 @@ pub fn guard_request(headers: &HeaderMap, path: &str) -> std::result::Result<(),
     // make this engine take screenshots, list devices or build report bundles.
     // (following a link to the page itself is fine: that is a navigation, to the page or its files)
     let fetch = |name: &str| headers.get(name).and_then(|v| v.to_str().ok()).unwrap_or("");
-    let opening_the_page = fetch("sec-fetch-mode") == "navigate" && (path == "/" || path.starts_with("/static/"));
+    let opening_the_page = fetch("sec-fetch-mode") == "navigate" && (path == "/" || path == "/phone" || path.starts_with("/static/"));
     if matches!(fetch("sec-fetch-site"), "cross-site" | "same-site") && !opening_the_page {
         return Err("cross-site request refused");
     }

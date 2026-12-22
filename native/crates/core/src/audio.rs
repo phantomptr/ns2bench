@@ -68,6 +68,10 @@ impl AudioHub {
         self.ring.lock().unwrap().iter().filter(|(t, _)| *t >= from && *t <= to).cloned().collect()
     }
 
+    /// As if this had been captured (for tests).
+    #[cfg(test)]
+    pub fn captured(&self, end: f64, pcm: Bytes) { self.ring.lock().unwrap().push_back((end, pcm)); }
+
     /// Follow a change of capture card or settings.
     pub fn restart(&self) {
         self.generation.fetch_add(1, std::sync::atomic::Ordering::Relaxed);

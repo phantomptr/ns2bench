@@ -39,7 +39,7 @@ before(async () => {
   home = mkdtempSync(join(tmpdir(), 'ns2bench-controls-'));
   writeFileSync(join(home, 'config.json'), JSON.stringify({ server: { host: '127.0.0.1', port: PORT, phone_host: '127.0.0.1', phone_port: PHONE }, audio: { backend: 'none' }, schedule: { quiet_s: 1 },
     input: { backend: 'hidd', host: '127.0.0.1', port: bridge.address().port },
-    video: { backend: 'ffmpeg', width: 640, height: 360, fps: 30, quality: 80, ffmpeg_input: ['-re', '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=30'] } }));
+    video: { backend: 'ffmpeg', width: 640, height: 360, fps: 30, quality: 80, ffmpeg_input: ['-re', '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=30,drawbox=x=0:y=260:w=160:h=100:color=white:t=fill'] } }));
   engine = spawn(exe, ['serve'], { env: { ...process.env, HOME: home, USERPROFILE: home, NS2BENCH_CONFIG: join(home, 'config.json'), NS2BENCH_UI_KEY: KEY }, stdio: 'ignore' });
   await until(async () => { const h = await (await fetch(`${BASE}/api/health`)).json(); return h.video && h.input; }, 40000, 'the engine');
   browser = await chromium.launch();
@@ -110,7 +110,8 @@ test('turbo presses again and again; a button that stays down is let go by the n
   downs = [];
   await p.keyboard.press('KeyK', { delay: 100 });
   await sleep(500);
-  assert.equal(pads.at(-1)[0], B, 'still down');
+  const told = await p.evaluate(() => { const w = document.querySelector('#input-warning'); return w.hidden ? '' : w.textContent; });
+  assert.equal(pads.at(-1)[0], B, `still down ${told} ${pads.slice(-6).map((x) => x[0])}`);
   await p.keyboard.press('KeyK', { delay: 100 });
   await until(() => pads.at(-1)[0] === 0, 3000, 'let go');
   await sleep(150);
@@ -121,6 +122,37 @@ test('turbo presses again and again; a button that stays down is let go by the n
   await settings(p, 'controls');
   await p.click('#bind-reset'); await p.click('#confirm-ok');
   await kept((x) => !x['ns2bench.buttonways']);
+  await ctx.close();
+});
+
+test('a gamepad button can be picked without pressing it on the console; what stays down does not come back by itself', async () => {
+  const { p, ctx, errors } = await open();
+  await p.evaluate(() => { const buttons = Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })); window.pad = (i, on) => { buttons[i].pressed = on; }; navigator.getGamepads = () => [{ buttons, axes: [0, 0, 0, 0] }]; });
+  const pad = (i, on) => p.evaluate(([n, x]) => window.pad(n, x), [i, on]);
+  await settings(p, 'controls');
+  downs = [];
+  await p.click('[data-bind="pad X"]');
+  await pad(0, true);                                                // that is B's
+  await p.waitForFunction(() => document.querySelector('[data-bind="pad X"]').textContent === 'A / ✕');
+  await sleep(300);
+  assert.deepEqual(downs, [], 'nothing reached the console');
+  await pad(0, false); await sleep(100);
+  await pad(0, true); await until(() => downs.length === 1); await pad(0, false);
+  assert.deepEqual(downs, [X]);
+  // let go of while its button is still down: it stays let go
+  await p.locator('#bind-buttons .bind-row').filter({ has: p.locator('[data-bind="key X"]') }).locator('select').selectOption('toggle');
+  await p.click('#settings-close');
+  await pad(0, true);
+  await until(() => pads.at(-1)[0] === X);
+  await p.click('#btn-letgo');
+  await until(() => pads.at(-1)[0] === 0);
+  await sleep(300);
+  await pad(0, false); await sleep(300);
+  assert.equal(pads.at(-1)[0], 0);
+  await settings(p, 'controls');
+  await p.click('#bind-reset'); await p.click('#confirm-ok');
+  await kept((x) => !x['ns2bench.buttonways'] && !x['ns2bench.padbuttons']);
+  assert.deepEqual(errors, []);
   await ctx.close();
 });
 
@@ -142,6 +174,7 @@ test('a macro: recorded, given a key, played, repeated until stopped, deleted', 
   await p.waitForSelector('#macro-list .macro');
   await p.click('[data-bind="key macro:jump-twice"]');
   await p.keyboard.press('F6');
+  if (process.env.SHOTS) await p.screenshot({ path: join(process.env.SHOTS, 'buttons.png') });
   await drive(p);
   await p.keyboard.press('F6', { delay: 60 });
   await until(() => downs.length === 2, 8000, 'the macro');
@@ -235,7 +268,6 @@ test('a picture check, a part of it, and two results compared', async () => {
   const look = (await post('/api/look', {})).body;
   assert.match(look.picture, /^data:image\/jpeg;base64,/);
   assert.equal((await post('/api/look', {}, 'agent')).status, 403);
-  // the test picture has moving parts and still ones: the colour bars on the left stay
   await p.click('#btn-tests');
   assert.equal((await post('/api/tests', { test: { name: 'Looks right', steps: [{ press: ['A'], wait_ms: 100 }] } })).status, 200);
   await p.click('[data-lib="tests"]');
@@ -243,7 +275,8 @@ test('a picture check, a part of it, and two results compared', async () => {
   await p.click('#test-add-look');
   await p.waitForSelector('.lib-pic img');
   const b = await p.locator('.lib-pic').boundingBox();
-  await p.mouse.move(b.x + 3, b.y + 3); await p.mouse.down(); await p.mouse.move(b.x + b.width * 0.12, b.y + b.height * 0.3, { steps: 4 }); await p.mouse.up();
+  // (the white box at the bottom left)
+  await p.mouse.move(b.x + 3, b.y + b.height * 0.78); await p.mouse.down(); await p.mouse.move(b.x + b.width * 0.2, b.y + b.height * 0.95, { steps: 4 }); await p.mouse.up();
   if (process.env.SHOTS) await p.screenshot({ path: join(process.env.SHOTS, 'picture-check.png') });
   await p.click('#test-save');
   await until(async () => (await (await fetch(`${BASE}/api/tests`)).json()).tests.find((x) => x.id === 'looks-right')?.steps === 2, 5000, 'saved');
@@ -266,6 +299,7 @@ test('a picture check, a part of it, and two results compared', async () => {
   const c = await (await fetch(`${BASE}/api/compare?a=${name(first)}&b=${name(second)}`)).json();
   assert.equal(c.same, false);
   assert.deepEqual(c.steps.map((s) => s.n), [2]);
+  assert.ok(c.pictures.some((x) => x.name === 'step 2' && x.a && x.b), 'the check that passed beside the one that failed');
   // on the page
   await p.click('[data-lib="results"]');
   await p.locator('#lib-results .lib-row').first().click();
@@ -299,6 +333,10 @@ test('the plan is saved; a place needs a way there; a clip with buttons; smoothn
   const clip = await post('/api/clip', { seconds: 5, buttons: true });
   assert.equal(clip.status, 200, JSON.stringify(clip.body));
   assert.ok(existsSync(clip.body.path));
+  // (the buttons are drawn under the picture: it is higher by a strip)
+  const about = await new Promise((r) => execFile('ffmpeg', ['-hide_banner', '-i', clip.body.path], (e, out, err) => r(e?.code === 'ENOENT' ? '' : err)));
+  if (about) assert.match(about, /640x418/, about);
+  if (about && process.env.SHOTS) await new Promise((r) => execFile('ffmpeg', ['-y', '-ss', '4.6', '-i', clip.body.path, '-frames:v', '1', join(process.env.SHOTS, 'clip.png')], r));
   const s = await post('/api/smoothness', { seconds: 3 }, 'agent');
   assert.equal(s.status, 200, JSON.stringify(s.body));
   assert.ok(s.body.ok && s.body.fps > 10, JSON.stringify(s.body));

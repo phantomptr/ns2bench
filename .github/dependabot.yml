@@ -11,6 +11,7 @@ updates:
     schedule: { interval: weekly }
     cooldown: { default-days: 3 }
     groups:
+      embassy: { patterns: ["embassy-*"] }   # they share a USB driver interface: only new versions of all of them build
       minor-and-patch: { update-types: [minor, patch] }
   - package-ecosystem: github-actions
     directory: /

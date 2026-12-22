@@ -12,9 +12,12 @@ use std::time::{Duration, Instant, SystemTime};
 pub struct Args {
     /// the file your build makes, e.g. build/app.nro
     file: PathBuf,
-    /// command that sends it; {} is the file, e.g. --send "nxlink -s {}"
+    /// command that sends it; {} is the file, e.g. --send "nxlink {}"
     #[arg(long)]
     send: String,
+    /// the command stays open after sending (like nxlink -s, which prints what the app says)
+    #[arg(long)]
+    stays: bool,
     /// test to run after sending: a JSON file or the id of a saved test
     #[arg(long)]
     test: Option<String>,
@@ -50,6 +53,19 @@ async fn crashes(c: &Client) -> Res<Vec<String>> {
     Ok(get(c, "/api/reports").await?["reports"].as_array().into_iter().flatten().filter(|r| r["crash"] == true).filter_map(|r| r["path"].as_str().map(str::to_string)).collect())
 }
 
+/// The command that sends, with everything it started: the next round finds nothing in its way.
+struct Sender(tokio::process::Child);
+impl Drop for Sender {
+    fn drop(&mut self) {
+        let Some(pid) = self.0.id() else { return };        // (it has ended by itself)
+        #[cfg(unix)]
+        // SAFETY: a signal to the group made for this child alone.
+        unsafe { libc::kill(-(pid as i32), libc::SIGTERM); }
+        #[cfg(windows)]
+        let _ = std::process::Command::new("taskkill").args(["/T", "/F", "/PID", &pid.to_string()]).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status();
+    }
+}
+
 /// One round; Ok(false): something failed, and it was said.
 async fn round(c: &Client, a: &Args, file: &Path) -> Res<bool> {
     let before = crashes(c).await?;
@@ -59,14 +75,22 @@ async fn round(c: &Client, a: &Args, file: &Path) -> Res<bool> {
     let mut cmd = { let mut x = tokio::process::Command::new("cmd"); x.raw_arg("/S /C").raw_arg(format!("\"{line}\"")); x };
     #[cfg(not(windows))]
     let mut cmd = { let mut x = tokio::process::Command::new("sh"); x.arg("-c").arg(&line); x };
-    let mut child = cmd.stdin(std::process::Stdio::null()).kill_on_drop(true).spawn().map_err(|e| format!("{line}: {e}"))?;
-    // (a sender may stay to print what the app says, like `nxlink -s`: go on beside it)
-    let t0 = Instant::now();
+    #[cfg(unix)]
+    cmd.process_group(0);
+    let mut child = Sender(cmd.stdin(std::process::Stdio::null()).kill_on_drop(true).spawn().map_err(|e| format!("{line}: {e}"))?);
+    let failed = |s: std::process::ExitStatus| println!("FAIL the command that sends the file failed ({s})");
+    // The file has to be there before anything is tested, however long that takes.
     let mut done = None;
+    if !a.stays {
+        let s = child.0.wait().await.map_err(|e| e.to_string())?;
+        if !s.success() { failed(s); return Ok(false); }
+        done = Some(s);
+    }
+    let t0 = Instant::now();
     while t0.elapsed() < Duration::from_secs(a.settle) {
         if done.is_none() {
-            done = child.try_wait().map_err(|e| e.to_string())?;
-            if done.is_some_and(|s| !s.success()) { println!("FAIL the command that sends the file failed ({})", done.unwrap()); return Ok(false); }
+            done = child.0.try_wait().map_err(|e| e.to_string())?;
+            if let Some(s) = done.filter(|s| !s.success()) { failed(s); return Ok(false); }
         }
         tokio::time::sleep(Duration::from_millis(200)).await;
     }
@@ -80,13 +104,19 @@ async fn round(c: &Client, a: &Args, file: &Path) -> Res<bool> {
         if let Some(s) = r["steps"].as_array().into_iter().flatten().find(|s| s["ok"] != true && s["optional"] != true) { println!("  step {}. {}: {}", s["n"], s["step"], s["detail"].as_str().unwrap_or("")); }
         if !ok { println!("  {}", r["dir"].as_str().unwrap_or("")); }
     }
+    if done.is_none() { if let Some(s) = child.0.try_wait().map_err(|e| e.to_string())?.filter(|s| !s.success()) { ok = false; failed(s); } }
     for new in crashes(c).await?.iter().filter(|p| !before.contains(p)) { ok = false; println!("CRASH the console shows an error: {new}"); }
     if ok && a.test.is_none() { println!("sent; no error screen"); }
     Ok(ok)
 }
 
 pub async fn run(c: &Client, a: Args) -> Res<ExitCode> {
-    if !a.send.contains("{}") { return Err("--send needs {} where the file goes, e.g. --send \"nxlink -s {}\"".into()); }
+    // (Ctrl+C ends the command that sends as well: it is in a group of its own)
+    tokio::select! { r = watch(c, a) => r, _ = tokio::signal::ctrl_c() => Ok(ExitCode::from(130)) }
+}
+
+async fn watch(c: &Client, a: Args) -> Res<ExitCode> {
+    if !a.send.contains("{}") { return Err("--send needs {} where the file goes, e.g. --send \"nxlink {}\"".into()); }
     let file = std::path::absolute(&a.file).map_err(|e| e.to_string())?;
     // (a missing engine is told now, not after the first build)
     get(c, "/api/health").await?;
@@ -116,6 +146,20 @@ mod tests {
         let now = tokio::time::timeout(Duration::from_secs(20), changed(&p, first)).await;
         std::fs::remove_file(&p).unwrap();
         assert_eq!(now.unwrap().0, 7);
+    }
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn what_the_command_started_ends_with_it() {
+        let mark = std::env::temp_dir().join(format!("ns2bench-dev-child-{}", std::process::id()));
+        let mut c = tokio::process::Command::new("sh");
+        c.arg("-c").arg(format!("(sleep 2; touch '{}') & wait", mark.display())).process_group(0);
+        let s = Sender(c.kill_on_drop(true).spawn().unwrap());
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        drop(s);
+        tokio::time::sleep(Duration::from_millis(2500)).await;
+        let left = mark.exists();
+        let _ = std::fs::remove_file(&mark);
+        assert!(!left);
     }
     #[cfg(unix)]
     #[test]

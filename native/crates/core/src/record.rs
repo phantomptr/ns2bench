@@ -45,13 +45,15 @@ pub struct Recording {
     items: Vec<(u64, Item)>,
     last: Held,
     presses: u32,
+    /// It becomes a macro, not a test.
+    pub is_macro: bool,
     /// It ended by itself: why, and when.
     ended: Option<(&'static str, u64)>,
 }
 
 impl Recording {
     pub fn new(generation: u64) -> Recording {
-        Recording { start: Instant::now(), generation, items: vec![], last: Held::default(), presses: 0, ended: None }
+        Recording { start: Instant::now(), generation, items: vec![], last: Held::default(), presses: 0, is_macro: false, ended: None }
     }
 
     pub fn ms(&self) -> u64 { self.start.elapsed().as_millis() as u64 }
@@ -92,7 +94,7 @@ impl Recording {
     pub fn status(&mut self, generation: u64) -> Value {
         self.open(generation);
         let ms = self.ended.map_or_else(|| self.ms(), |e| e.1);
-        json!({"seconds": ms / 1000, "presses": self.presses, "ended": self.ended.map(|e| e.0),
+        json!({"seconds": ms / 1000, "presses": self.presses, "macro": self.is_macro, "ended": self.ended.map(|e| e.0),
                "checks": self.items.iter().filter(|(_, i)| matches!(i, Item::Look(..))).count()})
     }
 
@@ -102,7 +104,7 @@ impl Recording {
         self.open(self.generation);
         let ms = self.ended.map_or_else(|| self.ms(), |e| e.1);
         let (steps, checks) = steps(&self.items, ms);
-        json!({"steps": steps, "checks": checks, "seconds": ms / 1000, "ended": self.ended.map(|e| e.0)})
+        json!({"steps": steps, "checks": checks, "macro": self.is_macro, "seconds": ms / 1000, "ended": self.ended.map(|e| e.0)})
     }
 }
 

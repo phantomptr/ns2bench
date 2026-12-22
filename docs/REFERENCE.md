@@ -109,6 +109,22 @@ validate recovery for each board, dock and power arrangement.
 - **Your keyboard sends → Keyboard & mouse:** sends a real USB keyboard (and mouse) to the console. The Switch 2 takes a USB keyboard (System Settings → Controllers & Accessories → USB Keyboard).
 - **On-screen Joy-Con 2:** click any button; drag a stick; tap a stick to click it. Your presses light up in the side's colour, agent presses in purple, and a trail under the screen lists the last inputs and who made them.
 
+### Your own keys, turbo and macros
+
+**Settings → Buttons** has every button and stick direction with its key and its gamepad button. Click one, press the new one; Esc cancels, × leaves it without. A key does one thing: what had it before says so and is free again.
+
+- **Turbo** presses 4, 6 or 7.5 times a second while you hold the button (the console misses anything much faster). **Stays down** holds until the next press; **Let go of everything** and leaving the picture let go too.
+- **Macros:** *Record a macro*, play, *Finish*. Change the pauses, choose once, several times or until stopped, and give it a key. The same key stops it. A macro is a file in `~/.ns2bench/macros/`, with the steps of a test but no checks: `press/hold/release/stick/key/type/mouse/click/wait_ms`, `wait_screen`, `select`, `navigate`. One macro or test plays at a time.
+- Keys work after a click on the picture with *Controller buttons* picked; a gamepad works whenever the page is in front.
+
+### Phone view
+
+**Settings → Phone** opens a second address on your home network (port 7640: the engine's own + 10) and shows its link as a code. The phone gets the picture (960 pixels wide, to go easy on the Wi-Fi), the drawn controller, a connected gamepad, sound, your macros and *Wake*. Everything else (settings, tests, logs, the API) answers `403` there.
+
+- Off until you turn it on, and off again when NS2Bench closes. Each time there is a new link; nobody gets in without it. *It may press buttons* off means watching only.
+- It is plain HTTP: anyone who can listen on your network could read along. Don't use it on a public Wi-Fi.
+- It listens on this computer's home network address only, not on the console's own link. If the phone can't connect, allow NS2Bench in the computer's firewall. Config: `"server": {"phone_port": 7640, "phone_host": "192.168.1.5"}`.
+
 ## Agents: MCP and HTTP API
 
 Open NS2Bench (or run `ns2bench serve`), then add its MCP address to your agent. In the desktop app, **Settings → API & MCP → Connect an agent** does it with one click for Claude Code, Codex and OpenCode, shows whether each one has it, and can remove it again. Or run the command yourself:
@@ -123,11 +139,12 @@ The MCP server is part of the running engine, so keep NS2Bench open while the ag
 
 Clients that start the server themselves can use the stdio form instead (the same `ns2bench` binary, also inside the desktop app): `ns2bench mcp`, for example `claude mcp add ns2bench -- /path/to/ns2bench mcp`.
 
-Tools (40):
+Tools (45):
 - **See:** `screenshot` (with `region` to crop/zoom), `read_screen` (OCR with positions), `find_text` (every match with its box), `wait_for_text`, `wait_for_screen` (until the screen changes, or until it settles), `where_am_i`, `wait`
 - **Drive:** `press`, `hold`, `release`, `stick`, `key`, `type_text`, `mouse_move` (with `buttons` to drag), `mouse_click`, `scroll`, `sequence`, `navigate`, `go_to_text` (move to a menu item by what it says; Mac only for now), `list_routes`, `usb_mode`, `probe` (press and measure the reaction)
 - **Check and debug:** `health` (ready to drive? what to fix), `status`, `doctor`, `logs` (with `level` and `after`), `events` (who pressed what), `diagnostics`, `video_info`
-- **Record and test:** `save_clip`, `list_clips`, `list_tests`, `run_test`, `stop_test`, `list_reports`, `read_report`
+- **Record and test:** `save_clip`, `list_clips`, `list_tests`, `run_test`, `stop_test`, `list_reports`, `read_report`, `compare_results` (what is different between two runs), `measure_smoothness` (frame rate and stutters)
+- **Macros and places:** `list_macros`, `play_macro`, `remember_place` (then `navigate` goes there)
 - **Control:** `block_agents` (only the person at the bench can undo it), `screen_log`, `power` (wake, sleep, power button)
 - **Consoles:** `list_consoles` (names, models, pictures, where the controller is). Every other tool takes an optional `console` (id or name)
 
@@ -164,7 +181,12 @@ HTTP (JSON, `127.0.0.1:7630`; binding elsewhere requires `server.token`):
 | `POST /api/select` `{"text": "Controllers", "then": "A"}` | move the highlight to the item that says this, by reading the screen, then press a button (`then`, optional). On a Mac only for now: other systems' text recognition isn't steady enough. Also `regex`, `direction` (where to look first) and `max` moves. Answers `found`, `sure`, `moves` |
 | `POST /api/test` `{"id": "…"}` or `{"test": {…}}` · `POST /api/test/stop` | run a saved test, or the one sent; stop the running one (see *Testing the console*) |
 | `GET /api/tests` · `GET /api/tests/{id}` | the saved tests and the examples; one test (what was typed in it is hidden from everyone but the page). Saving, deleting and recording (`POST /api/tests`, `/api/tests/delete`, `/api/record`) are for the page only |
-| `POST /api/clip` · `GET /api/clips` · `GET /clips/{name}` · `GET /api/reports` | save the last N seconds of video; list and download clips; list test reports. `GET /api/reports/{name}` is one report, `GET /reports/{name}/{file}` its screenshots, clip and log; deleting is for the page only |
+| `GET /api/macros` · `POST /api/macros/play {"id": "…", "repeat": 3}` | the saved macros; play one (saving and deleting: the page only) |
+| `POST /api/places {"name": "Themes"}` | remember the screen that is showing and the way to it from HOME; `POST /api/navigate {"route": "Themes"}` goes there, `GET /api/routes` lists them |
+| `GET /api/compare?a=RESULT&b=RESULT` | what is different between two test results: steps and pictures |
+| `POST /api/smoothness {"seconds": 10}` | frame rate, slowest moments and stutters, told from the picture |
+| `GET /api/schedule` · `GET /api/phone` | when the tests run by themselves; whether the phone view is on (both changed on the page only) |
+| `POST /api/clip` (`"buttons": true` draws what was pressed under the picture) · `GET /api/clips` · `GET /clips/{name}` · `GET /api/reports` | save the last N seconds of video; list and download clips; list test reports. `GET /api/reports/{name}` is one report, `GET /reports/{name}/{file}` its screenshots, clip and log; deleting is for the page only |
 | `GET /api/doctor` · `POST /api/doctor {"probe":true}` | end-to-end health check (the probe presses RIGHT/LEFT on HOME) |
 | `GET /api/diagnostics?lines=40` · `GET /api/bundle` | Markdown summary; zip of logs, status, screenshot, config |
 | `GET/POST /api/input` · `GET/POST /api/network` · `GET /api/integrations` | input device, console network, MCP/API setup |
@@ -181,6 +203,10 @@ Buttons: `A B X Y L R ZL ZR PLUS MINUS HOME CAPTURE LSTICK RSTICK UP DOWN LEFT R
 **Tests & clips** (the button at the top of the page) does all of this without writing a file:
 
 - **Record a test:** play, and NS2Bench notes every button, stick, key and mouse move with its timing (up to five minutes). **Check this screen** notes the text on the screen at that moment; when you finish, you pick the line the test should look for. Remove steps, add checks, or edit the steps as JSON before saving. Keys you type are saved as they are, so don't type a password while recording.
+- **Check a picture:** a check can look for the whole picture instead of a line of text. Draw a box on it to compare only that part, and choose how alike it has to be. *Check the screen as it is now* adds one in the editor.
+- **Compare two runs:** open a result and pick another run of the same test. Every check and the end of a passed test keep a picture, so there is something to compare.
+- **Run my tests by themselves:** all your saved tests, at a set time on the days you pick. The computer has to be awake with NS2Bench open. They wait until the console was left alone for 10 minutes, for up to 2 hours.
+- **Places:** press HOME, go to a screen with single presses, and remember it under a name. Going there presses the same way again and checks the text at the end. A stick, the keyboard, the mouse or a held button on the way can't be repeated, and NS2Bench says so.
 - **Run, stop and look:** a bar above the picture shows the step it is at. Each result has the failed step, its screenshot and the clip of the moments before.
 - **Replaying is not exact to the frame.** Presses come very close to their recorded timing, and a stick's path is noted about ten times a second: good for menus and most apps, not for frame-perfect play. Checks make a test wait for a slow screen.
 - **Make a test of what the agent did** turns the last run of an agent into a test: the same steps, without the agent. Between steps it waits for the picture to come to rest.
@@ -201,13 +227,24 @@ A test is a JSON file of steps; the bench runs it and writes a report (pass/fail
 ns2bench test examples/tests/settings-smoke.json             # also POST /api/test, MCP run_test
 ns2bench test tests/*.json --junit results.xml               # for CI systems
 ns2bench goto "Controllers" --press A                        # also POST /api/select, MCP go_to_text
+ns2bench compare 20261222-030000-boot 20261223-030000-boot    # 0: the same, 1: different
+ns2bench smoothness --seconds 20
+ns2bench remember Themes && ns2bench navigate Themes
 ```
 
-Steps: `press/hold/release/stick/key/type/mouse/click/wait_ms`, `navigate`, `ensure`, `expect_screen`, `expect_text` (`"regex": true`), `wait_text`, `expect_gone`, `select` (go to the item that says this, Mac only for now; `"then": "A"` presses it), `wait_screen` (`"stable"` or `"change"`), `screenshot`, `probe`, `note`, and `key_down`/`key_up` to hold a key. A wait is at most 5 minutes, a press at most 10 seconds (longer: `hold`, `wait_ms`, `release`). A step does one thing; add `"wait_ms"` to wait after it, and `"optional": true` if it may fail without failing the test. The whole test is checked before anything is pressed, and one test runs at a time (`409` for a second one). Screens and routes come from a **console profile** (`profiles/switch2.json`, overridable in `~/.ns2bench/profiles/`): routes find HOME icons by their label, start by waking the screen, and verify where they land. They read the screen, so they need the console's language set to English; presses, screenshots and your own text checks work in any language.
+Steps: `press/hold/release/stick/key/type/mouse/click/wait_ms`, `navigate`, `ensure`, `expect_screen`, `expect_text` (`"regex": true`), `wait_text`, `expect_gone`, `expect_picture` (a small JPEG as a data address, taken on the page; `"region": [x,y,w,h]`, `"tolerance": 12` of 255), `select` (go to the item that says this, Mac only for now; `"then": "A"` presses it), `wait_screen` (`"stable"` or `"change"`), `screenshot`, `probe`, `note`, and `key_down`/`key_up` to hold a key. A wait is at most 5 minutes, a press at most 10 seconds (longer: `hold`, `wait_ms`, `release`). A step does one thing; add `"wait_ms"` to wait after it, and `"optional": true` if it may fail without failing the test. The whole test is checked before anything is pressed, and one test runs at a time (`409` for a second one). Screens and routes come from a **console profile** (`profiles/switch2.json`, overridable in `~/.ns2bench/profiles/`): routes find HOME icons by their label, start by waking the screen, and verify where they land. They read the screen, so they need the console's language set to English; presses, screenshots and your own text checks work in any language.
+
+### Homebrew loop (`ns2bench dev`)
+
+```sh
+ns2bench dev build/app.nro --send "nxlink {}" --test boots.json
+```
+
+Watches the file. Each time your build has finished writing it, NS2Bench runs your `--send` command (`{}` is the file) and lets it finish, waits `--settle` seconds (8), runs the test, and says whether it passed and whether the console showed an error screen. Without `--test` it only watches for errors. A sender that stays open, like `nxlink -s`, needs `--stays`. `--once` does one round and exits with 1 if something failed, for scripts. NS2Bench itself never connects to the console's loader; only your command does.
 
 ## Recorder and doctor
 
-- The bench always keeps the last ~30 s of video (100 MB cap). **Save clip** (header button, `POST /api/clip`, MCP `save_clip`) writes an MP4; failing test steps get one automatically.
+- The bench always keeps the last ~30 s of video (100 MB cap). **Save clip** (header button, `POST /api/clip`, MCP `save_clip`) writes an MP4; failing test steps get one automatically. Those, and clips of crashes, show the pressed buttons under the picture; for your own clips it is a choice under Tests & clips → Clips.
 - `ns2bench doctor --probe` checks video, the console picture ("No Signal"), OCR, the Bridge connection, USB state, a real press on HOME, calibration, network isolation and the console's lease, and says what to fix.
 
 ## Calibration (measured on Switch 2)
