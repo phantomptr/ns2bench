@@ -257,3 +257,12 @@ A host that cannot run netd (Windows) can still use the Network tab: run netd on
 ```
 
 The helper accepts only `GET /status` and `POST /controls` with that bearer token, and only the same DHCP/DNS/connectivity switches as the local service; isolation is not a setting. Traffic is plain HTTP, so keep the management link private (a direct cable or the board's USB network).
+
+### Offline SD maintenance (CLI)
+
+- `ns2bench sd snapshot /Volumes/Untitled ~/Downloads/Switch2-backups` checks the root hbmenu NRO header, records each installed NRO's NACP display version and SHA-256 hash, and copies exported saves from supported folders (Checkpoint, JKSV, Hozon backups, RetroArch, Civ-Autoloader-S2 and nx2-flow/relink save slots). Each run creates a new timestamped folder. Check `latest.json` for new, changed or removed apps. Missing or malformed hbmenu returns failure even when the snapshot succeeds. No console internal storage is read. Export current saves first. Keep the archive private and monitor disk space. macOS metadata and AppleDouble files are ignored.
+- `ns2bench sd copy SOURCE DESTINATION` copies a single local file to a new path, including on a mounted SD card. Create the parent directory first. Repeat after interruption to verify and resume the partial file. A different existing destination or mismatched partial stops the copy. The final file is published after SHA-256 readback. This command does not use FTP.
+- `ns2bench sd clean /Volumes/Untitled` removes macOS metadata from an offline SD card: `.DS_Store`, verified AppleDouble `._*` files, Spotlight/FSEvents directories, `.Trashes`, temporary items, `.apdisk`, `.metadata_never_index` and Time Machine markers. A `._*` file without the AppleDouble magic is kept and reported. Switch files and saves are left intact. Protected entries that cannot be removed are listed in `failed` and make the command return failure after attempting every entry.
+
+Add `--json` to any `sd` subcommand for machine-readable output.
+Pass `--no-saves` to `snapshot` to refresh app versions and integrity without copying saves again.

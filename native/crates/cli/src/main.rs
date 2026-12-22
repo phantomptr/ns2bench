@@ -2,6 +2,7 @@
 //! API and MCP tools can do (see, drive, navigate, test, record, configure, debug).
 //! Commands other than `serve`, `mcp`, `devices` and `board-install` talk to a running
 //! engine (the app or `ns2bench serve`), so whoever watches the UI sees every action.
+mod sd;
 use clap::{Parser, Subcommand, ValueEnum};
 use ns2bench_core::client::{query, Client};
 use serde_json::{json, Value};
@@ -42,6 +43,9 @@ enum PowerAction { Wake, Sleep, Button }
 
 #[derive(Subcommand)]
 enum Cmd {
+    /// Offline SD inventory, save snapshots and verified copies
+    #[command(subcommand)]
+    Sd(sd::Action),
     // ------------------------------------------------------------ run
     /// Start the engine and UI (open http://127.0.0.1:7630)
     Serve {
@@ -410,6 +414,7 @@ async fn run(cli: Cli) -> Res<ExitCode> {
     let raw = cli.json;
     let ok = |v: &Value| if raw { pretty(v) } else { println!("ok") };
     match cli.cmd {
+        Cmd::Sd(action) => sd::run(action, raw).map_err(|e| format!("{e:#}"))?,
         Cmd::Serve { host, port, safe } => {
             if safe {
                 // SAFETY: set before the engine starts its threads.
