@@ -9,7 +9,7 @@ license = "GPL-3.0-or-later"
 embassy-rp = { version = "0.10", features = ["rp2040", "time-driver", "critical-section-impl"] }
 embassy-executor = { version = "0.10", features = ["platform-cortex-m", "executor-thread"] }
 embassy-time = "0.5"
-embassy-usb = "0.6"
+embassy-usb = "0.7"
 embassy-sync = "0.9"
 embassy-futures = "0.1"
 embedded-io-async = "0.7"
