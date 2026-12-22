@@ -123,11 +123,11 @@ The MCP server is part of the running engine, so keep NS2Bench open while the ag
 
 Clients that start the server themselves can use the stdio form instead (the same `ns2bench` binary, also inside the desktop app): `ns2bench mcp`, for example `claude mcp add ns2bench -- /path/to/ns2bench mcp`.
 
-Tools (36):
+Tools (37):
 - **See:** `screenshot` (with `region` to crop/zoom), `read_screen` (OCR with positions), `find_text` (every match with its box), `wait_for_text`, `wait_for_screen` (until the screen changes, or until it settles), `where_am_i`, `wait`
 - **Drive:** `press`, `hold`, `release`, `stick`, `key`, `type_text`, `mouse_move` (with `buttons` to drag), `mouse_click`, `scroll`, `sequence`, `navigate`, `list_routes`, `usb_mode`, `probe` (press and measure the reaction)
 - **Check and debug:** `health` (ready to drive? what to fix), `status`, `doctor`, `logs` (with `level` and `after`), `events` (who pressed what), `diagnostics`, `video_info`
-- **Record and test:** `save_clip`, `list_clips`, `run_test`, `list_reports`
+- **Record and test:** `save_clip`, `list_clips`, `list_tests`, `run_test`, `list_reports`
 - **Control:** `block_agents` (only the person at the bench can undo it), `screen_log`, `power` (wake, sleep, power button)
 - **Consoles:** `list_consoles` (names, models, pictures, where the controller is). Every other tool takes an optional `console` (id or name)
 
@@ -161,8 +161,9 @@ HTTP (JSON, `127.0.0.1:7630`; binding elsewhere requires `server.token`):
 | `GET /api/consoles` · `POST /api/consoles {"action": "add"\|"update"\|"remove"\|"controller", ...}` | the consoles (id, name, model, colour, network address, capture settings, picture state) and `controller_on`; changes from the page only |
 | `GET /api/ocr?region=x,y,w,h&fast=1` · `GET /api/find_text?text=Settings` · `POST /api/wait_text` | read screen text; where a text is; wait for text to appear or go |
 | `GET /api/where` · `GET /api/routes` · `POST /api/navigate` | which screen; known routes; go somewhere and verify |
-| `POST /api/test` | run a test (see *Testing the console*) |
-| `POST /api/clip` · `GET /api/clips` · `GET /clips/{name}` · `GET /api/reports` | save the last N seconds of video; list and download clips; list test reports |
+| `POST /api/test` `{"id": "…"}` or `{"test": {…}}` · `POST /api/test/stop` | run a saved test, or the one sent; stop the running one (see *Testing the console*) |
+| `GET /api/tests` · `GET /api/tests/{id}` | the saved tests and the examples; one test. Saving, deleting and recording (`POST /api/tests`, `/api/tests/delete`, `/api/record`) are for the page only |
+| `POST /api/clip` · `GET /api/clips` · `GET /clips/{name}` · `GET /api/reports` | save the last N seconds of video; list and download clips; list test reports. `GET /api/reports/{name}` is one report, `GET /reports/{name}/{file}` its screenshots, clip and log; deleting is for the page only |
 | `GET /api/doctor` · `POST /api/doctor {"probe":true}` | end-to-end health check (the probe presses RIGHT/LEFT on HOME) |
 | `GET /api/diagnostics?lines=40` · `GET /api/bundle` | Markdown summary; zip of logs, status, screenshot, config |
 | `GET/POST /api/input` · `GET/POST /api/network` · `GET /api/integrations` | input device, console network, MCP/API setup |
@@ -175,6 +176,13 @@ The desktop app proves which requests come from its own window with a key it cre
 Buttons: `A B X Y L R ZL ZR PLUS MINUS HOME CAPTURE LSTICK RSTICK UP DOWN LEFT RIGHT`, plus `C GL GR` in Pro mode.
 
 ## Testing the console
+
+**Tests & clips** (the button at the top of the page) does all of this without writing a file:
+
+- **Record a test:** play, and NS2Bench notes every button, stick, key and mouse move with its timing (up to five minutes). **Check this screen** notes the text on the screen at that moment; when you finish, you pick the line the test should look for. Remove steps, add checks, or edit the steps as JSON before saving. Keys you type are saved as they are, so don't type a password while recording.
+- **Run, stop and look:** a bar above the picture shows the step it is at. Each result has the failed step, its screenshot and the clip of the moments before.
+- **Replaying is not exact to the frame.** Presses come very close to their recorded timing, and a stick's path is noted about ten times a second: good for menus and most apps, not for frame-perfect play. Checks make a test wait for a slow screen.
+- Saved tests are files in `~/.ns2bench/tests/`; **Export** and **Import a file** move them between computers, and agents run them with `list_tests` and `run_test {"id": …}`.
 
 A test is a JSON file of steps; the bench runs it and writes a report (pass/fail per step, screenshots, the screen text and a video clip of the moments before any failure, plus every log line from the run) to `~/.ns2bench/reports/`:
 

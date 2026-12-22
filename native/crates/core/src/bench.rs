@@ -29,6 +29,10 @@ pub struct Bench {
     pub active_operations: std::sync::atomic::AtomicUsize,
     /// Held while a test runs: two at once would mix their presses on one controller.
     pub testing: tokio::sync::Mutex<()>,
+    /// The running test, for the page: {name, id, step, steps}.
+    pub test_now: Mutex<Option<Value>>,
+    /// Someone asked for the running test to stop.
+    pub test_stop: AtomicBool,
     pub calibration: Mutex<Value>,
     pub ext: crate::features::Ext,
     started: Instant,
@@ -83,7 +87,7 @@ impl Bench {
             ext: crate::features::Ext::new(&cfg),
             consoles: RwLock::new(consoles), controller_on: Mutex::new(controller_on), changes: Mutex::new(()), detecting: false.into(),
             cfg, logs, hub,
-            active_operations: 0.into(), testing: Default::default(), screen_log: screen_log.into(), calibration: Mutex::new(calibration), started: Instant::now(),
+            active_operations: 0.into(), testing: Default::default(), test_now: Mutex::new(None), test_stop: false.into(), screen_log: screen_log.into(), calibration: Mutex::new(calibration), started: Instant::now(),
         });
         let h = bench.hub.clone();
         // After every connect and every finished mode switch: what is held is sent again, and
@@ -551,6 +555,8 @@ impl Bench {
             "safe_mode": crate::config::safe_mode(),
             // what the page can offer: putting a console to sleep needs HDMI-CEC
             "power": {"cec": target.as_ref().is_some_and(|c| crate::power::ways(&c.id, self.list().len()).0)},
+            "test": *self.test_now.lock().unwrap(),
+            "recording": self.hub.record_status(),
             "last_run_unclean": crate::report::unclean_previous_exists(),
             "console": target.as_ref().map(|c| c.id.clone()),
             "consoles": self.infos(on.as_deref()),

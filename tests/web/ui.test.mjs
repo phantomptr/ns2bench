@@ -7,6 +7,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync, existsSync } from 'node:fs';
+import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -655,4 +656,165 @@ test('a choice made just before a reload survives a save that lands late', async
   assert.equal(await p.evaluate(() => document.documentElement.style.zoom), '');
   await waitFor(async () => !Object.values(await (await fetch(`${BASE}/api/prefs`)).json()).includes('1.25'));
   await ctx.close();
+});
+
+// A Bridge that only listens: says it is ready (in the mode a Switch 2 needs, so none is asked for), answers pings, and keeps what it was sent.
+async function fakeBridge() {
+  const pads = [], socks = new Set();
+  const server = createServer((s) => {
+    socks.add(s);
+    let rest = '';
+    s.on('error', () => {});
+    s.on('data', (d) => {
+      const lines = (rest + d).split('\n');
+      rest = lines.pop();
+      for (const l of lines) {
+        const m = JSON.parse(l);
+        if ('hello' in m) s.write('{"ok":"ready","udc":"configured","mode":"pro","devices":["pad"],"log_seq":0}\n');
+        if (m.ping) s.write(`{"pong":${m.ping},"udc":"configured"}\n`);
+        if (m.pad) pads.push({ t: Date.now(), pad: m.pad });
+      }
+    });
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  return { pads, port: server.address().port, close: () => { for (const s of socks) s.destroy(); server.close(); } };
+}
+
+test('tests & clips: record what is played, save it, run it, stop one, see results, clips', async () => {
+  const bridge = await fakeBridge();
+  const { p, errors, ctx } = await page();
+  await p.evaluate(() => {
+    const d = document.querySelector('#whatsnew');
+    new MutationObserver(() => { if (d.open) d.close(); }).observe(d, { attributes: true, attributeFilter: ['open'] });
+    if (d.open) d.close();
+  });
+  const post = (path, body) => p.evaluate(async ([u, b]) => {
+    const r = await (await import('/static/client.js')).apiFetch(u, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) });
+    return { status: r.status, text: await r.text() };
+  }, [path, body]);
+  const input = (await (await fetch(`${BASE}/api/input`)).json());
+  try {
+    // no Bridge: said, and nothing starts
+    await p.click('#btn-tests');
+    await p.waitForSelector('#lib-tests li >> nth=2');
+    await p.click('#test-record');
+    await p.waitForSelector('.toast.error');
+    await p.click('.toast.error .x');
+    await p.click('#library-close');
+
+    const set = await post('/api/input', { backend: 'hidd', host: '127.0.0.1', port: bridge.port });
+    assert.equal(set.status, 200, set.text);
+    await p.waitForFunction(() => document.querySelector('#pill-input').classList.contains('ok'), null, { timeout: 15000 });
+    const A = 4, L = 16, held = (b) => bridge.pads.some((x) => x.pad[0] & b);
+
+    // record: A tapped, then L held while A is tapped
+    await p.click('#btn-tests');
+    await p.click('#test-record');
+    await p.waitForSelector('#run-bar.rec:not([hidden])');
+    assert.equal(await p.evaluate(() => document.activeElement.id), 'screen', 'ready to play');
+    await p.waitForTimeout(400);
+    await p.keyboard.press('KeyL', { delay: 120 });
+    await p.waitForTimeout(300);
+    await p.keyboard.down('KeyQ');
+    await p.waitForTimeout(150);
+    await p.keyboard.press('KeyL', { delay: 120 });
+    await p.waitForTimeout(150);
+    await p.keyboard.up('KeyQ');
+    await p.waitForFunction(() => /Presses: 3/.test(document.querySelector('#run-text').textContent), null, { timeout: 5000 });
+    const during = await post('/api/test', { id: 'example-all-buttons' });
+    assert.equal(during.status, 409, 'no test while recording');
+    await p.click('#run-stop');
+    await p.waitForSelector('[data-view="edit"]:not([hidden])');
+    const steps = await p.locator('#test-steps li').allTextContents();
+    assert.deepEqual(steps.map((s) => s.replace(/ ·.*|×/g, '')), ['Press A', 'Hold L', 'Press A', 'Let go L'], steps.join('|'));
+
+    // Esc asks first; the name is needed
+    await p.keyboard.press('Escape');
+    await p.waitForSelector('#confirm[open]');
+    await p.click('#confirm-cancel');
+    await p.click('#test-save');
+    await p.waitForSelector('.toast.error');
+    await p.click('.toast.error .x');
+    await p.fill('#test-name', 'My <b>run</b>');
+    await p.click('#test-save');
+    await p.waitForSelector('[data-view="tests"]:not([hidden])');
+    const mine = p.locator('#lib-tests > li', { hasText: 'My <b>run</b>' });
+    assert.equal(await mine.count(), 1);
+
+    // run it: the console gets the same presses again, with their timing
+    const from = bridge.pads.length;
+    await mine.getByRole('button', { name: 'Run' }).click();
+    await p.waitForSelector('.toast.ok:has-text("Test passed")');
+    const played = bridge.pads.slice(from).filter((x, i, all) => i === 0 || x.pad[0] !== all[i - 1].pad[0]);
+    const seen = played.map((x) => x.pad[0]).join().replace(/^0,/, '');
+    assert.equal(seen, [A, 0, L, L | A, L, 0].join());
+    // (as long as when it was recorded, give or take what a busy machine adds)
+    const hold = (list) => { const i = list.findIndex((x) => x.pad[0] === A); return list.slice(i).find((x) => x.pad[0] !== A).t - list[i].t; };
+    const [was, now] = [hold(bridge.pads.slice(0, from)), hold(played)];
+    assert.ok(Math.abs(now - was) < 100, `A held ${now} ms, recorded ${was} ms`);
+    await p.click('.toast.ok:has-text("Test passed") button >> nth=0');                                  // "See the result"
+    await p.waitForSelector('#lib-result .lib-mark.ok');
+    await p.click('#library-close');
+
+    // a check that fails: the result says which, with a picture and a clip
+    await p.click('#btn-tests');
+    await mine.getByRole('button', { name: 'Edit' }).click();
+    await p.click('#test-json summary');
+    await p.waitForFunction(() => document.querySelector('#test-text').value.length > 10);
+    await p.fill('#test-text', '[{"expect_text": "no such words", "timeout_ms": 300}]');
+    await p.click('#test-name');
+    assert.equal(await p.inputValue('#test-steps input'), 'no such words');
+    await p.click('#test-save');
+    await p.waitForSelector('[data-view="tests"]:not([hidden])');
+    await mine.getByRole('button', { name: 'Run' }).click();
+    await p.waitForSelector('.toast.error:has-text("Test failed")', { timeout: 60000 });
+    await p.click('.toast.error:has-text("Test failed") button >> nth=0');
+    await p.waitForSelector('#lib-result .failed');
+    await p.waitForFunction(() => document.querySelector('.lib-shots img')?.naturalWidth > 0);
+    const clip = await p.getAttribute('#lib-result video', 'src');
+    const part = await fetch(clip, { headers: { Range: 'bytes=0-99' } });
+    assert.equal(part.status, 206);
+    assert.match(part.headers.get('content-range'), /^bytes 0-99\/\d+$/);
+    assert.equal((await part.arrayBuffer()).byteLength, 100);
+    // both runs are listed; the page deletes one
+    await p.click('[data-lib="results"]');
+    await p.waitForSelector('#lib-results li >> nth=1');
+    const before = await p.locator('#lib-results li').count();
+    await p.click('#lib-results .lib-row >> nth=0');
+    await p.getByRole('button', { name: 'Delete' }).click();
+    await p.click('#confirm-ok');
+    await p.waitForFunction((n) => document.querySelectorAll('#lib-results li').length === n - 1, before);
+    await p.click('#library-close');
+
+    // Stop works in the middle of a hold, and lets go
+    const long = await post('/api/tests', { test: { name: 'Long', steps: [{ hold: ['ZL'] }, { press: ['B'], hold_ms: 9000 }, { wait_ms: 20000 }] } });
+    assert.equal(long.status, 200, long.text);
+    await p.click('#btn-tests');
+    await p.locator('#lib-tests > li', { hasText: 'Long' }).getByRole('button', { name: 'Run' }).click();
+    await waitFor(() => held(2));
+    const t0 = Date.now();
+    await p.click('#run-stop');
+    await p.waitForSelector('#run-bar', { state: 'hidden' });
+    assert.ok(Date.now() - t0 < 3000, 'stopped at once');
+    await waitFor(() => bridge.pads.at(-1).pad[0] === 0, 3000);
+
+    // clips: listed, and deleted by the page only
+    assert.equal((await post('/api/clip', { label: 'ui-test' })).status, 200);
+    const [{ name }] = await (await fetch(`${BASE}/api/clips`)).json();
+    for (const [path, body] of [['/api/clips/delete', { name }], ['/api/tests', { test: { name: 'x', steps: [{ wait_ms: 1 }] } }], ['/api/tests/delete', { id: 'long' }], ['/api/record', { action: 'start' }]]) {
+      const r = await fetch(BASE + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      assert.equal(r.status, 403, `${path} is for the page`);
+    }
+    await p.click('#btn-tests');
+    await p.click('[data-lib="clips"]');
+    const row = p.locator('#lib-clips li', { hasText: name });
+    await row.getByRole('button', { name: 'Delete' }).click();
+    await p.click('#confirm-ok');
+    await row.waitFor({ state: 'detached' });
+    assert.deepEqual(errors, []);
+  } finally {
+    await post('/api/input', input.settings ?? { backend: 'none' });
+    bridge.close();
+    await ctx.close();
+  }
 });

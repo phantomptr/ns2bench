@@ -44,7 +44,7 @@ fn tool(name: &str, desc: &str, props: Value, required: &[&str]) -> Value {
 
 /// Tools that only look.
 const LOOKS: &[&str] = &["screenshot", "wait", "logs", "read_screen", "wait_for_text", "wait_for_screen", "find_text", "where_am_i", "list_routes",
-    "status", "health", "events", "list_clips", "list_reports", "list_consoles", "video_info", "diagnostics"];
+    "status", "health", "events", "list_clips", "list_reports", "list_tests", "list_consoles", "video_info", "diagnostics"];
 /// Tools that do something, but nothing that could be lost by it on the console.
 const HARMLESS: &[&str] = &["release", "save_clip", "block_agents", "screen_log", "doctor"];
 
@@ -100,7 +100,7 @@ fn base_tools() -> Vec<Value> {
         tool("list_routes", "Known navigation routes and screens for this console profile.", json!({}), &[]),
         tool("navigate", "Go to a known place (e.g. \"home\", \"system_settings\", \"test_buttons\") and verify arrival.", json!({"route": st("route name")}), &["route"]),
         tool("run_test", "Run a test (steps inline or a JSON file path) and get a pass/fail report with per-step detail; screenshots and logs are saved to the report folder. Step types: press/hold/release/stick/key/type/mouse/click/wait_ms, navigate, ensure, expect_screen, expect_text, wait_text, expect_gone, screenshot, probe, note. Add \"optional\": true to a step that may fail. One test runs at a time.",
-            json!({"steps": {"type": "array", "items": {"type": "object"}}, "path": st("test JSON file on the bench machine"), "name": st("test name"), "stop_on_fail": boolean("default true")}), &[]),
+            json!({"steps": {"type": "array", "items": {"type": "object"}}, "id": st("a saved test, from list_tests"), "path": st("test JSON file on the bench machine"), "name": st("test name"), "stop_on_fail": boolean("default true")}), &[]),
         tool("save_clip", "Save the last N seconds of video and console audio (the bench always keeps the most recent ~30 s) to an MP4 on the bench machine, e.g. right after something went wrong.",
             json!({"seconds": num("default 20"), "label": st("file label")}), &[]),
         tool("doctor", "Check capture, NS2Bench Bridge, USB, console picture, audio, network isolation and calibration; says which part is broken and what to do. probe=true also presses RIGHT/LEFT (HOME only).",
@@ -118,6 +118,7 @@ fn base_tools() -> Vec<Value> {
         tool("events", "Recent inputs and control changes, by whom (ui = the person at the bench, api, mcp). See what the person did, or confirm your own presses.",
             json!({"source": st("ui, api or mcp"), "limit": int("default 30")}), &[]),
         tool("list_clips", "Saved video clips (newest first) with their paths on the bench machine.", json!({}), &[]),
+        tool("list_tests", "Saved tests (recorded at the NS2Bench page, imported, or examples): id, name and number of steps. Run one with run_test {\"id\": ...}.", json!({}), &[]),
         tool("list_reports", "Saved test reports (newest first): folder, test name and whether it passed.", json!({}), &[]),
         tool("video_info", "Capture settings (device, resolution, fps, codec) and the capture devices this computer sees.", json!({}), &[]),
         tool("diagnostics", "A short Markdown summary of versions, devices, settings and recent errors (for bug reports).", json!({"lines": int("log lines to include, default 40")}), &[]),
@@ -260,7 +261,9 @@ impl Mcp {
             }
             "run_test" => {
                 let mut b = json!({"stop_on_fail": a["stop_on_fail"].as_bool().unwrap_or(true), "source": "mcp"});
-                if let (Some(p), true) = (a["path"].as_str(), self.in_engine) {
+                if let Some(id) = a["id"].as_str() {
+                    b["id"] = id.into();
+                } else if let (Some(p), true) = (a["path"].as_str(), self.in_engine) {
                     b["path"] = p.into();
                 } else if let Some(p) = a["path"].as_str() {
                     // Read here (this process runs where the agent's files are) and send the test itself.
@@ -274,7 +277,11 @@ impl Mcp {
                 let r = self.json("POST", "/api/test", Some(b)).await?;
                 let mut lines = vec![format!("{} {} in {} s; report: {}", if r["passed"] == true { "PASS" } else { "FAIL" },
                     r["name"].as_str().unwrap_or(""), r["duration_s"], r["dir"].as_str().unwrap_or(""))];
-                for s in r["steps"].as_array().into_iter().flatten() {
+                // (of a long, recorded test only what isn't plain "ok": the report has it all)
+                let all = r["steps"].as_array().cloned().unwrap_or_default();
+                let long = all.len() > 100;
+                if long { lines.push(format!("{} steps run; only checks and failures are listed", all.len())); }
+                for s in all.iter().filter(|s| !long || s["ok"] != true || crate::testrun::ACTIONS.iter().any(|k| s["step"].get(*k).is_some())) {
                     lines.push(format!("{} {}. {}: {}", if s["ok"] == true { "ok  " } else if s["optional"] == true { "no (optional)" } else { "FAIL" }, s["n"], s["step"], s["detail"].as_str().unwrap_or("")));
                 }
                 Out::Text(lines.join("\n"))
@@ -354,6 +361,7 @@ impl Mcp {
                 Out::Text(if lines.is_empty() { "no inputs yet".into() } else { lines.join("\n") })
             }
             "list_clips" => Out::Text(serde_json::to_string_pretty(&self.json("GET", "/api/clips", None).await?)?),
+            "list_tests" => Out::Text(serde_json::to_string_pretty(&self.json("GET", "/api/tests", None).await?)?),
             "list_reports" => Out::Text(serde_json::to_string_pretty(&self.json("GET", "/api/reports", None).await?)?),
             "video_info" => Out::Text(serde_json::to_string_pretty(&self.json("GET", "/api/video", None).await?)?),
             "diagnostics" => Out::Text(self.c.call("GET", &format!("/api/diagnostics?lines={}", u("lines", 40)?.min(500)), None).await?.text()),
@@ -537,11 +545,11 @@ mod tests {
     #[test]
     fn tool_schemas_are_valid() {
         let t = super::tools();
-        assert_eq!(t.len(), 36);
+        assert_eq!(t.len(), 37);
         let mut names: Vec<&str> = t.iter().map(|x| x["name"].as_str().unwrap()).collect();
         names.sort();
         names.dedup();
-        assert_eq!(names.len(), 36);
+        assert_eq!(names.len(), 37);
         assert!(t.iter().all(|x| x["inputSchema"]["type"] == "object"));
         // the lists name real tools, and nothing that presses is called read-only
         assert!(super::LOOKS.iter().chain(super::HARMLESS).all(|n| names.contains(n)));

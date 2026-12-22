@@ -6,6 +6,14 @@ What's new in NS2Bench, written for humans.
 
 ## Unreleased
 
+- **New: Tests & clips.** A button at the top opens your tests, their results and your saved clips in one place. Three example tests are included.
+- **Record a test by playing.** Press Record a test and play: every button, stick, key and mouse move is noted with its timing. Press Check this screen to have the test look for the text that is showing. Save it, and run it again whenever you like.
+- **See why a test failed.** The result shows the step that failed, a screenshot and the video of the moments before it. You can stop a running test at any time.
+- **Watch, save and delete clips in the app**, instead of looking for the files.
+- **Agents** can list and run your saved tests. Only you can record, save or delete them.
+- **Long key presses** sent by agents and tests are held for up to 10 seconds (it was 2).
+
+
 ## 0.0.39
 
 - **Mac: NS2Bench keeps working when its window is hidden.** macOS was freezing the app in the background, for up to an hour at a time. The Bridge then let go every few minutes, the log filled with "No picture" and "heartbeat timed out", and a console that woke up wasn't noticed. Your Mac can still go to sleep as usual.

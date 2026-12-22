@@ -13,6 +13,8 @@ pub mod pause;
 pub mod ocr;
 pub mod power;
 pub mod testrun;
+pub mod testlib;
+pub mod record;
 pub mod config;
 pub mod crashlog;
 pub mod report;

@@ -26,6 +26,7 @@
   <button id="btn-settings" type="button" title="Connections, appearance, API, MCP and updates">Settings</button>
   <button id="btn-sound" type="button" class="ibtn" title="Play the console's sound (from the capture card)" aria-pressed="false"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4h4l5 4V6L8 10z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg><span>Sound off</span></button>
   <button id="btn-help" type="button" class="ibtn" title="Help: check everything, common problems, report a bug"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14M12 17.5h.01"/></svg><span>Help</span></button>
+  <button id="btn-tests" type="button" class="ibtn" title="Tests &amp; clips: record and run tests, see results, watch clips"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="m10 9 5 3-5 3z" fill="currentColor"/></svg><span>Tests &amp; clips</span></button>
   <button id="btn-clip" type="button" class="ibtn" title="Save the last 30 s of video as a clip"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7.5"/><circle cx="12" cy="12" r="3" fill="currentColor"/></svg><span>Save clip</span></button>
   <button id="btn-shot" type="button" class="ibtn" title="Save a full-resolution screenshot"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8.5A2.5 2.5 0 0 1 6.5 6h1.7l1.3-2h5l1.3 2h1.7A2.5 2.5 0 0 1 20 8.5v8A2.5 2.5 0 0 1 17.5 19h-11A2.5 2.5 0 0 1 4 16.5z"/><circle cx="12" cy="12.5" r="3.3"/></svg><span>Screenshot</span></button>
   <button id="btn-full" type="button" class="ibtn" title="Fullscreen"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg><span>Fullscreen</span></button>
@@ -69,6 +70,39 @@
   <div class="notes" id="whatsnew-body"></div>
   <p class="links"><a href="https://github.com/phantomptr/ns2bench/blob/main/CHANGELOG.md" target="_blank" rel="noopener">Full changelog</a></p>
 </dialog>
+<dialog id="library" class="library" aria-labelledby="library-title">
+  <div class="dialog-head"><h2 id="library-title">Tests &amp; clips</h2><button type="button" id="library-close" class="card-close" aria-label="Close" title="Close">×</button></div>
+  <nav class="settings-tabs" aria-label="Tests &amp; clips">
+    <button type="button" data-lib="tests" aria-pressed="true">Tests</button>
+    <button type="button" data-lib="results" aria-pressed="false">Results</button>
+    <button type="button" data-lib="clips" aria-pressed="false">Clips</button>
+  </nav>
+  <section data-view="tests">
+    <p class="hint">A test plays your presses again and checks what the screen shows. To make one, press Record a test and play: NS2Bench notes every button, stick, key and mouse move.</p>
+    <div class="field-row"><button type="button" id="test-record" class="primary">Record a test</button><button type="button" id="test-import">Import a file</button><input type="file" id="test-file" accept=".json,application/json" hidden></div>
+    <ul class="lib-list" id="lib-tests"></ul>
+  </section>
+  <section data-view="edit" hidden>
+    <button type="button" class="linkish" id="test-back">Back to all tests</button>
+    <label class="field">Name of the test<input type="text" id="test-name" maxlength="100" autocomplete="off"></label>
+    <label class="row"><input type="checkbox" id="test-home"> <span>Press HOME before it starts</span></label>
+    <p class="hint">A test starts from whatever is on the screen. If you recorded it from the HOME Menu, turn this on so it always starts there.</p>
+    <ol class="lib-steps" id="test-steps" data-no-i18n></ol>
+    <div class="field-row"><button type="button" id="test-add-check">Add a check at the end</button></div>
+    <details id="test-json"><summary>Edit the steps as text (JSON)</summary><textarea id="test-text" rows="12" spellcheck="false" aria-label="Steps as JSON"></textarea></details>
+    <p class="hint">Keys you typed while recording are saved in the test as they are: don’t keep a password in one.</p>
+    <div class="field-row"><button type="button" id="test-save" class="primary">Save test</button></div>
+  </section>
+  <section data-view="results" hidden><ul class="lib-list" id="lib-results"></ul></section>
+  <section data-view="result" hidden>
+    <button type="button" class="linkish" id="result-back">Back to all results</button>
+    <div id="lib-result"></div>
+  </section>
+  <section data-view="clips" hidden>
+    <video id="clip-video" controls playsinline preload="metadata" hidden></video>
+    <ul class="lib-list" id="lib-clips"></ul>
+  </section>
+</dialog>
 <dialog id="palette" class="palette" aria-label="Search actions and settings">
   <input type="search" id="palette-q" placeholder="Search actions and settings…" aria-label="Search actions and settings" autocomplete="off">
   <ol id="palette-list" role="listbox"></ol>
@@ -82,6 +116,12 @@
 
 <main class="layout">
   <section class="stage" id="stage">
+    <div class="run-bar" id="run-bar" role="status" hidden>
+      <span class="run-dot" aria-hidden="true"></span><span id="run-text" data-no-i18n></span>
+      <button type="button" id="run-check" title="Note the text on the screen now, for the test to look for at this moment">Check this screen</button>
+      <button type="button" id="run-stop" class="primary">Stop</button>
+      <button type="button" id="run-cancel">Throw away</button>
+    </div>
     <div class="console" id="console">
       <div class="fs-bar" id="fs-bar" role="toolbar" aria-label="Fullscreen controls">
         <span class="fs-pill" id="fs-video" data-no-i18n></span><span class="fs-pill" id="fs-input" data-no-i18n></span>

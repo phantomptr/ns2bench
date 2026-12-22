@@ -608,8 +608,9 @@ async fn get_reports() -> Json<Value> {
         names.sort_by(|a, b| b.file_name().cmp(&a.file_name()));
         names.truncate(200);
         names.into_iter().map(|p| {
-            let report: Value = std::fs::read_to_string(p.join("report.json")).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(Value::Null);
-            json!({"name": p.file_name().map(|n| n.to_string_lossy().into_owned()), "path": p, "passed": report["passed"], "test": report["name"]})
+            let report: Value = ["summary.json", "report.json"].iter().find_map(|f| std::fs::read_to_string(p.join(f)).ok()).and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(Value::Null);
+            json!({"name": p.file_name().map(|n| n.to_string_lossy().into_owned()), "path": p, "passed": report["passed"], "test": report["name"],
+                "id": report["id"], "at": report["at"], "duration_s": report["duration_s"], "stopped": report["stopped"], "report": p.join("report.json").is_file()})
         }).collect::<Vec<Value>>()
     }).await.unwrap_or_default();
     Json(json!({"dir": dir, "reports": v}))
@@ -760,10 +761,13 @@ async fn post_calibrate(State(b): State<S>, Json(v): Json<Value>) -> R<Json<Valu
 }
 
 async fn post_test(State(b): State<S>, h: HeaderMap, Json(v): Json<Value>) -> R<Json<Value>> {
-    not_manual_only(&b)?;
-    let test = match (&v["test"], v["path"].as_str()) {
-        (t, _) if t.is_object() => t.clone(),
-        (_, Some(p)) => {
+    // The person's own test presses on the agents' side (the page keeps sending what the person
+    // holds, which would undo a test's presses), and Block agents is not about it.
+    let source = match source_of(&h, &v) { s if s == "ui" => "test".to_string(), s => { not_manual_only(&b)?; s } };
+    let mut test = match (&v["test"], v["path"].as_str(), v["id"].as_str()) {
+        (t, _, _) if t.is_object() => t.clone(),
+        (_, _, Some(id)) => crate::testlib::load(id)?,
+        (_, Some(p), _) => {
             // Only test files in the NS2Bench folder or the engine's working folder.
             let full = std::fs::canonicalize(crate::config::expand(p)).map_err(|e| bad(format!("{p}: {e}")))?;
             let root = std::fs::canonicalize(crate::config::state_dir()).ok();
@@ -772,9 +776,11 @@ async fn post_test(State(b): State<S>, h: HeaderMap, Json(v): Json<Value>) -> R<
             }
             serde_json::from_str(&std::fs::read_to_string(&full).map_err(|e| bad(format!("{p}: {e}")))?).map_err(|e| bad(format!("{p}: {e}")))?
         }
-        _ => return Err(bad("test or path required")),
+        _ => return Err(bad("test, id or path required")),
     };
-    Ok(Json(crate::testrun::run_test(&b, &test, &source_of(&h, &v), v["stop_on_fail"].as_bool().unwrap_or(true)).await?))
+    // (which saved test it is, for its last result in the list)
+    test["id"] = v["id"].clone();
+    Ok(Json(crate::testrun::run_test(&b, &test, &source, v["stop_on_fail"].as_bool().unwrap_or(true)).await?))
 }
 
 async fn post_clip(State(b): State<S>, h: HeaderMap, Json(v): Json<Value>) -> R<Json<Value>> {
@@ -792,15 +798,9 @@ async fn get_clips() -> Json<Value> {
     Json(dvr::list_clips())
 }
 
-async fn get_clip_file(Path(name): Path<String>) -> Response {
+async fn get_clip_file(Path(name): Path<String>, h: HeaderMap) -> Response {
     let Some(p) = dvr::clip_file(&name) else { return (StatusCode::NOT_FOUND, "not found").into_response() };
-    match tokio::fs::read(&p).await {
-        Ok(data) => {
-            let mime = mime_guess::from_path(&p).first_or_octet_stream();
-            ([(header::CONTENT_TYPE, mime.as_ref().to_string())], data).into_response()
-        }
-        Err(e) => (StatusCode::NOT_FOUND, e.to_string()).into_response(),
-    }
+    crate::testlib::send_file(p, &h).await
 }
 
 /// Read-only checks. The input probe presses buttons, so it needs POST (a GET can be

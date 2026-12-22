@@ -9,6 +9,7 @@ import { startLive } from './live.js';
 import { toast } from './ui.js';
 import { inputBlock, mountConsoles, updateConsoles, viewed } from './consoles.js';
 import { updatePanel } from './panel.js';
+import { updateTests } from './tests.js';
 
 const $ = (s) => document.querySelector(s);
 const KEYMAP = { // KeyboardEvent.code -> controller input (keyboard → controller mode)
@@ -181,7 +182,7 @@ function connect() {
     if (sock !== ws) return;
     const m = JSON.parse(e.data);
     if (m.t === 'pad') { serverPad = m.pad; serverAgent = m.agent ?? [0, 0]; }
-    else if (m.t === 'status') { engineBack(); showStatus(m.status); serverPad = m.status.input.pad; canDrive = m.drive !== false; }
+    else if (m.t === 'status') { engineBack(); showStatus(m.status); updateTests(m.status, m.drive !== false); serverPad = m.status.input.pad; canDrive = m.drive !== false; }
     else if (m.t === 'event') addEvent(m.event);
     else if (m.t === 'log') { addLog(m.entry); fromLog(m.entry); }
     else if (m.t === 'error') addEvent({ source: 'error', action: m.error, t: Date.now() / 1000 });
@@ -540,7 +541,7 @@ function addEvent(ev) {
   li.querySelector('.what').textContent = `${time} ${what}`;
   $('#log').prepend(li);
   while ($('#log').children.length > 100) $('#log').lastChild.remove();
-  if (agent && ev.source !== 'error') $('#driver').textContent = `${t('Last agent input:')} ${ev.source} (${what})`;
+  if (agent && !['error', 'test'].includes(ev.source)) $('#driver').textContent = `${t('Last agent input:')} ${ev.source} (${what})`;
 }
 
 $('#usb-mode').addEventListener('change', async (e) => {
@@ -1080,6 +1081,9 @@ const settingsTab = (tab) => () => document.dispatchEvent(new CustomEvent('ns2be
 const ACTIONS = [
   ['Screenshot', 'save picture image capture', () => $('#btn-shot').click()],
   ['Save clip', 'record video last 30 seconds', () => $('#btn-clip').click()],
+  ['Tests & clips', 'test record recorder replay run results video', () => $('#btn-tests').click()],
+  ['Results', 'test report passed failed', () => document.dispatchEvent(new CustomEvent('ns2bench:tests', { detail: 'results' }))],
+  ['Clips', 'video watch play saved', () => document.dispatchEvent(new CustomEvent('ns2bench:tests', { detail: 'clips' }))],
   ['Fullscreen', 'full screen big', () => $('#btn-full').click()],
   ['Sound on or off', 'audio mute', () => $('#btn-sound').click()],
   ['Reconnect the picture, sound and status', 'refresh reload retry', () => $('#btn-refresh').click()],

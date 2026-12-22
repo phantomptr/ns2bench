@@ -95,7 +95,20 @@ async fn run_step(b: &Bench, step: &Value, dir: &Path, shots: &mut Vec<String>, 
     bail!("unknown step: {step}")
 }
 
-const MAX_STEPS: usize = 500;
+/// (a recording of five minutes with both sticks moving all the time comes to about 6000)
+const MAX_STEPS: usize = 10_000;
+
+pub fn steps_of(test: &Value) -> Result<Vec<Value>> {
+    let steps = test["steps"].as_array().filter(|s| !s.is_empty()).cloned()
+        .ok_or_else(|| anyhow::anyhow!("a test needs a non-empty \"steps\" list"))?;
+    anyhow::ensure!(steps.len() <= MAX_STEPS, "a test has at most {MAX_STEPS} steps");
+    Ok(steps)
+}
+
+/// Until someone asks for the running test to stop.
+async fn stopped(b: &Bench) {
+    while !b.test_stop.load(std::sync::atomic::Ordering::SeqCst) { tokio::time::sleep(Duration::from_millis(50)).await; }
+}
 
 /// A folder of this name that is this run's alone (two runs of a test in one second: "-2").
 fn new_dir(root: &Path, name: &str) -> Result<PathBuf> {
@@ -112,34 +125,42 @@ fn new_dir(root: &Path, name: &str) -> Result<PathBuf> {
 
 pub async fn run_test(b: &Bench, test: &Value, source: &str, stop_on_fail: bool) -> Result<Value> {
     let name = test["name"].as_str().unwrap_or("test").to_string();
-    let steps = test["steps"].as_array().filter(|s| !s.is_empty()).cloned()
-        .ok_or_else(|| anyhow::anyhow!("a test needs a non-empty \"steps\" list"))?;
-    anyhow::ensure!(steps.len() <= MAX_STEPS, "a test has at most {MAX_STEPS} steps");
+    let steps = steps_of(test)?;
     // all of it before anything is pressed: a typo is told now, not halfway through
     crate::server::check_steps(&steps, ACTIONS)?;
     let _one = b.testing.try_lock().map_err(|_| crate::inputs::Conflict("another test is running: wait for it to finish (two at once would mix their presses)".into()))?;
+    if b.hub.record_status().is_some() { bail!(crate::inputs::Conflict("a test is being recorded: finish the recording first".into())); }
+    b.test_stop.store(false, std::sync::atomic::Ordering::SeqCst);
+    let now = |n: usize| *b.test_now.lock().unwrap() = Some(json!({"name": name, "id": test["id"], "step": n, "steps": steps.len()}));
+    now(0);
+    struct Over<'a>(&'a Bench);
+    impl Drop for Over<'_> { fn drop(&mut self) { *self.0.test_now.lock().unwrap() = None; } }
+    let _over = Over(b);
     let dir = new_dir(&reports_dir(), &format!("{}-{}", chrono::Local::now().format("%Y%m%d-%H%M%S"), slug(&name)))?;
     let log_from = b.logs.seq();
     b.logs.add("bench", format!("test started: {name} ({} steps)", steps.len()));
     let (mut shots, mut results, t0) = (vec![], vec![], Instant::now());
     let mut passed = true;
-    let mut clip_saved = false;
+    let (mut clip_saved, mut stop) = (false, false);
     for (i, step) in steps.iter().enumerate() {
         let n = i + 1;
         // Block agents was turned on: stop here instead of failing every remaining step.
-        if source != "ui" && b.hub.manual_only.load(std::sync::atomic::Ordering::Relaxed) {
+        if !matches!(source, "ui" | "test") && b.hub.manual_only.load(std::sync::atomic::Ordering::Relaxed) {
             passed = false;
             results.push(json!({"n": n, "step": step, "ok": false, "detail": "stopped: Block agents was turned on", "ms": 0}));
             break;
         }
         let s0 = Instant::now();
-        let (ok, detail) = match run_step(b, step, &dir, &mut shots, source).await {
-            Ok(r) => r,
-            Err(e) => (false, format!("error: {e}")),
+        now(n);
+        // (dropped mid-press, a step lets go of what it holds: see OnDrop in crate::inputs)
+        let (ok, detail) = tokio::select! {
+            biased;
+            _ = stopped(b) => { stop = true; (false, "stopped".to_string()) }
+            r = run_step(b, step, &dir, &mut shots, source) => r.unwrap_or_else(|e| (false, format!("error: {e}"))),
         };
         // a check with a wait after it (a sequence step has waited already)
         if ok && ACTIONS.iter().any(|k| step.get(*k).is_some()) {
-            if let Ok(Some(w)) = crate::args::whole(step, "wait_ms") { tokio::time::sleep(Duration::from_millis(w.min(30_000))).await; }
+            if let Ok(Some(w)) = crate::args::whole(step, "wait_ms") { tokio::select! { _ = stopped(b) => {}, _ = tokio::time::sleep(Duration::from_millis(w.min(30_000))) => {} } }
         }
         let optional = step["optional"] == true;
         // typed text stays out of the report (it can be a password)
@@ -149,6 +170,7 @@ pub async fn run_test(b: &Bench, test: &Value, source: &str, stop_on_fail: bool)
         };
         results.push(json!({"n": n, "step": shown, "ok": ok, "detail": detail, "ms": s0.elapsed().as_millis() as u64}));
         if optional { results.last_mut().unwrap()["optional"] = true.into(); }
+        if stop { passed = false; break; }
         // (an optional step may fail: the test goes on, and can still pass)
         if !ok && !optional {
             passed = false;
@@ -177,7 +199,10 @@ pub async fn run_test(b: &Bench, test: &Value, source: &str, stop_on_fail: bool)
     let duration = (t0.elapsed().as_secs_f64() * 10.0).round() / 10.0;
     let at = chrono::Local::now().format("%Y-%m-%dT%H:%M:%S").to_string();
     let report = json!({"name": name, "passed": passed, "duration_s": duration, "steps": results, "screenshots": shots,
-                        "dir": dir.to_string_lossy(), "at": at});
+                        "dir": dir.to_string_lossy(), "at": at, "id": test["id"], "stopped": stop, "total": steps.len()});
+    // (the list of results reads this one: a recorded test's report is long)
+    let summary = json!({"name": name, "passed": passed, "duration_s": duration, "at": at, "id": test["id"], "stopped": stop});
+    std::fs::write(dir.join("summary.json"), summary.to_string())?;
     std::fs::write(dir.join("report.json"), serde_json::to_string_pretty(&report)?)?;
     let mut md = vec![format!("# {name}: {}", if passed { "PASS" } else { "FAIL" }), String::new(),
         format!("{at} · {duration} s · {}/{} steps run", results.len(), steps.len()), String::new(),
@@ -192,8 +217,8 @@ pub async fn run_test(b: &Bench, test: &Value, source: &str, stop_on_fail: bool)
         md.push(if s.ends_with(".jpg") { format!("![{s}]({s})") } else { format!("[{s}]({s})") });
     }
     std::fs::write(dir.join("report.md"), md.join("\n") + "\n")?;
-    let msg = format!("test {}: {name} ({duration} s) → {}", if passed { "passed" } else { "FAILED" }, dir.display());
-    if passed { b.logs.notify("bench", "info", "Test passed", msg) } else { b.logs.notify("bench", "error", "Test failed", msg) }
+    let msg = format!("test {}: {name} ({duration} s) → {}", if stop { "stopped" } else if passed { "passed" } else { "FAILED" }, dir.display());
+    if stop { b.logs.add("bench", msg) } else if passed { b.logs.notify("bench", "info", "Test passed", msg) } else { b.logs.notify("bench", "error", "Test failed", msg) }
     Ok(report)
 }
 

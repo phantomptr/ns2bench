@@ -9,8 +9,6 @@ are welcome on [GitHub](https://github.com/phantomptr/ns2bench/issues/new/choose
 - **Wake from sleep.** Keep the Bridge powered when the console sleeps (separately powered
   board, no back-feeding) and test waking with a HOME press; or HDMI-CEC "Match TV Power
   State" through a CEC-capable device. Today the console must be woken with its button.
-- **Test recorder.** Drive by hand while NS2Bench writes the steps (presses, waits, screen
-  checks) into a test file you can replay and edit.
 - **Visual checks.** "Expect this region to look like this screenshot" with a tolerance,
   next to the existing text checks, for screens without text.
 - **Test suites and schedules.** Run a folder of tests, nightly or on demand, with an HTML

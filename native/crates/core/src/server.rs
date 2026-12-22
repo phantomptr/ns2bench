@@ -157,7 +157,7 @@ pub fn router(bench: S) -> Router {
         .route("/api/sequence", post(sequence))
         .route("/api/video", get(get_video).post(post_video))
         .route("/api/consoles", get(get_consoles).post(post_consoles));
-    r = crate::features::routes(r);
+    r = crate::testlib::routes(crate::features::routes(r));
     // Innermost: which console a request is about, and whether input may go there. (Inside the
     // activity layer below, so it also holds for input run to completion in its own task.)
     let r = r.layer(axum::middleware::from_fn_with_state(bench.clone(), console_layer));
@@ -580,7 +580,8 @@ async fn post_video(State(b): State<S>, h: HeaderMap, Json(v): Json<Value>) -> R
 /// closed: a new route that presses is guarded without anyone remembering to list it), and only
 /// goes through for the console the controller is plugged into.
 const NOT_INPUT: &[&str] = &["/api/release", "/api/control", "/api/clip", "/api/wait_screen", "/api/wait_text", "/mcp",
-    "/api/network/shared", "/api/power", "/api/power/settings", "/api/doctor", "/api/input", "/api/network", "/api/video", "/api/consoles", "/api/prefs"];
+    "/api/network/shared", "/api/power", "/api/power/settings", "/api/doctor", "/api/input", "/api/network", "/api/video", "/api/consoles", "/api/prefs",
+    "/api/tests", "/api/tests/delete", "/api/test/stop", "/api/record", "/api/reports/delete", "/api/clips/delete"];
 
 async fn console_layer(State(b): State<S>, req: axum::extract::Request, next: axum::middleware::Next) -> Response {
     let sel = crate::console::requested(&req);

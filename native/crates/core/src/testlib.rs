@@ -1,0 +1,253 @@
+//! The page's "Tests & clips" screen: saved tests (~/.ns2bench/tests/<id>.json), the recorder, and
+//! the files of reports and clips. Changing or deleting any of it is for the person at the page.
+
+use crate::server::{bad, from_browser, ApiError, R, S};
+use anyhow::Result;
+use axum::extract::{Path, State};
+use axum::http::{header, HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use serde_json::{json, Value};
+use std::io::SeekFrom;
+use std::path::PathBuf;
+use tokio::io::{AsyncReadExt, AsyncSeekExt};
+
+/// Tests that come with NS2Bench: (id, file).
+const EXAMPLES: &[(&str, &str)] = &[
+    ("example-settings-smoke", include_str!("../../../../examples/tests/settings-smoke.json")),
+    ("example-controllers-screen", include_str!("../../../../examples/tests/controllers-screen.json")),
+    ("example-all-buttons", include_str!("../../../../examples/tests/all-buttons.json")),
+];
+
+pub fn tests_dir() -> PathBuf { crate::config::state_dir().join("tests") }
+
+/// Only the name of something directly in its folder: no path, nothing hidden.
+fn plain(name: &str) -> bool {
+    !name.is_empty() && name.len() <= 200 && !name.starts_with('.') && !name.contains(['/', '\\', ':', '\0'])
+}
+
+fn file_of(id: &str) -> Result<PathBuf, ApiError> {
+    if !plain(id) { return Err(bad("not the id of a saved test")); }
+    Ok(tests_dir().join(format!("{id}.json")))
+}
+
+fn missing(what: &str) -> ApiError { ApiError(StatusCode::NOT_FOUND, format!("{what} not found")) }
+
+fn page_only(h: &HeaderMap) -> R<()> {
+    if from_browser(h) { return Ok(()); }
+    Err(ApiError(StatusCode::FORBIDDEN, "only the person at the NS2Bench page can do this".into()))
+}
+
+/// A saved test or one of the examples.
+pub fn load(id: &str) -> R<Value> {
+    if let Some((_, text)) = EXAMPLES.iter().find(|e| e.0 == id) { return serde_json::from_str(text).map_err(|e| bad(e.to_string())); }
+    let text = std::fs::read_to_string(file_of(id)?).map_err(|_| missing("this test"))?;
+    serde_json::from_str(&text).map_err(|e| bad(format!("{id}.json: {e}")))
+}
+
+pub fn routes(r: Router<S>) -> Router<S> {
+    r.route("/api/tests", get(list).post(save))
+        .route("/api/tests/{id}", get(one))
+        .route("/api/tests/delete", post(delete_test))
+        .route("/api/test/stop", post(stop))
+        .route("/api/record", post(record))
+        .route("/api/reports/{name}", get(report))
+        .route("/api/reports/delete", post(delete_report))
+        .route("/reports/{name}/{file}", get(report_file))
+        .route("/api/clips/delete", post(delete_clip))
+}
+
+async fn list() -> Json<Value> {
+    let mut tests: Vec<Value> = tokio::task::spawn_blocking(|| {
+        let mut v: Vec<Value> = std::fs::read_dir(tests_dir()).into_iter().flatten().flatten().filter_map(|e| {
+            let p = e.path();
+            if p.extension()?.to_str()? != "json" { return None; }
+            let id = p.file_stem()?.to_str()?.to_string();
+            if !plain(&id) { return None; }
+            let t: Value = std::fs::read(&p).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or(Value::Null);
+            // (a file that is no test is listed too, or nobody would find out why it is missing)
+            Some(json!({"id": id, "name": t["name"].as_str().unwrap_or(&id), "steps": t["steps"].as_array().map(Vec::len), "path": p}))
+        }).collect();
+        v.sort_by_key(|t| t["name"].as_str().unwrap_or("").to_lowercase());
+        v
+    }).await.unwrap_or_default();
+    tests.extend(EXAMPLES.iter().map(|(id, text)| {
+        let t: Value = serde_json::from_str(text).unwrap_or_default();
+        json!({"id": id, "name": t["name"], "steps": t["steps"].as_array().map(Vec::len), "example": true})
+    }));
+    Json(json!({"dir": tests_dir(), "tests": tests}))
+}
+
+async fn one(Path(id): Path<String>) -> R<Json<Value>> { Ok(Json(json!({"id": id, "test": load(&id)?}))) }
+
+/// {"test": {...}} a new test; with "id", that test's new content.
+async fn save(h: HeaderMap, Json(v): Json<Value>) -> R<Json<Value>> {
+    page_only(&h)?;
+    let mut test = v["test"].clone();
+    let name = test["name"].as_str().unwrap_or("").trim().chars().take(100).collect::<String>();
+    if name.is_empty() { return Err(bad("the test needs a name")); }
+    test["name"] = name.clone().into();
+    let steps = crate::testrun::steps_of(&test)?;
+    crate::server::check_steps(&steps, crate::testrun::ACTIONS)?;
+    std::fs::create_dir_all(tests_dir()).map_err(|e| bad(e.to_string()))?;
+    let (id, path) = match v["id"].as_str() {
+        Some(id) => {
+            let p = file_of(id)?;
+            if !p.is_file() { return Err(missing("this test")); }
+            (id.to_string(), p)
+        }
+        None => {
+            let base = crate::testrun::slug(&name);
+            let id = (1..1000).map(|n| if n == 1 { base.clone() } else { format!("{base}-{n}") })
+                .find(|id| !tests_dir().join(format!("{id}.json")).exists() && !EXAMPLES.iter().any(|e| e.0 == id)).ok_or_else(|| bad("too many tests of this name"))?;
+            let p = file_of(&id)?;
+            (id, p)
+        }
+    };
+    crate::config::write_json(&path, &test).map_err(|e| bad(e.to_string()))?;
+    Ok(Json(json!({"id": id, "path": path})))
+}
+
+async fn delete_test(h: HeaderMap, Json(v): Json<Value>) -> R<Json<Value>> {
+    page_only(&h)?;
+    std::fs::remove_file(file_of(v["id"].as_str().unwrap_or(""))?).map_err(|_| missing("this test"))?;
+    Ok(Json(json!({"ok": true})))
+}
+
+/// Anyone may stop a test, as anyone may let go of the buttons.
+async fn stop(State(b): State<S>) -> Json<Value> {
+    b.test_stop.store(true, std::sync::atomic::Ordering::SeqCst);
+    Json(json!({"ok": true, "running": b.test_now.lock().unwrap().is_some()}))
+}
+
+/// {"action": "start" | "check" | "stop" | "cancel"}
+async fn record(State(b): State<S>, h: HeaderMap, Json(v): Json<Value>) -> R<Json<Value>> {
+    page_only(&h)?;
+    let none = || ApiError(StatusCode::CONFLICT, "nothing is being recorded".into());
+    match v["action"].as_str() {
+        Some("start") => {
+            b.check_input_target()?;
+            if !b.hub.backend.status.lock().unwrap().connected { return Err(ApiError(StatusCode::CONFLICT, "The Bridge isn't connected, so there is nothing to record yet.".into())); }
+            if b.test_now.lock().unwrap().is_some() { return Err(ApiError(StatusCode::CONFLICT, "a test is running: wait for it to finish, or stop it".into())); }
+            if !b.hub.record_start() { return Err(ApiError(StatusCode::CONFLICT, "a recording is already running".into())); }
+            b.logs.add("bench", "recording a test: started");
+            Ok(Json(json!({"ok": true})))
+        }
+        Some("check") => {
+            let at = b.hub.record_ms().ok_or_else(none)?;
+            let lines = b.read_screen(None, false).await.map_err(|e| ApiError(StatusCode::SERVICE_UNAVAILABLE, e.to_string()))?;
+            let lines: Vec<String> = lines.into_iter().map(|l| l.text.trim().to_string()).filter(|t| t.chars().count() > 1).take(60).collect();
+            if lines.is_empty() { return Err(ApiError(StatusCode::UNPROCESSABLE_ENTITY, "No text was found on the screen, so there is nothing to check here.".into())); }
+            if !b.hub.record_look(at, lines.clone()) { return Err(none()); }
+            Ok(Json(json!({"lines": lines})))
+        }
+        Some(a @ ("stop" | "cancel")) => {
+            let r = b.hub.record_stop().ok_or_else(none)?;
+            b.logs.add("bench", if a == "stop" { "recording a test: finished" } else { "recording a test: thrown away" });
+            Ok(Json(r.finish()))
+        }
+        _ => Err(bad("action is start, check, stop or cancel")),
+    }
+}
+
+fn report_dir(name: &str) -> R<PathBuf> {
+    let d = crate::testrun::reports_dir().join(name);
+    // (only a run's folder: other files a person keeps there are not reports)
+    if !plain(name) || !d.join("report.json").is_file() { return Err(missing("this result")); }
+    Ok(d)
+}
+
+async fn report(Path(name): Path<String>) -> R<Json<Value>> {
+    let text = tokio::fs::read(report_dir(&name)?.join("report.json")).await.map_err(|_| missing("this result"))?;
+    Ok(Json(serde_json::from_slice(&text).map_err(|e| bad(e.to_string()))?))
+}
+
+async fn report_file(Path((name, file)): Path<(String, String)>, h: HeaderMap) -> R<Response> {
+    if !plain(&file) { return Err(missing("this file")); }
+    Ok(send_file(report_dir(&name)?.join(file), &h).await)
+}
+
+async fn delete_report(h: HeaderMap, Json(v): Json<Value>) -> R<Json<Value>> {
+    page_only(&h)?;
+    let d = report_dir(v["name"].as_str().unwrap_or(""))?;
+    // (a link to somewhere else is not a run's folder)
+    if d.is_symlink() { return Err(missing("this result")); }
+    tokio::fs::remove_dir_all(d).await.map_err(|e| bad(e.to_string()))?;
+    Ok(Json(json!({"ok": true})))
+}
+
+async fn delete_clip(h: HeaderMap, Json(v): Json<Value>) -> R<Json<Value>> {
+    page_only(&h)?;
+    let p = crate::dvr::clip_file(v["name"].as_str().unwrap_or("")).ok_or_else(|| missing("this clip"))?;
+    tokio::fs::remove_file(p).await.map_err(|e| bad(e.to_string()))?;
+    Ok(Json(json!({"ok": true})))
+}
+
+/// "bytes=a-b", "bytes=a-" or "bytes=-n" of a file of `len`: first and last byte.
+/// None: no (single) range asked for. Some(None): one the file doesn't have.
+fn byte_range(h: Option<&str>, len: u64) -> Option<Option<(u64, u64)>> {
+    let r = h?.trim().strip_prefix("bytes=")?;
+    if r.contains(',') { return None; }
+    let (a, b) = r.split_once('-')?;
+    let (from, to) = match (a.trim(), b.trim()) {
+        ("", n) => { let n: u64 = n.parse().ok()?; if n == 0 { return Some(None); } (len.saturating_sub(n), len.saturating_sub(1)) }
+        (a, "") => (a.parse().ok()?, len.saturating_sub(1)),
+        (a, b) => { let (a, b): (u64, u64) = (a.parse().ok()?, b.parse().ok()?); if b < a { return None; } (a, b.min(len.saturating_sub(1))) }
+    };
+    Some((from < len).then_some((from, to)))
+}
+
+/// A file, or the part of it that was asked for: Safari and the Mac app play no video without.
+pub async fn send_file(path: PathBuf, h: &HeaderMap) -> Response {
+    let gone = || (StatusCode::NOT_FOUND, "not found").into_response();
+    let Ok(mut f) = tokio::fs::File::open(&path).await else { return gone() };
+    let len = match f.metadata().await { Ok(m) if m.is_file() => m.len(), _ => return gone() };
+    // (a report's own text files are shown as text)
+    let mime = match path.extension().and_then(|e| e.to_str()) {
+        Some("md" | "txt") => "text/plain; charset=utf-8".to_string(),
+        _ => mime_guess::from_path(&path).first_or_octet_stream().to_string(),
+    };
+    let base = [(header::CONTENT_TYPE, mime), (header::ACCEPT_RANGES, "bytes".to_string())];
+    let (from, to, status) = match byte_range(h.get(header::RANGE).and_then(|v| v.to_str().ok()), len) {
+        Some(None) => return (StatusCode::RANGE_NOT_SATISFIABLE, [(header::CONTENT_RANGE, format!("bytes */{len}"))]).into_response(),
+        Some(Some((a, b))) => (a, b + 1, StatusCode::PARTIAL_CONTENT),
+        None => (0, len, StatusCode::OK),
+    };
+    let mut data = Vec::with_capacity((to - from) as usize);
+    if f.seek(SeekFrom::Start(from)).await.is_err() || f.take(to - from).read_to_end(&mut data).await.is_err() { return gone(); }
+    let mut r = (status, base, data).into_response();
+    if status == StatusCode::PARTIAL_CONTENT {
+        if let Ok(v) = format!("bytes {from}-{}/{len}", to - 1).parse() { r.headers_mut().insert(header::CONTENT_RANGE, v); }
+    }
+    r
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ranges() {
+        assert_eq!(byte_range(None, 100), None);
+        assert_eq!(byte_range(Some("bytes=0-1"), 100), Some(Some((0, 1))));
+        assert_eq!(byte_range(Some("bytes=10-"), 100), Some(Some((10, 99))));
+        assert_eq!(byte_range(Some("bytes=-5"), 100), Some(Some((95, 99))));
+        assert_eq!(byte_range(Some("bytes=90-500"), 100), Some(Some((90, 99))));
+        assert_eq!(byte_range(Some("bytes=100-"), 100), Some(None));
+        assert_eq!(byte_range(Some("bytes=0-"), 0), Some(None));
+        for odd in ["bytes=5-2", "bytes=0-1,4-5", "lines=1-2", "bytes=x-"] { assert_eq!(byte_range(Some(odd), 100), None, "{odd}"); }
+    }
+
+    #[test]
+    fn names_stay_in_their_folder() {
+        for bad in ["", "..", ".hidden", "a/b", "..\\x", "C:x", "/etc/passwd"] { assert!(!plain(bad), "{bad}"); }
+        assert!(plain("20261221-101010-my-test"));
+        assert!(load("../config").is_err());
+    }
+
+    #[test]
+    fn examples_load() {
+        for (id, _) in EXAMPLES { assert!(!load(id).ok().unwrap()["steps"].as_array().unwrap().is_empty()); }
+    }
+}

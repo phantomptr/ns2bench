@@ -113,6 +113,22 @@ pub fn key_code(name: &str) -> Result<u8> {
 }
 
 /// US layout: one character -> (modifiers, usage)
+/// HID usage -> the name `key_code` knows it by.
+pub fn key_name(code: u8) -> Option<String> {
+    let n = match code {
+        0x04..=0x1D => return Some(((b'A' + code - 0x04) as char).to_string()),
+        0x1E..=0x26 => return Some((code - 0x1D).to_string()),
+        0x3A..=0x45 => return Some(format!("F{}", code - 0x39)),
+        0x27 => "0", 0x28 => "ENTER", 0x29 => "ESCAPE", 0x2A => "BACKSPACE", 0x2B => "TAB", 0x2C => "SPACE",
+        0x2D => "MINUS", 0x2E => "EQUAL", 0x2F => "BRACKETLEFT", 0x30 => "BRACKETRIGHT", 0x31 => "BACKSLASH",
+        0x33 => "SEMICOLON", 0x34 => "QUOTE", 0x35 => "BACKQUOTE", 0x36 => "COMMA", 0x37 => "PERIOD", 0x38 => "SLASH",
+        0x39 => "CAPSLOCK", 0x46 => "PRINTSCREEN", 0x49 => "INSERT", 0x4A => "HOME", 0x4B => "PAGEUP", 0x4C => "DELETE",
+        0x4D => "END", 0x4E => "PAGEDOWN", 0x4F => "RIGHT", 0x50 => "LEFT", 0x51 => "DOWN", 0x52 => "UP",
+        _ => return None,
+    };
+    Some(n.into())
+}
+
 pub fn char_to_key(c: char) -> Result<(u8, u8)> {
     const SHIFTED: &str = "!@#$%^&*()_+{}|:\"~<>?";
     const BASE: &str = "1234567890-=[]\\;'`,./";
@@ -553,6 +569,8 @@ pub struct InputHub {
     /// When an agent last asked for anything: what it holds is let go when it stays away.
     agent_at: Mutex<Instant>,
     logs: LogHub,
+    /// What the person plays, while a test is being recorded (crate::record).
+    recording: Mutex<Option<crate::record::Recording>>,
     /// The page (socket number) that last left something held: only that page going silent or
     /// closing releases the person's input, not another, idle page.
     pub ui_owner: std::sync::atomic::AtomicU64,
@@ -611,6 +629,7 @@ impl InputHub {
             agent_lock: tokio::sync::Mutex::new(()),
             agent_at: Mutex::new(Instant::now()),
             logs,
+            recording: Mutex::new(None),
             ui_owner: 0.into(),
             paused: Mutex::new(None),
             generation: 0.into(),
@@ -649,14 +668,15 @@ impl InputHub {
         // a button held on the console that everything here shows as released.
         static ORDER: Mutex<()> = Mutex::new(());
         let _one = ORDER.lock().unwrap_or_else(|e| e.into_inner());
-        let (pad, kbd, changed, agent) = {
+        let (pad, kbd, changed, agent, ui) = {
             let mut st = self.st.lock().unwrap();
             let (pad, kbd) = Self::merged(&st);
             let changed = pad != st.last_pad;
             if changed || kbd != st.last_kbd { st.last_input = Instant::now(); }
             st.last_pad = pad;
             st.last_kbd = kbd;
-            (pad, kbd, changed, [st.agent.buttons, st.agent.dpad as u32])
+            let ui = crate::record::Held { buttons: st.ui.buttons, dpad: st.ui.dpad, sticks: st.ui.sticks.unwrap_or([CENTER; 4]), mods: st.ui.kbd_mods, keys: st.ui.kbd_keys.clone() };
+            (pad, kbd, changed, [st.agent.buttons, st.agent.dpad as u32], ui)
         };
         if pad != NEUTRAL_PAD || kbd != NEUTRAL_KBD {
             if let Some(why) = self.paused.lock().unwrap().clone() {
@@ -668,7 +688,31 @@ impl InputHub {
         if changed {
             let _ = self.tx.send(Push::Pad { pad, agent });
         }
-        self.backend.send(Msg::State(pad, kbd))
+        let r = self.backend.send(Msg::State(pad, kbd));
+        // (what never reached the console was not played; letting go always counts)
+        if r.is_ok() || ui == Default::default() {
+            if let Some(rec) = self.recording.lock().unwrap().as_mut() { rec.held(ui, self.generation()); }
+        }
+        r
+    }
+
+    fn generation(&self) -> u64 { self.generation.load(std::sync::atomic::Ordering::SeqCst) }
+
+    /// Start recording what the person plays; false: already recording.
+    pub fn record_start(&self) -> bool {
+        let mut r = self.recording.lock().unwrap();
+        if r.is_some() { return false; }
+        *r = Some(crate::record::Recording::new(self.generation()));
+        true
+    }
+    pub fn record_stop(&self) -> Option<crate::record::Recording> { self.recording.lock().unwrap().take() }
+    pub fn record_ms(&self) -> Option<u64> { self.recording.lock().unwrap().as_ref().map(|r| r.ms()) }
+    pub fn record_look(&self, at: u64, lines: Vec<String>) -> bool {
+        self.recording.lock().unwrap().as_mut().map(|r| r.look(at, lines)).is_some()
+    }
+    pub fn record_status(&self) -> Option<Value> {
+        let g = self.generation();
+        self.recording.lock().unwrap().as_mut().map(|r| r.status(g))
     }
 
     /// How long nothing the console is sent has changed.
@@ -725,7 +769,8 @@ impl InputHub {
         if (source == "api" || source == "mcp") && !self.logs.throttled(&format!("agent-active-{source}"), 60.0) {
             self.logs.notify("bench", "info", "An agent is driving", format!("{source}: an agent started driving the console (Block agents in the Controller panel stops it)"));
         }
-        self.logs.add("bench", format!("{source}: {action} {}", pretty.join(" ")));
+        // (a test the person started: its report has every step, and a recorded one has thousands)
+        if source != "test" { self.logs.add("bench", format!("{source}: {action} {}", pretty.join(" "))); }
         let mut evs = self.events.lock().unwrap();
         evs.push_back(ev.clone());
         if evs.len() > 200 {
@@ -735,7 +780,8 @@ impl InputHub {
     }
 
     fn check_agent(&self, source: &str) -> Result<()> {
-        if source != "ui" && self.manual_only.load(std::sync::atomic::Ordering::Relaxed) {
+        // ("test": the person's own test, which presses like an agent but is theirs)
+        if !matches!(source, "ui" | "test") && self.manual_only.load(std::sync::atomic::Ordering::Relaxed) {
             bail!(Locked);
         }
         Ok(())
@@ -896,7 +942,7 @@ impl InputHub {
             let _ = self.flush();
         });
         let r = self.flush();
-        if r.is_ok() { tokio::time::sleep(Duration::from_millis(hold_ms.clamp(16, 2000))).await; }
+        if r.is_ok() { tokio::time::sleep(Duration::from_millis(hold_ms.clamp(16, MAX_HOLD_MS))).await; }
         drop(release);
         r
     }
@@ -956,7 +1002,12 @@ impl InputHub {
             if let Some((mask, v)) = buttons { *mine = (*mine & !mask) | (v & mask & 0x1F); }
             (st.ui_mouse | st.agent_mouse, before)
         };
-        self.backend.send(Msg::Mouse([b as i32, dx.clamp(-4096, 4096), dy.clamp(-4096, 4096), wheel.clamp(-64, 64)]))
+        let (dx, dy, wheel) = (dx.clamp(-4096, 4096), dy.clamp(-4096, 4096), wheel.clamp(-64, 64));
+        self.backend.send(Msg::Mouse([b as i32, dx, dy, wheel]))
+            .inspect(|_| if source == "ui" {
+                let mine = self.st.lock().unwrap().ui_mouse;
+                if let Some(rec) = self.recording.lock().unwrap().as_mut() { rec.mouse(dx, dy, wheel, mine, self.generation()); }
+            })
             .inspect_err(|_| {
                 // A press that wasn't sent isn't down on the console: forget it. A release that
                 // wasn't sent stays released here (the device is neutral after it reconnects).
