@@ -129,7 +129,8 @@ pub async fn run_test(b: &Bench, test: &Value, source: &str, stop_on_fail: bool)
     // all of it before anything is pressed: a typo is told now, not halfway through
     crate::server::check_steps(&steps, ACTIONS)?;
     let _one = b.testing.try_lock().map_err(|_| crate::inputs::Conflict("another test is running: wait for it to finish (two at once would mix their presses)".into()))?;
-    if b.hub.record_status().is_some() { bail!(crate::inputs::Conflict("a test is being recorded: finish the recording first".into())); }
+    // (one that has ended by itself, in a page that was closed, is in nobody's way)
+    if b.hub.record_status().is_some_and(|r| r["ended"].is_null()) { bail!(crate::inputs::Conflict("a test is being recorded: finish the recording first".into())); }
     b.test_stop.store(false, std::sync::atomic::Ordering::SeqCst);
     let now = |n: usize| *b.test_now.lock().unwrap() = Some(json!({"name": name, "id": test["id"], "step": n, "steps": steps.len()}));
     now(0);

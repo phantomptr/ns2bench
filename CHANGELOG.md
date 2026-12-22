@@ -13,6 +13,8 @@ What's new in NS2Bench, written for humans.
 - **Agents** can list and run your saved tests. Only you can record, save or delete them.
 - **Long key presses** sent by agents and tests are held for up to 10 seconds (it was 2).
 
+Tested with a simulated Bridge, gamepad and console picture on macOS, Windows and Linux. **Not tested yet on a real Switch.** Replays come close to your timing but are not frame-perfect. Keys you type while recording are saved in the test, so don't type a password.
+
 
 ## 0.0.39
 
