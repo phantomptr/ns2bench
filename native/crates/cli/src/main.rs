@@ -203,6 +203,16 @@ enum Cmd {
     Sequence { file: String },
     /// Go to a known screen and verify it, e.g. `navigate home`
     Navigate { route: String },
+    /// Move the highlight to the menu item that says this text, by reading the screen
+    Goto {
+        text: String,
+        /// press this button once there, e.g. A
+        #[arg(long)]
+        press: Option<String>,
+        /// treat the text as a regular expression
+        #[arg(long)]
+        regex: bool,
+    },
     /// List known routes and screens
     Routes,
 
@@ -214,6 +224,9 @@ enum Cmd {
         /// run every step even after a failure
         #[arg(long)]
         keep_going: bool,
+        /// also write the results as a JUnit XML file, for CI systems
+        #[arg(long)]
+        junit: Option<std::path::PathBuf>,
     },
     /// Press and watch the screen: did it register, how fast
     Probe {
@@ -552,6 +565,14 @@ async fn run(cli: Cli) -> Res<ExitCode> {
             if raw { pretty(&v) } else { println!("{}", if arrived { "arrived" } else { "did not arrive" }); }
             if !arrived { return Ok(ExitCode::FAILURE); }
         }
+        Cmd::Goto { text, press, regex } => {
+            let mut body = json!({"text": text, "regex": regex});
+            if let Some(p) = press { body["then"] = p.into(); }
+            let v = post(&c, "/api/select", body).await?;
+            if raw { pretty(&v) } else if v["found"] == true { println!("on {:?} after {} moves{}", v["text"].as_str().unwrap_or(""), v["moves"], if v["sure"] == true { "" } else { " (probably: its name just appeared)" }); }
+            else { println!("{}", v["message"].as_str().unwrap_or("not found")); }
+            if v["found"] != true { return Ok(ExitCode::FAILURE); }
+        }
         Cmd::Routes => {
             let v = get(&c, "/api/routes").await?;
             if raw { pretty(&v) } else if let Some(m) = v["routes"].as_object() {
@@ -562,8 +583,9 @@ async fn run(cli: Cli) -> Res<ExitCode> {
             } else { pretty(&v) }
         }
 
-        Cmd::Test { files, keep_going } => {
+        Cmd::Test { files, keep_going, junit } => {
             let mut failed = 0;
+            let mut cases: Vec<String> = vec![];
             for f in files {
                 let test: Value = serde_json::from_str(&std::fs::read_to_string(&f).map_err(|e| format!("{f}: {e}"))?)
                     .map_err(|e| format!("{f}: {e}"))?;
@@ -572,17 +594,23 @@ async fn run(cli: Cli) -> Res<ExitCode> {
                     Ok(r) => r,
                     Err(e) => {
                         failed += 1;
+                        cases.push(junit_case(&f, &json!({"name": f, "passed": false}), &e));
                         if raw { pretty(&json!({"file": f, "passed": false, "error": e})); } else { println!("FAIL  {f}: {e}"); }
                         continue;
                     }
                 };
                 let passed = r["passed"] == true;
                 failed += (!passed) as u32;
+                cases.push(junit_case(&f, &r, ""));
                 if raw { pretty(&r); continue; }
                 println!("{}  {}  ({} s)  {}", if passed { "PASS" } else { "FAIL" }, r["name"].as_str().unwrap_or(""), r["duration_s"], r["dir"].as_str().unwrap_or(""));
                 for s in r["steps"].as_array().into_iter().flatten().filter(|s| s["ok"] != true && s["optional"] != true) {
                     println!("      step {} {}: {}", s["n"], s["step"], s["detail"].as_str().unwrap_or(""));
                 }
+            }
+            if let Some(p) = junit {
+                let xml = format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<testsuite name=\"NS2Bench\" tests=\"{}\" failures=\"{failed}\">\n{}</testsuite>\n", cases.len(), cases.concat());
+                std::fs::write(&p, xml).map_err(|e| format!("{}: {e}", p.display()))?;
             }
             return Ok(if failed > 0 { ExitCode::FAILURE } else { ExitCode::SUCCESS });
         }
@@ -790,6 +818,21 @@ async fn run(cli: Cli) -> Res<ExitCode> {
 
 fn stamp() -> String {
     ns2bench_core::logs::stamp()
+}
+
+/// One test as JUnit sees it.
+fn junit_case(file: &str, r: &Value, error: &str) -> String {
+    let esc = |t: &str| -> String {
+        t.chars().filter(|c| !c.is_control() || matches!(c, '\n' | '\t')).map(|c| match c {
+            '&' => "&amp;".into(), '<' => "&lt;".into(), '>' => "&gt;".into(), '"' => "&quot;".into(), c => c.to_string(),
+        }).collect()
+    };
+    let head = format!("  <testcase classname=\"{}\" name=\"{}\" time=\"{}\"", esc(file), esc(r["name"].as_str().unwrap_or(file)), r["duration_s"].as_f64().unwrap_or(0.0));
+    if r["passed"] == true { return head + "/>\n"; }
+    let bad = r["steps"].as_array().into_iter().flatten().filter(|s| s["ok"] != true && s["optional"] != true)
+        .map(|s| format!("step {}: {} {}", s["n"], s["step"], s["detail"].as_str().unwrap_or(""))).collect::<Vec<_>>();
+    let text = if bad.is_empty() { error.to_string() } else { bad.join("\n") };
+    format!("{head}>\n    <failure message=\"{}\">{}\n{}</failure>\n  </testcase>\n", esc(text.lines().next().unwrap_or("failed")), esc(&text), esc(r["dir"].as_str().unwrap_or("")))
 }
 
 #[tokio::main]

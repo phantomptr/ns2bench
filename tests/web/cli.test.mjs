@@ -250,3 +250,28 @@ test('report: one zip with system, devices, settings without secrets, and logs',
   assert.equal(api.status, 200);
   assert.ok(Buffer.from(await api.arrayBuffer()).toString('latin1').includes('system.txt'));
 });
+
+test('test results as JUnit XML, for CI systems', () => {
+  const [good, bad, xml] = ['good.json', 'bad.json', 'out.xml'].map((n) => join(home, n));
+  writeFileSync(good, JSON.stringify({ name: 'Good & quick', steps: [{ wait_ms: 10 }] }));
+  writeFileSync(bad, JSON.stringify({ name: 'Bad', steps: [{ press: ['A'] }] }));
+  assert.equal(cli('test', good, bad, '--junit', xml).code, 1);
+  const out = readFileSync(xml, 'utf8');
+  assert.match(out, /<testsuite name="NS2Bench" tests="2" failures="1">/);
+  assert.match(out, /name="Good &amp; quick" time="[\d.]+"\/>/);
+  assert.match(out, /<failure message="step 1: /);
+});
+
+test('a number as the API token, long waits and lists that are no test are told, not ignored', async () => {
+  const post = async (body) => { const r = await fetch(`${URL}/api/test`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); return [r.status, await r.text()]; };
+  assert.deepEqual((await post({ test: { steps: [{ wait_ms: 999999 }] } })).map((x) => String(x).slice(0, 40)), ['400', 'step 1: wait_ms is at most 300000']);
+  mkdirSync(join(home, '.ns2bench', 'tests'), { recursive: true });
+  writeFileSync(join(home, '.ns2bench', 'tests', 'list.json'), '[{"press":["A"]}]');
+  const [status, text] = await post({ id: 'list' });
+  assert.equal(status, 400);
+  assert.match(text, /is not a test/);
+  // an agent's own steps don't count as a run of the person's test
+  await post({ id: 'example-all-buttons', test: { name: 'mine', steps: [{ wait_ms: 1 }] } });
+  const { reports } = await (await fetch(`${URL}/api/reports`)).json();
+  assert.equal(reports.find((r) => r.test === 'mine').id, null);
+});

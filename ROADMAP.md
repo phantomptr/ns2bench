@@ -18,10 +18,9 @@ are welcome on [GitHub](https://github.com/phantomptr/ns2bench/issues/new/choose
 
 ## Agents
 
-- **Richer MCP tools.** "Find and select this text on screen", "scroll until", "compare with
-  the last screenshot", and a tool that returns the screen as text plus element positions.
-- **Agent sessions.** Record an agent's run (prompts, actions, screenshots) as a replayable
-  test and a shareable report.
+- **Richer MCP tools.** "Compare with the last screenshot", and a tool that returns the screen as text plus element
+  positions.
+- **A learned menu map.** Remember which button leads where, and find the way to any screen seen before.
 - **Safety rails.** Per-agent allow-lists of buttons and routes, rate limits, and a time box
   after which agent input stops automatically.
 

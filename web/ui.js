@@ -62,7 +62,9 @@ export function ask({ title, body = '', confirm = t('Continue'), destructive = f
   ok.textContent = confirm;
   ok.className = destructive ? 'danger' : 'primary';
   return new Promise((resolve) => {
-    const done = (v) => { d.close(); resolve(v); };
+    const done = (v) => { resolve(v); d.close(); };
+    // (browsers let a dialog refuse Esc only so often, then close it anyway: that is a no)
+    d.onclose = () => resolve(false);
     ok.onclick = () => done(true);
     cancel.onclick = () => done(false);
     d.oncancel = (e) => { e.preventDefault(); done(false); };

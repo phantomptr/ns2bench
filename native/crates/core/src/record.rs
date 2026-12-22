@@ -193,7 +193,7 @@ fn events(items: &[(u64, Item)], end: u64) -> Vec<(u64, Ev)> {
 }
 
 /// A line worth looking for: the longest that is mostly letters (not a clock or a battery level).
-fn best_line(lines: &[String]) -> String {
+pub fn best_line(lines: &[String]) -> String {
     let letters = |s: &str| s.chars().filter(|c| c.is_alphabetic()).count();
     lines.iter().filter(|l| l.chars().count() <= 60 && letters(l) * 2 > l.chars().count())
         .max_by_key(|l| letters(l)).or(lines.first()).cloned().unwrap_or_default()

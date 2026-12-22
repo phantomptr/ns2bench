@@ -54,6 +54,8 @@ pub fn routes(r: Router<S>) -> Router<S> {
         .route("/api/tests/delete", post(delete_test))
         .route("/api/test/stop", post(stop))
         .route("/api/record", post(record))
+        .route("/api/agent_run", post(agent_run))
+        .route("/api/crash_catcher", post(crash_catcher))
         .route("/api/reports/{name}", get(report))
         .route("/api/reports/delete", post(delete_report))
         .route("/reports/{name}/{file}", get(report_file))
@@ -132,8 +134,8 @@ async fn record(State(b): State<S>, h: HeaderMap, Json(v): Json<Value>) -> R<Jso
     match v["action"].as_str() {
         Some("start") => {
             b.check_input_target()?;
-            if !b.hub.backend.status.lock().unwrap().connected { return Err(ApiError(StatusCode::CONFLICT, "The Bridge isn't connected, so there is nothing to record yet.".into())); }
-            if b.test_now.lock().unwrap().is_some() { return Err(ApiError(StatusCode::CONFLICT, "a test is running: wait for it to finish, or stop it".into())); }
+            if !b.hub.backend.status.lock().unwrap().connected { return Err(ApiError(StatusCode::CONFLICT, "The Bridge isn’t connected, so there is nothing to record yet.".into())); }
+            if b.test_now.lock().unwrap().is_some() { return Err(ApiError(StatusCode::CONFLICT, "Another test is running: wait for it to finish, or stop it.".into())); }
             if !b.hub.record_start() { return Err(ApiError(StatusCode::CONFLICT, "a recording is already running".into())); }
             b.logs.add("bench", "recording a test: started");
             Ok(Json(json!({"ok": true})))
@@ -153,6 +155,33 @@ async fn record(State(b): State<S>, h: HeaderMap, Json(v): Json<Value>) -> R<Jso
         }
         _ => Err(bad("action is start, check, stop or cancel")),
     }
+}
+
+/// What agents did last, as the steps of a test: {"action": "get" | "clear"}. For the page only: it
+/// can hold what an agent typed.
+async fn agent_run(State(b): State<S>, h: HeaderMap, Json(v): Json<Value>) -> R<Json<Value>> {
+    page_only(&h)?;
+    if v["action"] == "clear" { b.agent_run.lock().unwrap().clear(); return Ok(Json(json!({"ok": true}))); }
+    let mut steps = b.agent_run.lock().unwrap().steps();
+    if steps.is_empty() { return Err(ApiError(StatusCode::CONFLICT, "No agent has done anything on the console yet.".into())); }
+    // what is on the screen now is probably what the agent was after: offered as the last check
+    let mut checks = vec![];
+    if let Ok(lines) = b.read_screen(None, false).await {
+        let lines: Vec<String> = lines.into_iter().map(|l| l.text.trim().to_string()).filter(|t| t.chars().count() > 1).take(60).collect();
+        if !lines.is_empty() {
+            steps.push(json!({"expect_text": crate::record::best_line(&lines), "timeout_ms": 10_000}));
+            checks.push(json!({"step": steps.len() - 1, "lines": lines}));
+        }
+    }
+    Ok(Json(json!({"steps": steps, "checks": checks})))
+}
+
+async fn crash_catcher(State(b): State<S>, h: HeaderMap, Json(v): Json<Value>) -> R<Json<Value>> {
+    page_only(&h)?;
+    let on = v["on"].as_bool().ok_or_else(|| bad("on is true or false"))?;
+    crate::crash::save(on).map_err(|e| bad(e.to_string()))?;
+    b.crash_catcher.store(on, std::sync::atomic::Ordering::Relaxed);
+    Ok(Json(json!({"on": on})))
 }
 
 fn report_dir(name: &str) -> R<PathBuf> {

@@ -123,11 +123,11 @@ The MCP server is part of the running engine, so keep NS2Bench open while the ag
 
 Clients that start the server themselves can use the stdio form instead (the same `ns2bench` binary, also inside the desktop app): `ns2bench mcp`, for example `claude mcp add ns2bench -- /path/to/ns2bench mcp`.
 
-Tools (37):
+Tools (40):
 - **See:** `screenshot` (with `region` to crop/zoom), `read_screen` (OCR with positions), `find_text` (every match with its box), `wait_for_text`, `wait_for_screen` (until the screen changes, or until it settles), `where_am_i`, `wait`
-- **Drive:** `press`, `hold`, `release`, `stick`, `key`, `type_text`, `mouse_move` (with `buttons` to drag), `mouse_click`, `scroll`, `sequence`, `navigate`, `list_routes`, `usb_mode`, `probe` (press and measure the reaction)
+- **Drive:** `press`, `hold`, `release`, `stick`, `key`, `type_text`, `mouse_move` (with `buttons` to drag), `mouse_click`, `scroll`, `sequence`, `navigate`, `go_to_text` (move to a menu item by what it says), `list_routes`, `usb_mode`, `probe` (press and measure the reaction)
 - **Check and debug:** `health` (ready to drive? what to fix), `status`, `doctor`, `logs` (with `level` and `after`), `events` (who pressed what), `diagnostics`, `video_info`
-- **Record and test:** `save_clip`, `list_clips`, `list_tests`, `run_test`, `list_reports`
+- **Record and test:** `save_clip`, `list_clips`, `list_tests`, `run_test`, `stop_test`, `list_reports`, `read_report`
 - **Control:** `block_agents` (only the person at the bench can undo it), `screen_log`, `power` (wake, sleep, power button)
 - **Consoles:** `list_consoles` (names, models, pictures, where the controller is). Every other tool takes an optional `console` (id or name)
 
@@ -161,6 +161,7 @@ HTTP (JSON, `127.0.0.1:7630`; binding elsewhere requires `server.token`):
 | `GET /api/consoles` · `POST /api/consoles {"action": "add"\|"update"\|"remove"\|"controller", ...}` | the consoles (id, name, model, colour, network address, capture settings, picture state) and `controller_on`; changes from the page only |
 | `GET /api/ocr?region=x,y,w,h&fast=1` · `GET /api/find_text?text=Settings` · `POST /api/wait_text` | read screen text; where a text is; wait for text to appear or go |
 | `GET /api/where` · `GET /api/routes` · `POST /api/navigate` | which screen; known routes; go somewhere and verify |
+| `POST /api/select` `{"text": "Controllers", "then": "A"}` | move the highlight to the item that says this, by reading the screen, then press a button (`then`, optional). Also `regex`, `direction` (where to look first) and `max` moves. Answers `found`, `sure`, `moves` |
 | `POST /api/test` `{"id": "…"}` or `{"test": {…}}` · `POST /api/test/stop` | run a saved test, or the one sent; stop the running one (see *Testing the console*) |
 | `GET /api/tests` · `GET /api/tests/{id}` | the saved tests and the examples; one test. Saving, deleting and recording (`POST /api/tests`, `/api/tests/delete`, `/api/record`) are for the page only |
 | `POST /api/clip` · `GET /api/clips` · `GET /clips/{name}` · `GET /api/reports` | save the last N seconds of video; list and download clips; list test reports. `GET /api/reports/{name}` is one report, `GET /reports/{name}/{file}` its screenshots, clip and log; deleting is for the page only |
@@ -182,6 +183,10 @@ Buttons: `A B X Y L R ZL ZR PLUS MINUS HOME CAPTURE LSTICK RSTICK UP DOWN LEFT R
 - **Record a test:** play, and NS2Bench notes every button, stick, key and mouse move with its timing (up to five minutes). **Check this screen** notes the text on the screen at that moment; when you finish, you pick the line the test should look for. Remove steps, add checks, or edit the steps as JSON before saving. Keys you type are saved as they are, so don't type a password while recording.
 - **Run, stop and look:** a bar above the picture shows the step it is at. Each result has the failed step, its screenshot and the clip of the moments before.
 - **Replaying is not exact to the frame.** Presses come very close to their recorded timing, and a stick's path is noted about ten times a second: good for menus and most apps, not for frame-perfect play. Checks make a test wait for a slow screen.
+- **Make a test of what the agent did** turns the last run of an agent into a test: the same steps, without the agent. Between steps it waits for the picture to come to rest.
+- **Catch crashes** (on by default, under Results) watches for error screens: an error code like 2168-0002, or an English message that the software closed. It saves the last 30 seconds, the screen, its text and the last inputs as a result, and tells you when buttons are pressed but nothing moves or sounds for 20 seconds. It needs text recognition.
+- NS2Bench keeps the newest 500 results, at most 5 GB; older ones are deleted. Clips you saved are never deleted by itself.
+- Your own test has the controller to itself: agents wait until it is over, and **Block agents** is not about it.
 - Saved tests are files in `~/.ns2bench/tests/`; **Export** and **Import a file** move them between computers, and agents run them with `list_tests` and `run_test {"id": …}`.
 
 A test is a JSON file of steps; the bench runs it and writes a report (pass/fail per step, screenshots, the screen text and a video clip of the moments before any failure, plus every log line from the run) to `~/.ns2bench/reports/`:
@@ -194,9 +199,11 @@ A test is a JSON file of steps; the bench runs it and writes a report (pass/fail
 
 ```sh
 ns2bench test examples/tests/settings-smoke.json             # also POST /api/test, MCP run_test
+ns2bench test tests/*.json --junit results.xml               # for CI systems
+ns2bench goto "Controllers" --press A                        # also POST /api/select, MCP go_to_text
 ```
 
-Steps: `press/hold/release/stick/key/type/mouse/click/wait_ms`, `navigate`, `ensure`, `expect_screen`, `expect_text` (`"regex": true`), `wait_text`, `expect_gone`, `screenshot`, `probe`, `note`. A step does one thing; add `"wait_ms"` to wait after it, and `"optional": true` if it may fail without failing the test. The whole test is checked before anything is pressed, and one test runs at a time (`409` for a second one). Screens and routes come from a **console profile** (`profiles/switch2.json`, overridable in `~/.ns2bench/profiles/`): routes find HOME icons by their label, start by waking the screen, and verify where they land. They read the screen, so they need the console's language set to English; presses, screenshots and your own text checks work in any language.
+Steps: `press/hold/release/stick/key/type/mouse/click/wait_ms`, `navigate`, `ensure`, `expect_screen`, `expect_text` (`"regex": true`), `wait_text`, `expect_gone`, `select` (go to the item that says this; `"then": "A"` presses it), `wait_screen` (`"stable"` or `"change"`), `screenshot`, `probe`, `note`, and `key_down`/`key_up` to hold a key. A wait is at most 5 minutes, a press at most 10 seconds (longer: `hold`, `wait_ms`, `release`). A step does one thing; add `"wait_ms"` to wait after it, and `"optional": true` if it may fail without failing the test. The whole test is checked before anything is pressed, and one test runs at a time (`409` for a second one). Screens and routes come from a **console profile** (`profiles/switch2.json`, overridable in `~/.ns2bench/profiles/`): routes find HOME icons by their label, start by waking the screen, and verify where they land. They read the screen, so they need the console's language set to English; presses, screenshots and your own text checks work in any language.
 
 ## Recorder and doctor
 

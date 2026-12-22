@@ -45,6 +45,7 @@ export const SCALES = [0.7, 0.8, 0.9, 1, 1.1, 1.25, 1.4];
 export function applyScale(scale) {
   scale = SCALES.includes(Number(scale)) ? Number(scale) : 1;
   document.documentElement.style.zoom = scale === 1 ? '' : String(scale);
+  document.documentElement.style.setProperty('--zoom', String(scale));
   store.set('scale', String(scale));
   for (const b of document.querySelectorAll('[data-scale]')) b.setAttribute('aria-pressed', String(Number(b.dataset.scale) === scale));
 }

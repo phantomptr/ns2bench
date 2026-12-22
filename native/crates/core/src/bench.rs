@@ -33,6 +33,10 @@ pub struct Bench {
     pub test_now: Mutex<Option<Value>>,
     /// Someone asked for the running test to stop.
     pub test_stop: AtomicBool,
+    /// What agents did, to make a test of (crate::agentrun).
+    pub agent_run: Mutex<crate::agentrun::AgentRun>,
+    /// Watch for error screens (crate::crash).
+    pub crash_catcher: AtomicBool,
     pub calibration: Mutex<Value>,
     pub ext: crate::features::Ext,
     started: Instant,
@@ -91,7 +95,7 @@ impl Bench {
             ext: crate::features::Ext::new(&cfg),
             consoles: RwLock::new(consoles), controller_on: Mutex::new(controller_on), changes: Mutex::new(()), detecting: false.into(),
             cfg, logs, hub,
-            active_operations: 0.into(), testing: Default::default(), test_now: Mutex::new(None), test_stop: false.into(), screen_log: screen_log.into(), calibration: Mutex::new(calibration), started: Instant::now(),
+            active_operations: 0.into(), testing: Default::default(), test_now: Mutex::new(None), test_stop: false.into(), agent_run: Mutex::default(), crash_catcher: crate::crash::load().into(), screen_log: screen_log.into(), calibration: Mutex::new(calibration), started: Instant::now(),
         });
         let h = bench.hub.clone();
         // After every connect and every finished mode switch: what is held is sent again, and
@@ -544,6 +548,11 @@ impl Bench {
         }).collect()
     }
 
+    /// An agent did this (and it worked): remembered for "make a test of it".
+    pub fn agent_did(&self, who: &str, step: Value) {
+        if matches!(who, "api" | "mcp") { self.agent_run.lock().unwrap().add(step); }
+    }
+
     pub fn status(&self) -> Value {
         let target = self.target().ok();
         // (as the engine sees it: with one console the controller is that console's)
@@ -561,6 +570,8 @@ impl Bench {
             "power": {"cec": target.as_ref().is_some_and(|c| crate::power::ways(&c.id, self.list().len()).0)},
             "test": *self.test_now.lock().unwrap(),
             "recording": self.hub.record_status(),
+            "agent_steps": self.agent_run.lock().unwrap().len(),
+            "crash_catcher": self.crash_catcher.load(std::sync::atomic::Ordering::Relaxed),
             "last_run_unclean": crate::report::unclean_previous_exists(),
             "console": target.as_ref().map(|c| c.id.clone()),
             "consoles": self.infos(on.as_deref()),

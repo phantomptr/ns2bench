@@ -8,7 +8,7 @@ const $ = (s) => document.querySelector(s);
 const dialog = $('#library'), bar = $('#run-bar'), video = $('#clip-video');
 let mine = true;                 // this page is the person at the bench: it may record, save and delete
 let draft = null;                // what the editor holds: {id, test, lines: Map(step -> screen lines), dirty}
-let recording = false, running = false;
+let recording = false, running = false, finishing = false;
 
 const el = (tag, props = {}, ...kids) => {
   const e = Object.assign(document.createElement(tag), props);
@@ -16,6 +16,10 @@ const el = (tag, props = {}, ...kids) => {
   return e;
 };
 const own = (e) => { e.dataset.noI18n = ''; return e; };      // a name or other text of the person's
+// What the engine answers here, for the translations (scripts/i18n.mjs reads this list).
+export const ENGINE_SAYS = ['The Bridge isn’t connected, so there is nothing to record yet.', 'No text was found on the screen, so there is nothing to check here.',
+  'The recording had already ended, so this screen is not in it.', 'No agent has done anything on the console yet.',
+  'Another test is running: wait for it to finish, or stop it.', 'A test is being recorded: finish the recording first.'];
 const fail = (e) => toast(t(e.message || String(e)), 'error');
 function run(fn) { return async (ev) => { try { await fn(ev); } catch (e) { fail(e); } }; }
 const button = (label, onclick, className = '') => el('button', { type: 'button', textContent: label, className, onclick: run(onclick) });
@@ -44,8 +48,13 @@ async function leave() {
   draft = null;
   return true;
 }
+/** A test in the editor that isn't saved yet (the page must not reload over it). */
+export const unsaved = () => !!draft?.dirty;
+addEventListener('beforeunload', (e) => { if (unsaved()) e.preventDefault(); });
 const LOAD = { tests: loadTests, results: loadResults, clips: loadClips };
 async function open(view = 'tests') {
+  // (whatever closed the dialog over an unsaved test: that comes back first)
+  if (draft?.dirty && !dialog.open) { show('edit'); return; }
   if (!await leave()) return;
   show(view);
   await LOAD[view]();
@@ -53,7 +62,9 @@ async function open(view = 'tests') {
 $('#btn-tests').onclick = run(() => open());
 $('#library-close').onclick = run(async () => { if (await leave()) dialog.close(); });
 dialog.addEventListener('cancel', (e) => { if (e.target !== dialog) return; e.preventDefault(); $('#library-close').click(); });
-dialog.addEventListener('close', () => { for (const v of dialog.querySelectorAll('video')) v.pause(); });
+// Browsers let a page refuse Esc only so often, then close the dialog anyway: an unsaved test
+// comes straight back. (Closed on purpose, there is no unsaved draft any more.)
+dialog.addEventListener('close', () => { if (draft?.dirty) { $('#confirm').close(); show('edit'); } for (const v of dialog.querySelectorAll('video')) v.pause(); });
 dialog.addEventListener('keydown', (e) => e.stopPropagation());
 for (const b of dialog.querySelectorAll('[data-lib]')) b.onclick = run(() => open(b.dataset.lib));
 document.addEventListener('ns2bench:tests', run((e) => open(e.detail || 'tests')));
@@ -63,7 +74,7 @@ function fill(list, items, none) {
   if (!items.length) list.append(el('li', { className: 'hint', textContent: none }));
 }
 function badge(r) {
-  const [sign, word, cls] = r.stopped ? ['–', t('Stopped'), ''] : r.passed ? ['✓', t('Passed'), 'ok'] : ['✕', t('Failed'), 'bad'];
+  const [sign, word, cls] = r.crash ? ['!', t('Crash'), 'bad'] : r.stopped ? ['–', t('Stopped'), ''] : r.passed ? ['✓', t('Passed'), 'ok'] : ['✕', t('Failed'), 'bad'];
   return el('span', { className: `lib-mark ${cls}`, textContent: `${sign} ${word}` });
 }
 
@@ -93,7 +104,32 @@ async function loadTests() {
           await loadTests();
         })));
   }), '');
+  $('#test-all').hidden = !mine || tests.filter((x) => x.steps && !x.example).length < 2;
 }
+
+$('#test-agent').onclick = run(async () => {
+  const r = await api('/api/agent_run', {});
+  edit({ test: { name: '', steps: r.steps }, checks: r.checks, dirty: true });
+});
+$('#test-all').onclick = run(async () => {
+  if (running) throw new Error(t('A test is already running.'));
+  const { tests } = await api('/api/tests');
+  const all = tests.filter((x) => x.steps && !x.example);
+  dialog.close();
+  running = true;
+  let passed = 0, done = 0, stopped = false;
+  try {
+    for (const x of all) {
+      drawBar({ test: { name: x.name, step: 0, steps: x.steps } });
+      const r = await api('/api/test', { id: x.id });
+      done++;
+      passed += r.passed;
+      if (r.stopped) { stopped = true; break; }        // (Stop is about all of them)
+    }
+  } finally { running = false; drawBar({}); }
+  toast(`${t('Tests passed:')} ${passed}/${all.length}`, passed === all.length ? 'ok' : stopped ? 'info' : 'error', { label: t('See the results'), run: run(() => open('results')) });
+});
+$('#crash-catcher').onchange = run((e) => api('/api/crash_catcher', { on: e.target.checked }));
 
 async function runTest(x) {
   if (running) throw new Error(t('A test is already running.'));
@@ -140,8 +176,9 @@ $('#run-check').onclick = run(async () => {
 });
 $('#run-stop').onclick = run(async () => {
   if (!recording) { await api('/api/test/stop', {}); return; }
-  const r = await api('/api/record', { action: 'stop' });
-  recording = false;
+  finishing = true;
+  let r;
+  try { r = await api('/api/record', { action: 'stop' }); } finally { recording = false; setTimeout(() => { finishing = false; }, 1500); }
   drawBar({});
   if (!r.steps.length) { toast(t('Nothing was recorded: no button was pressed.'), 'warn'); return; }
   if (document.fullscreenElement) await document.exitFullscreen().catch(() => {});
@@ -149,13 +186,15 @@ $('#run-stop').onclick = run(async () => {
 });
 $('#run-cancel').onclick = run(async () => {
   if (!await sure(t('Throw this recording away?'), '', t('Throw away'))) return;
-  await api('/api/record', { action: 'cancel' });
-  recording = false;
+  finishing = true;
+  try { await api('/api/record', { action: 'cancel' }); } finally { recording = false; setTimeout(() => { finishing = false; }, 1500); }
   drawBar({});
 });
 
 function drawBar({ test, recording: rec }) {
   bar.hidden = !test && !rec;
+  const said = rec ? t('Recording') : test ? `${t('Testing:')} ${test.name}` : '';
+  if ($('#run-said').textContent !== said) $('#run-said').textContent = said;
   if (bar.hidden) return;
   bar.classList.toggle('rec', !!rec);
   $('#run-check').hidden = !rec || !mine || !!rec.ended;
@@ -175,7 +214,11 @@ function drawBar({ test, recording: rec }) {
 export function updateTests(s, drive) {
   mine = drive;
   $('#test-record').hidden = $('#test-import').hidden = !mine;
+  if (recording && !s.recording && !finishing) toast(t('The recording is gone: NS2Bench restarted, or another window ended it.'), 'warn');
   recording = !!s.recording;
+  $('#test-agent').hidden = !mine || !s.agent_steps;
+  if (document.activeElement !== $('#crash-catcher')) $('#crash-catcher').checked = !!s.crash_catcher;
+  $('#crash-catcher').disabled = !mine;
   if (s.test || s.recording || !running) drawBar(s);
 }
 // In fullscreen only the console is shown: the bar goes with it.
@@ -190,15 +233,21 @@ const isStart = (s) => s?.note === START;
 const checkOf = (s) => ['expect_text', 'wait_text', 'expect_gone'].find((k) => k in s);
 const names = (v) => [].concat(v).join(' + ');
 
-function describe(s) {
-  const wait = s.wait_ms ? ` · ${t('then wait')} ${seconds(s.wait_ms)}` : '';
+function describe(s, waits = true) {
+  const wait = waits && s.wait_ms ? ` · ${t('then wait')} ${seconds(s.wait_ms)}` : '';
   const held = s.hold_ms ? ` · ${seconds(s.hold_ms)}` : '';
   if (s.press) return `${t('Press')} ${names(s.press)}${held}${wait}`;
   if (s.hold) return `${t('Hold')} ${names(s.hold)}${wait}`;
   if ('release' in s) return `${t('Let go')} ${names(s.release ?? [])}${wait}`;
   if (typeof s.stick === 'string') return `${/^l/i.test(s.stick) ? t('Left stick') : t('Right stick')} ${s.x ?? 0}, ${s.y ?? 0}${wait}`;
   if (s.key) return `${t('Key')} ${names([...[].concat(s.modifiers ?? []), s.key])}${held}${wait}`;
-  if (s.mouse) return `${t('Mouse')} ${s.mouse.dx || 0}, ${s.mouse.dy || 0}${wait}`;
+  if (s.mouse) return `${s.mouse.buttons ? t('Mouse button down') : t('Mouse')} ${s.mouse.dx || 0}, ${s.mouse.dy || 0}${wait}`;
+  if (s.key_down) return `${t('Hold')} ${s.key_down}${wait}`;
+  if (s.key_up) return `${t('Let go')} ${s.key_up}${wait}`;
+  if (s.click) return `${t('Mouse click')} ${s.click}${wait}`;
+  if (typeof s.type === 'string') return `${t('Type')} ${s.type}${wait}`;
+  if (s.select) return `${t('Go to the item')} “${s.select}”${s.then ? ` · ${t('Press')} ${s.then}` : ''}`;
+  if (s.wait_screen) return s.wait_screen === 'stable' ? t('Wait until the screen stops moving') : t('Wait until the screen changes');
   if (checkOf(s)) return `${checkOf(s) === 'expect_gone' ? t('The screen no longer shows') : t('The screen shows')} “${s[checkOf(s)]}”`;
   if (s.navigate || s.ensure) return `${t('Go to')} ${s.navigate || s.ensure}`;
   if ('screenshot' in s) return t('Screenshot');
@@ -211,7 +260,8 @@ function describe(s) {
 function rows(steps) {
   const out = [];
   for (const s of steps) {
-    const kind = s.stick ? 'stick' : s.mouse ? 'mouse' : '';
+    // (a mouse button going down or up is a row of its own, to be seen and removed alone)
+    const kind = s.stick ? 'stick' : s.mouse ? `mouse${s.mouse.buttons || 0}` : '';
     const last = out.at(-1);
     if (kind && last?.kind === kind) last.steps.push(s); else out.push({ kind, steps: [s] });
   }
@@ -225,6 +275,7 @@ function edit({ id = null, test, checks = [], dirty = false }) {
   $('#test-name').value = test.name || '';
   $('#test-home').checked = isStart(test.steps[0]);
   $('#test-json').open = false;
+  typed = false;
   show('edit');
   drawSteps();
   $('#test-name').focus();
@@ -242,6 +293,25 @@ function checkRow(s, key) {
   }
   return el('div', { className: 'lib-check' }, el('span', { textContent: key === 'expect_gone' ? t('The screen no longer shows') : t('The screen shows') }), input, pick);
 }
+/** Take steps out; the pause after them stays, or everything that follows would come too early. */
+function dropSteps(gone) {
+  const all = draft.test.steps;
+  for (const s of gone) {
+    const i = all.indexOf(s), before = all[i - 1];
+    if (i < 0) continue;
+    if (before && s.wait_ms && !isStart(before)) before.wait_ms = Math.min(300000, (before.wait_ms || 0) + s.wait_ms);
+    all.splice(i, 1);
+  }
+}
+function waitField(s) {
+  const input = own(el('input', { type: 'number', min: 0, max: 300, step: 0.1, value: (s.wait_ms || 0) / 1000, ariaLabel: t('Seconds to wait after this step') }));
+  input.oninput = () => {
+    const ms = Math.round(Math.max(0, Math.min(300, Number(input.value) || 0)) * 1000);
+    if (ms) s.wait_ms = ms; else delete s.wait_ms;
+    draft.dirty = true;
+  };
+  return el('label', { className: 'lib-wait' }, el('span', { textContent: t('then wait') }), input, 's');
+}
 function drawSteps() {
   const box = $('#test-steps');
   const all = rows(draft.test.steps.filter((s) => !isStart(s)));
@@ -249,31 +319,36 @@ function drawSteps() {
     const s = r.steps[0], key = r.steps.length === 1 && checkOf(s);
     const ms = r.steps.reduce((n, x) => n + (x.wait_ms || 0), 0);
     const what = key ? checkRow(s, key)
-      : el('span', { textContent: r.steps.length > 1 ? `${r.kind === 'stick' ? t('Moving a stick') : t('Moving the mouse')} · ${seconds(ms)}` : describe(s) });
+      : el('span', { textContent: r.steps.length > 1 ? `${r.kind === 'stick' ? t('Moving a stick') : r.kind === 'mouse0' ? t('Moving the mouse') : t('Dragging with the mouse')} · ${seconds(ms)}` : describe(s, false) });
     const remove = el('button', { type: 'button', className: 'lib-x', textContent: '×', title: t('Remove this step'), ariaLabel: t('Remove this step') });
     remove.onclick = () => {
-      const gone = new Set(r.steps);
-      draft.test.steps = draft.test.steps.filter((x) => !gone.has(x));
+      dropSteps(r.steps);
       draft.dirty = true;
       drawSteps();
       box.children[Math.min(i, box.children.length - 1)]?.querySelector('.lib-x')?.focus();
     };
-    return el('li', { className: key ? 'check' : '' }, what, remove);
+    return el('li', { className: key ? 'check' : '' }, what, r.steps.length === 1 && waitField(s), remove);
   }));
   if (all.length > MOST_ROWS) box.append(el('li', { className: 'hint', textContent: `${t('More steps, not shown:')} ${all.length - MOST_ROWS}` }));
   drawJson();
 }
-function drawJson() { if ($('#test-json').open && draft) $('#test-text').value = JSON.stringify(draft.test.steps, null, 1); }
+function drawJson() { if (!typed && $('#test-json').open && draft) $('#test-text').value = JSON.stringify(draft.test.steps, null, 1); }
 $('#test-json').ontoggle = drawJson;
-$('#test-text').onchange = run(() => {
+let typed = false;                 // the JSON box has something the steps don't have yet
+$('#test-text').oninput = () => { typed = true; draft.dirty = true; };
+function takeJson() {
+  if (!typed) return;
   let steps;
   try { steps = JSON.parse($('#test-text').value); } catch (e) { throw new Error(`${t('This is not valid JSON:')} ${e.message}`); }
   if (!Array.isArray(steps) || !steps.every((s) => s && typeof s === 'object')) throw new Error(t('The steps must be a list.'));
+  typed = false;
   Object.assign(draft, { dirty: true, lines: new Map() });
   draft.test.steps = steps;
   $('#test-home').checked = isStart(steps[0]);
   drawSteps();
-});
+}
+// (a moment later: the list changes its size, and a click on Save that left this box would miss)
+$('#test-text').onchange = () => setTimeout(run(() => { if (draft && !$('[data-view="edit"]').hidden) takeJson(); }), 300);
 $('#test-name').oninput = () => { draft.dirty = true; };
 $('#test-home').onchange = (e) => {
   draft.dirty = true;
@@ -288,16 +363,20 @@ $('#test-add-check').onclick = () => {
   $('#test-steps').lastElementChild.querySelector('input')?.focus();
 };
 $('#test-back').onclick = run(() => open('tests'));
-$('#test-save').onclick = run(async () => {
+async function saveTest() {
+  takeJson();
   const name = $('#test-name').value.trim();
   if (!name) { $('#test-name').focus(); throw new Error(t('Give the test a name first.')); }
   // (a check left empty checks nothing)
-  const steps = draft.test.steps.filter((s) => { const k = checkOf(s); return !k || String(s[k]).trim(); });
-  await api('/api/tests', { ...(draft.id ? { id: draft.id } : {}), test: { ...draft.test, name, steps } });
+  dropSteps(draft.test.steps.filter((s) => { const k = checkOf(s); return k && !String(s[k]).trim(); }));
+  const { steps } = draft.test;
+  const { id } = await api('/api/tests', { ...(draft.id ? { id: draft.id } : {}), test: { ...draft.test, name } });
   draft = null;
   toast(t('Test saved.'), 'ok');
-  await open('tests');
-});
+  return { id, name, steps: steps.length };
+}
+$('#test-save').onclick = run(async () => { await saveTest(); await open('tests'); });
+$('#test-save-run').onclick = run(async () => runTest(await saveTest()));
 
 // ------------------------------------------------------------ results
 async function loadResults() {
@@ -316,14 +395,15 @@ async function openResult(name) {
   const telling = steps.filter((s) => !s.ok || checkOf(s.step) || s.step.expect_screen || s.step.navigate || s.step.ensure || s.step.probe);
   const line = (s) => el('li', { className: s.ok ? '' : s.optional ? 'hint' : 'failed' },
     el('span', { textContent: `${s.n}. ${s.ok ? '✓' : '✕'} ${describe(s.step)}` }), !s.ok && s.detail && own(el('small', { textContent: s.detail })));
-  const all = el('details', {}, el('summary', { textContent: t('All steps') }));
+  const all = el('details', {}, el('summary', { textContent: r.crash ? t('The last inputs') : t('All steps') }));
   all.ontoggle = () => { if (all.children.length === 1) all.append(el('ol', { className: 'lib-steps' }, ...steps.slice(0, 2000).map(line))); };
   $('#lib-result').replaceChildren(...[
     el('div', { className: 'lib-title' }, badge(r), own(el('h3', { textContent: r.name }))),
-    el('p', { className: 'hint', textContent: `${when(r.at)} · ${seconds((r.duration_s || 0) * 1000)} · ${t('Steps run:')} ${steps.length}/${r.total ?? steps.length}` }),
+    el('p', { className: 'hint', textContent: `${when(r.at)}${r.crash ? '' : ` · ${seconds((r.duration_s || 0) * 1000)} · ${t('Steps run:')} ${steps.length}/${r.total ?? steps.length}`}` }),
+    r.text && own(el('pre', { textContent: r.text })),
     telling.length && el('ol', { className: 'lib-steps' }, ...telling.slice(0, 200).map(line)),
     ...files.filter((f) => f.endsWith('.mp4')).map((f) => el('figure', {},
-      el('video', { src: file(f), controls: true, preload: 'metadata', playsInline: true, onerror: cannotPlay }), el('figcaption', { textContent: t('The moments before it failed') }))),
+      el('video', { src: file(f), controls: true, preload: 'metadata', playsInline: true, onerror: cannotPlay }), el('figcaption', { textContent: r.crash ? t('The 30 seconds before the error') : t('The moments before it failed') }))),
     el('div', { className: 'lib-shots' }, ...files.filter((f) => f.endsWith('.jpg')).map((f) => own(el('figure', {},
       el('img', { src: file(f), loading: 'lazy', alt: f }), el('figcaption', { textContent: f }))))),
     all,

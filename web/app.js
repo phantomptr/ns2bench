@@ -9,7 +9,7 @@ import { startLive } from './live.js';
 import { toast } from './ui.js';
 import { inputBlock, mountConsoles, updateConsoles, viewed } from './consoles.js';
 import { updatePanel } from './panel.js';
-import { updateTests } from './tests.js';
+import { unsaved, updateTests } from './tests.js';
 
 const $ = (s) => document.querySelector(s);
 const KEYMAP = { // KeyboardEvent.code -> controller input (keyboard → controller mode)
@@ -400,7 +400,8 @@ function showStatus(s) {
       { label: t('Save bug report'), run: () => { document.dispatchEvent(new CustomEvent('ns2bench:settings', { detail: 'help' })); setTimeout(() => $('#help-bundle').click(), 300); } });
   }
   // The engine was updated under this page: its new pages, not the old ones it still runs.
-  if (s.version) { if (pageVersion && pageVersion !== s.version) { releaseAll(); location.reload(); return; } pageVersion = s.version; }
+  if (s.version) { // (not over a test that isn't saved yet: as soon as that is done)
+    if (pageVersion && pageVersion !== s.version && !unsaved()) { releaseAll(); location.reload(); return; } pageVersion ||= s.version; }
   if (s.version && $('#brand-version').textContent !== `v${s.version}`) $('#brand-version').textContent = `v${s.version}`;
   const v = $('#pill-video'), i = $('#pill-input');
   const live = s.video.age_s !== null && s.video.age_s < 3;
@@ -592,7 +593,13 @@ $('#btn-shot').addEventListener('click', async () => {
 });
 
 // ------------------------------------------------------------ console sound
-let audioCtx = null, audioWs = null, audioNode = null, audioFails = 0, audioGen = 0, audioRetry = 0;
+const volume = $('#volume');
+volume.value = store.get('volume', 100);
+// (squared: half way on the slider sounds about half as loud)
+const loudness = () => (volume.value / 100) ** 2;
+const showVolume = () => { $('#volume-now').textContent = `${volume.value}%`; if (audioGain) audioGain.gain.setTargetAtTime(loudness(), audioGain.context.currentTime, 0.02); };
+volume.addEventListener('input', () => { store.set('volume', Number(volume.value)); showVolume(); });
+let audioCtx = null, audioWs = null, audioNode = null, audioGain = null, audioFails = 0, audioGen = 0, audioRetry = 0;
 // The context is made once per "Sound on" (inside the click: WebKit keeps a context made later
 // suspended); a dropped socket only reopens the socket.
 async function soundOn() {
@@ -603,7 +610,9 @@ async function soundOn() {
   await ctx.audioWorklet.addModule('/static/audio-worklet.js');
   if (gen !== audioGen) { ctx.close(); return; }          // turned off (or on again) meanwhile
   audioNode = new AudioWorkletNode(ctx, 'pcm-player', { outputChannelCount: [2] });
-  audioNode.connect(ctx.destination);
+  audioGain = ctx.createGain();
+  audioGain.gain.value = loudness();
+  audioNode.connect(audioGain).connect(ctx.destination);
   openAudio(gen);
 }
 function openAudio(gen) {
@@ -637,6 +646,7 @@ function setSoundButton(on) {
   btn.querySelector('span').textContent = on ? t('Sound on') : t('Sound off');
   btn.classList.toggle('done', on);
 }
+showVolume();
 $('#btn-sound').addEventListener('click', async (e) => {
   const on = e.currentTarget.getAttribute('aria-pressed') !== 'true';
   setSoundButton(on);

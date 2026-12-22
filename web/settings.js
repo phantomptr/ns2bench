@@ -413,10 +413,10 @@ async function automaticUpdates() {
   $('#btn-settings').title = update?.available ? 'Update available' : 'Connections, appearance, API, MCP and updates';
   // (a system package, like a Linux .deb, isn't downloaded: it shows where to get the new one)
   if (update?.available && !update.manual && !update.downloaded && !failedDownload && $('#update-auto-download').checked) await updateAction('download', true);
-  if (update?.downloaded && $('#update-auto-install').checked && !failedAutoInstall && Date.now() - lastActivity > 60000 && !dialog.open) {
+  if (update?.downloaded && $('#update-auto-install').checked && !failedAutoInstall && Date.now() - lastActivity > 60000 && !document.querySelector('dialog[open]')) {
     const s = await api('/api/status');
     const gpActive = [...(navigator.getGamepads?.() || [])].some((p) => p && (p.buttons.some((b) => b.pressed) || p.axes.some((a) => Math.abs(a) > 0.12)));
-    if (!gpActive && !s.active_operations && !s.input.agent_busy && s.input.pad?.[0] === 0 && s.input.pad?.[1] === 8 && s.input.pad.slice(2).every((v) => v === 128) && s.input.kbd?.every((v) => v === 0)) { failedAutoInstall = true; await updateAction('install'); }
+    if (!gpActive && !s.recording && !s.test && (s.input.idle_s ?? 0) > 60 && !s.active_operations && !s.input.agent_busy && s.input.pad?.[0] === 0 && s.input.pad?.[1] === 8 && s.input.pad.slice(2).every((v) => v === 128) && s.input.kbd?.every((v) => v === 0)) { failedAutoInstall = true; await updateAction('install'); }
   }
 }
 renderUpdate();

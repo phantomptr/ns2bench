@@ -6,16 +6,34 @@ What's new in NS2Bench, written for humans.
 
 ## Unreleased
 
-## 0.0.40
+(0.0.40 was never published. Everything in it is here.)
+
+**New**
 
 - **New: Tests & clips.** A button at the top opens your tests, their results and your saved clips in one place. Three example tests are included.
 - **Record a test by playing.** Press Record a test and play: every button, stick, key and mouse move is noted with its timing. Press Check this screen to have the test look for the text that is showing. Save it, and run it again whenever you like.
 - **See why a test failed.** The result shows the step that failed, a screenshot and the video of the moments before it. You can stop a running test at any time.
 - **Watch, save and delete clips in the app**, instead of looking for the files.
 - **Agents** can list and run your saved tests. Only you can record, save or delete them.
-- **Long key presses** sent by agents and tests are held for up to 10 seconds (it was 2).
+- **Go to this text.** Agents, tests and the command line can say "Controllers", and NS2Bench moves there by reading the screen. It works in any language and in lists that scroll, and saves agents dozens of single presses.
+- **Turn an agent's run into a test.** Let an agent do something once, then press Make a test of what the agent did. The test repeats it without the agent.
+- **Catch crashes.** When the console shows an error screen, NS2Bench saves the last 30 seconds, the screen and the last buttons under Results. It also tells you when a game no longer reacts. You can turn it off there.
+- **Volume slider** for the console's sound, under Picture & sound.
+- **Run all my tests** with one button. For CI systems, `ns2bench test` can write a JUnit file.
 
-Tested with a simulated Bridge, gamepad and console picture on macOS, Windows and Linux. **Not tested yet on a real Switch.** Replays come close to your timing but are not frame-perfect. Keys you type while recording are saved in the test, so don't type a password.
+**Fixed**
+
+- **Large text:** at 110% and more, the bottom of the page was cut off.
+- **Block agents** stays on after a restart or an update.
+- **Your own test** is no longer disturbed by agents. They wait until it is over.
+- **Installing updates while idle** no longer interrupts a recording, an unsaved test or a game played with a gamepad.
+- **Bridge:** the first install on a board with another address now works, and the app says so if the Bridge doesn't answer. The address is kept when the board loses power. *(Tested in a simulated board only.)*
+- **Private things:** passwords inside video addresses stay out of logs and bug reports, and so do single letters pressed one by one.
+- **API token:** a token written without quotes counts. If the settings file can't be read, the API stays closed instead of open.
+- **Test results** are kept when the disk is full or NS2Bench quits in the middle. The oldest are deleted after 500 results or 5 GB.
+- **Clips and sound** keep working when the computer's clock is changed.
+
+**Tested** with a simulated console, Bridge and gamepad on macOS, Windows and Linux. **Not tested yet on a real Switch:** recording and replaying, Go to this text, and catching crashes. Replays come close to your timing but are not frame-perfect. Keys you type while recording are saved in the test, so don't type a password.
 
 ## 0.0.39
 

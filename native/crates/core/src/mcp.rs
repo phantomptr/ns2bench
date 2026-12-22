@@ -99,7 +99,9 @@ fn base_tools() -> Vec<Value> {
         tool("where_am_i", "Which known screen the console shows (from the console profile), plus the screen text.", json!({}), &[]),
         tool("list_routes", "Known navigation routes and screens for this console profile.", json!({}), &[]),
         tool("navigate", "Go to a known place (e.g. \"home\", \"system_settings\", \"test_buttons\") and verify arrival.", json!({"route": st("route name")}), &["route"]),
-        tool("run_test", "Run a test (steps inline or a JSON file path) and get a pass/fail report with per-step detail; screenshots and logs are saved to the report folder. Step types: press/hold/release/stick/key/type/mouse/click/wait_ms, navigate, ensure, expect_screen, expect_text, wait_text, expect_gone, screenshot, probe, note. Add \"optional\": true to a step that may fail. One test runs at a time.",
+        tool("go_to_text", "Move the highlight to the menu item that says this text, by reading the screen, and optionally press a button on it (then=\"A\"). Works in any menu and language, scrolls to items that are not in view, and saves you the single presses and screenshots. Says whether it got there.",
+            json!({"text": st("what the item says"), "regex": boolean("treat text as a regex"), "then": st("button to press once there, e.g. A"), "direction": st("where to look first when it is not on the screen: DOWN (default), UP, LEFT or RIGHT"), "max": int("most moves, default 40")}), &["text"]),
+        tool("run_test", "Run a test (steps inline or a JSON file path) and get a pass/fail report with per-step detail; screenshots and logs are saved to the report folder. Step types: press/hold/release/stick/key/type/mouse/click/wait_ms, navigate, ensure, expect_screen, expect_text, wait_text, expect_gone, wait_screen, select, screenshot, probe, note. Add \"optional\": true to a step that may fail. One test runs at a time.",
             json!({"steps": {"type": "array", "items": {"type": "object"}}, "id": st("a saved test, from list_tests"), "path": st("test JSON file on the bench machine"), "name": st("test name"), "stop_on_fail": boolean("default true")}), &[]),
         tool("save_clip", "Save the last N seconds of video and console audio (the bench always keeps the most recent ~30 s) to an MP4 on the bench machine, e.g. right after something went wrong.",
             json!({"seconds": num("default 20"), "label": st("file label")}), &[]),
@@ -277,6 +279,15 @@ impl Mcp {
                     a["route"].as_str().unwrap_or(""), if s.is_empty() { "unknown".into() } else { s.join(", ") });
                 if let Some(n) = d["note"].as_str() { t += &format!("\nnote: {n}"); }
                 Out::Text(t)
+            }
+            "go_to_text" => {
+                let mut v = json!({"source": "mcp"});
+                for k in ["text", "regex", "then", "direction", "max"] { if !a[k].is_null() { v[k] = a[k].clone(); } }
+                let d = self.json("POST", "/api/select", Some(v)).await?;
+                Out::Text(if d["found"] == true {
+                    format!("{} {:?} in {} moves{}", if d["sure"] == true { "the highlight is on" } else { "probably on (its name just appeared; take a look)" }, d["text"].as_str().unwrap_or(""), d["moves"],
+                        d["pressed"].as_str().map(|p| format!(", then pressed {p}")).unwrap_or_default())
+                } else { format!("NOT there: {}. Screen text now:\n{}", d["message"].as_str().unwrap_or(""), d["screen"].as_str().unwrap_or("")) })
             }
             "run_test" => {
                 let mut b = json!({"stop_on_fail": a["stop_on_fail"].as_bool().unwrap_or(true), "source": "mcp"});
@@ -564,11 +575,11 @@ mod tests {
     #[test]
     fn tool_schemas_are_valid() {
         let t = super::tools();
-        assert_eq!(t.len(), 39);
+        assert_eq!(t.len(), 40);
         let mut names: Vec<&str> = t.iter().map(|x| x["name"].as_str().unwrap()).collect();
         names.sort();
         names.dedup();
-        assert_eq!(names.len(), 39);
+        assert_eq!(names.len(), 40);
         assert!(t.iter().all(|x| x["inputSchema"]["type"] == "object"));
         // the lists name real tools, and nothing that presses is called read-only
         assert!(super::LOOKS.iter().chain(super::HARMLESS).all(|n| names.contains(n)));

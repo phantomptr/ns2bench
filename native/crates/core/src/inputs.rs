@@ -1221,6 +1221,7 @@ impl InputHub {
             "usb_mode": b.usb_mode, "host": b.host, "reports_host": b.reports_host, "devices": b.devices, "writes": b.writes,
             "agent_busy": self.agent_lock.try_lock().is_err(),
             "manual_only": self.manual_only.load(std::sync::atomic::Ordering::Relaxed),
+            "idle_s": st.last_input.elapsed().as_secs(),
             "min_press_ms": self.min_press(), "pad": st.last_pad, "kbd": st.last_kbd,
         })
     }

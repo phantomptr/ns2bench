@@ -46,6 +46,7 @@ pub fn start_console(b: Arc<crate::Bench>, c: Arc<crate::console::Console>) {
         tokio::spawn(c.audio.clone().run(c.video_cfg.clone(), b.logs.clone())),
         tokio::spawn(crate::console::SELECTED.scope(Some(c.id.clone()), watch_health(b.clone(), c.clone()))),
         tokio::spawn(crate::console::SELECTED.scope(Some(c.id.clone()), watch_screen(b.clone(), c.clone()))),
+        tokio::spawn(crate::console::SELECTED.scope(Some(c.id.clone()), crate::crash::watch(b.clone(), c.clone()))),
         tokio::spawn(watch_power(b, c.clone())),
     ];
     // owned by the console: removing it stops all of them
@@ -513,6 +514,7 @@ pub fn routes(r: Router<S>) -> Router<S> {
         .route("/api/where", get(get_where))
         .route("/api/routes", get(get_routes))
         .route("/api/navigate", post(post_navigate))
+        .route("/api/select", post(post_select))
         .route("/api/probe", post(post_probe))
         .route("/api/calibrate", post(post_calibrate))
         .route("/api/test", post(post_test))
@@ -610,7 +612,7 @@ async fn get_reports() -> Json<Value> {
         names.into_iter().map(|p| {
             let report: Value = ["summary.json", "report.json"].iter().find_map(|f| std::fs::read_to_string(p.join(f)).ok()).and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(Value::Null);
             json!({"name": p.file_name().map(|n| n.to_string_lossy().into_owned()), "path": p, "passed": report["passed"], "test": report["name"],
-                "id": report["id"], "at": report["at"], "duration_s": report["duration_s"], "stopped": report["stopped"], "report": p.join("report.json").is_file()})
+                "id": report["id"], "at": report["at"], "duration_s": report["duration_s"], "stopped": report["stopped"], "crash": report["crash"], "report": p.join("report.json").is_file()})
         }).collect::<Vec<Value>>()
     }).await.unwrap_or_default();
     Json(json!({"dir": dir, "reports": v}))
@@ -701,7 +703,7 @@ async fn get_ocr(State(b): State<S>, Query(q): Query<HashMap<String, String>>) -
     Ok(Json(json!({"engine": b.ext.ocr.map(|e| e.name()), "text": ocr::join(&lines, "\n"), "lines": lines})))
 }
 
-async fn post_wait_text(State(b): State<S>, Json(v): Json<Value>) -> R<Json<Value>> {
+async fn post_wait_text(State(b): State<S>, h: HeaderMap, Json(v): Json<Value>) -> R<Json<Value>> {
     // {"regex": "pattern"} or {"text": "pattern", "regex": true}
     let regex = v["regex"].as_str().is_some() || v["regex"].as_bool() == Some(true);
     let pattern = v["regex"].as_str().or(v["text"].as_str()).unwrap_or("").to_string();
@@ -719,6 +721,8 @@ async fn post_wait_text(State(b): State<S>, Json(v): Json<Value>) -> R<Json<Valu
         let hit = ocr::matches(&lines, &pattern, regex);
         let ms = t0.elapsed().as_millis() as u64;
         if hit.is_none() == gone {
+            // (an agent that waited for this had a reason: a check in the test made from its run)
+            b.agent_did(&source_of(&h, &v), if gone { json!({"expect_gone": pattern, "timeout_ms": 10_000}) } else { json!({"expect_text": pattern, "regex": regex, "timeout_ms": 10_000}) });
             return Ok(Json(json!({"found": true, "match": hit, "elapsed_ms": ms, "text": ocr::join(&lines, "\n")})));
         }
         if t0.elapsed() > timeout {
@@ -737,7 +741,23 @@ async fn get_routes(State(b): State<S>) -> Json<Value> {
 }
 
 async fn post_navigate(State(b): State<S>, h: HeaderMap, Json(v): Json<Value>) -> R<Json<Value>> {
-    Ok(Json(b.navigate(v["route"].as_str().unwrap_or(""), &source_of(&h, &v)).await?))
+    let who = source_of(&h, &v);
+    let r = b.navigate(v["route"].as_str().unwrap_or(""), &who).await?;
+    if r["arrived"] == true { b.agent_did(&who, json!({"navigate": v["route"]})); }
+    Ok(Json(r))
+}
+
+/// {"text": "Controllers", "then": "A"}: move the highlight there, by reading the screen.
+async fn post_select(State(b): State<S>, h: HeaderMap, Json(v): Json<Value>) -> R<Json<Value>> {
+    let who = source_of(&h, &v);
+    let mut step = json!({"select": v["text"]});
+    for k in ["regex", "direction", "then", "max"] { if !v[k].is_null() { step[k] = v[k].clone(); } }
+    crate::server::check_steps(std::slice::from_ref(&step), crate::testrun::ACTIONS)?;
+    let press_as = person_or_agent(&b, who.clone())?;
+    let r = crate::select::go_to(&b, v["text"].as_str().unwrap_or(""), v["regex"] == true, v["direction"].as_str(), args::whole(&v, "max")?.unwrap_or(40), v["then"].as_str(), &press_as).await?;
+    b.logs.add("bench", format!("{who}: go to {:?}: {}", v["text"].as_str().unwrap_or(""), if r["found"] == true { format!("there, in {} moves", r["moves"]) } else { "not found".into() }));
+    if r["found"] == true { b.agent_did(&who, step); }
+    Ok(Json(r))
 }
 
 async fn post_probe(State(b): State<S>, h: HeaderMap, Json(v): Json<Value>) -> R<Json<Value>> {

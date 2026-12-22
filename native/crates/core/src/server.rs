@@ -424,12 +424,21 @@ fn done(b: &Bench) -> Json<Value> {
     Json(json!({"ok": true, "input": b.hub.status()}))
 }
 
+/// Those fields of a request that are given (as a step has them).
+fn picked(v: &Value, keys: &[&str], or: &[(&str, Value)]) -> Value {
+    let mut o: serde_json::Map<String, Value> = or.iter().map(|(k, v)| (k.to_string(), v.clone())).collect();
+    for k in keys { if let Some(x) = v.get(*k).filter(|x| !x.is_null()) { o.insert(k.to_string(), x.clone()); } }
+    Value::Object(o)
+}
+
 async fn press(State(b): State<S>, h: HeaderMap, Json(v): Json<Value>) -> R<Json<Value>> {
     b.hub.press(&args::some_names(&v, "buttons")?, args::whole(&v, "hold_ms")?.unwrap_or(100), &source_of(&h, &v), false).await?;
+    b.agent_did(&source_of(&h, &v), json!({"press": args::some_names(&v, "buttons")?, "hold_ms": args::whole(&v, "hold_ms")?.unwrap_or(100)}));
     Ok(done(&b))
 }
 async fn hold(State(b): State<S>, h: HeaderMap, Json(v): Json<Value>) -> R<Json<Value>> {
     b.hub.hold(&args::some_names(&v, "buttons")?, &source_of(&h, &v))?;
+    b.agent_did(&source_of(&h, &v), json!({"hold": args::some_names(&v, "buttons")?}));
     Ok(done(&b))
 }
 async fn release(State(b): State<S>, h: HeaderMap, Json(v): Json<Value>) -> R<Json<Value>> {
@@ -438,27 +447,33 @@ async fn release(State(b): State<S>, h: HeaderMap, Json(v): Json<Value>) -> R<Js
     b.hub.release(if names.is_empty() { None } else { Some(&names) }, &who)?;
     // the person's "let go of everything" means everything, an agent's held button too
     if names.is_empty() && who == "ui" { b.hub.clear_agent(); b.hub.release_source("test"); }
+    b.agent_did(&source_of(&h, &v), json!({"release": names}));
     Ok(done(&b))
 }
 async fn stick(State(b): State<S>, h: HeaderMap, Json(v): Json<Value>) -> R<Json<Value>> {
     b.hub.stick(v["stick"].as_str().unwrap_or("left"), args::num(&v, "x")?.unwrap_or(0.0), args::num(&v, "y")?.unwrap_or(0.0),
         args::whole(&v, "hold_ms")?, &source_of(&h, &v)).await?;
+    b.agent_did(&source_of(&h, &v), picked(&v, &["stick", "x", "y", "hold_ms"], &[("stick", json!("left"))]));
     Ok(done(&b))
 }
 async fn key(State(b): State<S>, h: HeaderMap, Json(v): Json<Value>) -> R<Json<Value>> {
     b.hub.key(v["key"].as_str().ok_or_else(|| bad("key required"))?, &args::names(&v, "modifiers")?, args::whole(&v, "hold_ms")?.unwrap_or(60), &source_of(&h, &v)).await?;
+    b.agent_did(&source_of(&h, &v), picked(&v, &["key", "modifiers", "hold_ms"], &[]));
     Ok(done(&b))
 }
 async fn type_text(State(b): State<S>, h: HeaderMap, Json(v): Json<Value>) -> R<Json<Value>> {
     b.hub.type_text(v["text"].as_str().ok_or_else(|| bad("text required"))?, args::whole(&v, "delay_ms")?.unwrap_or(40), &source_of(&h, &v)).await?;
+    b.agent_did(&source_of(&h, &v), json!({"type": v["text"], "delay_ms": args::whole(&v, "delay_ms")?.unwrap_or(40)}));
     Ok(done(&b))
 }
 async fn mouse(State(b): State<S>, h: HeaderMap, Json(v): Json<Value>) -> R<Json<Value>> {
     b.hub.mouse(args::signed(&v, "dx")?, args::signed(&v, "dy")?, args::signed(&v, "wheel")?, args::bits(&v, "buttons")?, &source_of(&h, &v))?;
+    b.agent_did(&source_of(&h, &v), json!({"mouse": picked(&v, &["dx", "dy", "wheel", "buttons"], &[])}));
     Ok(done(&b))
 }
 async fn click(State(b): State<S>, h: HeaderMap, Json(v): Json<Value>) -> R<Json<Value>> {
     b.hub.click(v["button"].as_str().unwrap_or("left"), args::whole(&v, "hold_ms")?.unwrap_or(60), &source_of(&h, &v)).await?;
+    b.agent_did(&source_of(&h, &v), json!({"click": v["button"].as_str().unwrap_or("left"), "hold_ms": args::whole(&v, "hold_ms")?.unwrap_or(60)}));
     Ok(done(&b))
 }
 
@@ -508,6 +523,13 @@ fn check_step(s: &Value, more: &[&str]) -> Result<()> {
             args::bits(&s["mouse"], "buttons")?;
         }
         ["screenshot"] => {}
+        ["wait_screen"] => anyhow::ensure!(["stable", "change"].contains(&text("wait_screen")?), "wait_screen is stable or change"),
+        ["select"] => {
+            anyhow::ensure!(!text("select")?.trim().is_empty(), "select needs the text to go to");
+            if o.contains_key("then") { parse_buttons(&[text("then")?.to_string()])?; }
+            if o.contains_key("direction") { anyhow::ensure!(["UP", "DOWN", "LEFT", "RIGHT"].contains(&text("direction")?.to_uppercase().as_str()), "direction is UP, DOWN, LEFT or RIGHT"); }
+            args::whole(s, "max")?;
+        }
         [k] => {
             let t = text(k)?;
             if s["regex"] == true { regex::Regex::new(t).map_err(|e| anyhow::anyhow!("invalid regex: {e}"))?; }
@@ -563,6 +585,7 @@ async fn run_step(b: &Bench, s: &Value, source: &str) -> Result<()> {
 
 async fn sequence(State(b): State<S>, h: HeaderMap, Json(v): Json<Value>) -> R<Json<Value>> {
     run_sequence(&b, &v["steps"], &source_of(&h, &v)).await?;
+    for step in v["steps"].as_array().into_iter().flatten() { b.agent_did(&source_of(&h, &v), step.clone()); }
     Ok(done(&b))
 }
 
@@ -595,7 +618,7 @@ async fn post_video(State(b): State<S>, h: HeaderMap, Json(v): Json<Value>) -> R
 /// goes through for the console the controller is plugged into.
 const NOT_INPUT: &[&str] = &["/api/release", "/api/control", "/api/clip", "/api/wait_screen", "/api/wait_text", "/mcp",
     "/api/network/shared", "/api/power", "/api/power/settings", "/api/doctor", "/api/input", "/api/network", "/api/video", "/api/consoles", "/api/prefs",
-    "/api/tests", "/api/tests/delete", "/api/test/stop", "/api/record", "/api/reports/delete", "/api/clips/delete"];
+    "/api/tests", "/api/tests/delete", "/api/agent_run", "/api/crash_catcher", "/api/test/stop", "/api/record", "/api/reports/delete", "/api/clips/delete"];
 
 async fn console_layer(State(b): State<S>, req: axum::extract::Request, next: axum::middleware::Next) -> Response {
     let sel = crate::console::requested(&req);

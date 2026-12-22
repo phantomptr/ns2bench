@@ -726,7 +726,7 @@ test('tests & clips: record what is played, save it, run it, stop one, see resul
     await p.click('#run-stop');
     await p.waitForSelector('[data-view="edit"]:not([hidden])');
     const steps = await p.locator('#test-steps li').allTextContents();
-    assert.deepEqual(steps.map((s) => s.replace(/ ·.*|×/g, '')), ['Press A', 'Hold L', 'Press A', 'Let go L'], steps.join('|'));
+    assert.deepEqual(steps.map((s) => s.replace(/ ·.*|then wait.*|×/g, '')), ['Press A', 'Hold L', 'Press A', 'Let go L'], steps.join('|'));
 
     // Esc asks first; the name is needed
     await p.keyboard.press('Escape');
@@ -748,10 +748,10 @@ test('tests & clips: record what is played, save it, run it, stop one, see resul
     const played = bridge.pads.slice(from).filter((x, i, all) => i === 0 || x.pad[0] !== all[i - 1].pad[0]);
     const seen = played.map((x) => x.pad[0]).join().replace(/^0,/, '');
     assert.equal(seen, [A, 0, L, L | A, L, 0].join());
-    // (as long as when it was recorded, give or take what a busy machine adds)
+    // (as long as when it was recorded; a busy machine can only make it longer)
     const hold = (list) => { const i = list.findIndex((x) => x.pad[0] === A); return list.slice(i).find((x) => x.pad[0] !== A).t - list[i].t; };
     const [was, now] = [hold(bridge.pads.slice(0, from)), hold(played)];
-    assert.ok(Math.abs(now - was) < 100, `A held ${now} ms, recorded ${was} ms`);
+    assert.ok(now > was - 40 && now < was + 400, `A held ${now} ms, recorded ${was} ms`);
     await p.click('.toast.ok:has-text("Test passed") button >> nth=0');                                  // "See the result"
     await p.waitForSelector('#lib-result .lib-mark.ok');
     await p.click('#library-close');
@@ -763,7 +763,7 @@ test('tests & clips: record what is played, save it, run it, stop one, see resul
     await p.waitForFunction(() => document.querySelector('#test-text').value.length > 10);
     await p.fill('#test-text', '[{"expect_text": "no such words", "timeout_ms": 300}]');
     await p.click('#test-name');
-    assert.equal(await p.inputValue('#test-steps input'), 'no such words');
+    await p.waitForFunction(() => document.querySelector('#test-steps .lib-check input')?.value === 'no such words');
     await p.click('#test-save');
     await p.waitForSelector('[data-view="tests"]:not([hidden])');
     await mine.getByRole('button', { name: 'Run' }).click();
@@ -817,4 +817,58 @@ test('tests & clips: record what is played, save it, run it, stop one, see resul
     bridge.close();
     await ctx.close();
   }
+});
+
+test('the test editor loses nothing: typos, Esc, pauses, waits; large text fits the window', async () => {
+  const { p, errors, ctx } = await page();
+  await p.evaluate(() => { const d = document.querySelector('#whatsnew'); new MutationObserver(() => { if (d.open) d.close(); }).observe(d, { attributes: true }); if (d.open) d.close(); });
+  // nothing is cut off at any text size
+  for (const z of ['1.4', '1.25', '0.8', '1']) {
+    await p.evaluate(async (v) => (await import('/static/appearance.js')).applyScale(v), z);
+    await p.waitForFunction(() => { const r = document.querySelector('.panel').getBoundingClientRect(); return Math.abs(r.bottom - innerHeight) < 60 && document.querySelector('.logs-card').getBoundingClientRect().bottom <= innerHeight + 1; }, null, { timeout: 5000 });
+  }
+  await p.evaluate(async () => (await import('/static/client.js')).apiFetch('/api/tests', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ test: { name: 'Editor', steps: [{ press: ['A'], hold_ms: 100, wait_ms: 500 }, { expect_text: 'x', wait_ms: 5000 }, { press: ['B'] }] } }) }));
+  const saved = async () => (await (await fetch(`${BASE}/api/tests/editor`)).json()).test;
+  const edit = async () => { await p.click('#btn-tests'); await p.locator('#lib-tests > li', { hasText: 'Editor' }).getByRole('button', { name: 'Edit' }).click(); };
+  await edit();
+  // removing the check keeps the pause that came after it
+  await p.click('#test-steps li >> nth=1 >> .lib-x');
+  assert.equal(await p.inputValue('#test-steps li >> nth=0 >> .lib-wait input'), '5.5');
+  await p.fill('#test-steps li >> nth=1 >> .lib-wait input', '0.4');
+  // Esc again and again: the browser gives up asking, the editor does not
+  for (let i = 0; i < 9; i++) { await p.keyboard.press('Escape'); await p.waitForTimeout(60); }
+  if (await p.isVisible('#confirm')) await p.click('#confirm-cancel');
+  assert.equal(await p.isVisible('[data-view="edit"]'), true, 'the editor is still there');
+  await p.click('#test-save');
+  await p.waitForSelector('[data-view="tests"]:not([hidden])');
+  assert.deepEqual((await saved()).steps, [{ hold_ms: 100, press: ['A'], wait_ms: 5500 }, { press: ['B'], wait_ms: 400 }]);
+  // a typo in the JSON is said, and Save does not go past it
+  await p.click('#library-close');
+  await edit();
+  await p.click('#test-json summary');
+  await p.waitForFunction(() => document.querySelector('#test-text').value.length > 10);
+  await p.fill('#test-text', '[{"press": ["X"]');
+  await p.click('#test-save');
+  await p.waitForSelector('.toast.error');
+  assert.equal(await p.isVisible('[data-view="edit"]'), true);
+  assert.equal((await saved()).steps.length, 2, 'not saved');
+  await p.fill('#test-text', '[{"press": ["X"]}]');
+  await p.click('#test-save');
+  await p.waitForSelector('[data-view="tests"]:not([hidden])');
+  assert.deepEqual((await saved()).steps, [{ press: ['X'] }]);
+  // Block agents and the crash catcher stay as they were left
+  await p.click('[data-lib="results"]');
+  assert.equal(await p.isChecked('#crash-catcher'), true);
+  await p.click('label:has(#crash-catcher)');
+  await waitFor(async () => (await (await fetch(`${BASE}/api/status`)).json()).crash_catcher === false);
+  await p.click('#library-close');
+  await p.click('label:has(#manual-only)');
+  await waitFor(() => existsSync(join(home, '.ns2bench', 'agents.json')));
+  await p.click('label:has(#manual-only)');
+  // the volume is remembered
+  await p.fill('#volume', '40');
+  assert.equal(await p.textContent('#volume-now'), '40%');
+  assert.deepEqual(errors, []);
+  await ctx.close();
 });

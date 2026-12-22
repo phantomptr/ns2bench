@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 /// What a test step can do besides the steps of a sequence.
-pub const ACTIONS: &[&str] = &["navigate", "ensure", "expect_screen", "expect_text", "wait_text", "expect_gone", "screenshot", "probe"];
+pub const ACTIONS: &[&str] = &["navigate", "ensure", "expect_screen", "expect_text", "wait_text", "expect_gone", "screenshot", "probe", "select", "wait_screen"];
 
 pub fn reports_dir() -> PathBuf {
     crate::config::state_dir().join("reports")
@@ -69,6 +69,17 @@ async fn run_step(b: &Bench, step: &Value, dir: &Path, shots: &mut Vec<String>, 
     if let Some(text) = s("expect_gone") {
         let (ok, _) = wait_for(b, t.unwrap_or(4000), |ls| (ocr::matches(ls, &text, false).is_none(), String::new())).await?;
         return Ok((ok, if ok { format!("{text:?} gone") } else { format!("{text:?}: still visible") }));
+    }
+    if let Some(text) = s("select") {
+        let r = crate::select::go_to(b, &text, step["regex"] == true, step["direction"].as_str(), crate::args::whole(step, "max")?.unwrap_or(40), step["then"].as_str(), source).await?;
+        let ok = r["found"] == true;
+        return Ok((ok, if ok { format!("{:?} in {} moves", r["text"].as_str().unwrap_or(""), r["moves"]) } else { r["message"].as_str().unwrap_or("not found").to_string() }));
+    }
+    if let Some(until) = s("wait_screen") {
+        let r = crate::calib::wait_screen(&b.target()?.frames, &until, Duration::from_millis(t.unwrap_or(5000)), 500, None).await?;
+        // (a screen that never rests, like a video, is no failure; one that should change and doesn't is)
+        let ok = r["ok"] == true || until == "stable";
+        return Ok((ok, format!("{} after {} ms", if r["ok"] == true { &until } else { "timed out" }, r["waited_ms"])));
     }
     if step.get("screenshot").is_some() {
         b.target()?.frames.fresh(crate::server::LOOK_LIMIT).await;
@@ -145,7 +156,7 @@ async fn stopped(b: &Bench) {
 }
 
 /// A folder of this name that is this run's alone (two runs of a test in one second: "-2").
-fn new_dir(root: &Path, name: &str) -> Result<PathBuf> {
+pub fn new_dir(root: &Path, name: &str) -> Result<PathBuf> {
     std::fs::create_dir_all(root)?;
     for n in 1..1000 {
         let dir = root.join(if n == 1 { name.to_string() } else { format!("{name}-{n}") });
@@ -162,9 +173,9 @@ pub async fn run_test(b: &Bench, test: &Value, source: &str, stop_on_fail: bool)
     let steps = steps_of(test)?;
     // all of it before anything is pressed: a typo is told now, not halfway through
     crate::server::check_steps(&steps, ACTIONS)?;
-    let _one = b.testing.try_lock().map_err(|_| crate::inputs::Conflict("another test is running: wait for it to finish (two at once would mix their presses)".into()))?;
+    let _one = b.testing.try_lock().map_err(|_| crate::inputs::Conflict("Another test is running: wait for it to finish, or stop it.".into()))?;
     // (one that has ended by itself, in a page that was closed, is in nobody's way)
-    if b.hub.record_status().is_some_and(|r| r["ended"].is_null()) { bail!(crate::inputs::Conflict("a test is being recorded: finish the recording first".into())); }
+    if b.hub.record_status().is_some_and(|r| r["ended"].is_null()) { bail!(crate::inputs::Conflict("A test is being recorded: finish the recording first.".into())); }
     b.test_stop.store(false, std::sync::atomic::Ordering::SeqCst);
     let now = |n: usize| *b.test_now.lock().unwrap() = Some(json!({"name": name, "id": test["id"], "step": n, "steps": steps.len()}));
     now(0);

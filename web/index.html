@@ -79,7 +79,7 @@
   </nav>
   <section data-view="tests">
     <p class="hint">A test plays your presses again and checks what the screen shows. To make one, press Record a test and play: NS2Bench notes every button, stick, key and mouse move.</p>
-    <div class="field-row"><button type="button" id="test-record" class="primary">Record a test</button><button type="button" id="test-import">Import a file</button><input type="file" id="test-file" accept=".json,application/json" hidden></div>
+    <div class="field-row"><button type="button" id="test-record" class="primary">Record a test</button><button type="button" id="test-agent" hidden>Make a test of what the agent did</button><button type="button" id="test-all" hidden>Run all my tests</button><button type="button" id="test-import">Import a file</button><input type="file" id="test-file" accept=".json,application/json" hidden></div>
     <ul class="lib-list" id="lib-tests"></ul>
   </section>
   <section data-view="edit" hidden>
@@ -91,9 +91,12 @@
     <div class="field-row"><button type="button" id="test-add-check">Add a check at the end</button></div>
     <details id="test-json"><summary>Edit the steps as text (JSON)</summary><textarea id="test-text" rows="12" spellcheck="false" aria-label="Steps as JSON"></textarea></details>
     <p class="hint">Keys you typed while recording are saved in the test as they are: don’t keep a password in one.</p>
-    <div class="field-row"><button type="button" id="test-save" class="primary">Save test</button></div>
+    <div class="field-row"><button type="button" id="test-save" class="primary">Save test</button><button type="button" id="test-save-run">Save and run</button></div>
   </section>
-  <section data-view="results" hidden><ul class="lib-list" id="lib-results"></ul></section>
+  <section data-view="results" hidden>
+    <label class="row"><input type="checkbox" id="crash-catcher"> <span>Catch crashes</span></label>
+    <p class="hint">When the console shows an error screen, NS2Bench saves the last 30 seconds, the screen and the last buttons here. It also tells you when a game no longer reacts.</p>
+    <ul class="lib-list" id="lib-results"></ul></section>
   <section data-view="result" hidden>
     <button type="button" class="linkish" id="result-back">Back to all results</button>
     <div id="lib-result"></div>
@@ -116,7 +119,8 @@
 
 <main class="layout">
   <section class="stage" id="stage">
-    <div class="run-bar" id="run-bar" role="status" hidden>
+    <div class="run-bar" id="run-bar" hidden>
+      <span class="sr-only" id="run-said" role="status" data-no-i18n></span>
       <span class="run-dot" aria-hidden="true"></span><span id="run-text" data-no-i18n></span>
       <button type="button" id="run-check" title="Note the text on the screen now, for the test to look for at this moment">Check this screen</button>
       <button type="button" id="run-stop" class="primary">Stop</button>
@@ -231,6 +235,7 @@
     <section class="card video-card" id="video-card">
       <h2><svg class="hi" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="13" height="12" rx="2"/><path d="m16 10 5-3v10l-5-3"/></svg>Picture &amp; sound<span class="pc-sum" id="v-sum" data-no-i18n></span></h2>
       <label class="field">Device <select id="v-device"></select></label>
+      <label class="field">Volume <span class="vol"><input type="range" id="volume" min="0" max="100" step="5" value="100"><span id="volume-now" data-no-i18n></span></span></label>
       <label class="field" id="v-audio-field" hidden>Sound <select id="v-audio"></select></label>
       <details class="v-more" id="v-more">
         <summary>Resolution, FPS, quality</summary>
