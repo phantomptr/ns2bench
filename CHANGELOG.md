@@ -6,6 +6,8 @@ What's new in NS2Bench, written for humans.
 
 ## Unreleased
 
+## 0.0.41
+
 **New**
 
 - **New: Tests & clips.** A button at the top opens your tests, their results and your saved clips in one place. Three example tests are included.
