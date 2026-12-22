@@ -6,6 +6,9 @@ What's new in NS2Bench, written for humans.
 
 ## Unreleased
 
+- **Linux AppImage:** the window has its minimize and maximize buttons on Ubuntu again, and follows your desktop's button setting.
+- **Light theme:** the buttons under "No picture from the console" are readable.
+
 ## 0.0.42
 
 **New: your own controls**

@@ -2466,6 +2466,7 @@ dependencies = [
  "anyhow",
  "base64 0.23.1",
  "futures",
+ "gtk",
  "libc",
  "ns2bench-core",
  "objc2-foundation",

@@ -6,6 +6,8 @@
 #![cfg_attr(all(not(debug_assertions), target_os = "windows"), windows_subsystem = "windows")]
 
 mod agents;
+#[cfg(target_os = "linux")]
+mod titlebar;
 mod tray;
 mod cli_install;
 mod components;
@@ -298,6 +300,8 @@ fn main() {
                 cap = cap.permission("allow-update-action").permission("allow-cli-action").permission("allow-component-action").permission("allow-agent-action").permission("allow-open-logs").permission("allow-cursor-grab").permission("allow-tray-configure");
             }
             app.add_capability(cap)?;
+            #[cfg(target_os = "linux")]
+            titlebar::use_the_desktops_buttons();
             let mut window = app.config().app.windows.iter().find(|w| w.label == "main")
                 .expect("main window configuration").clone();
             window.url = WebviewUrl::External(if attach || ours { target.clone() } else { no_engine_page(&target) });
