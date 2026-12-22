@@ -58,7 +58,7 @@ Yes. Choose **View only** in Settings → Devices. You can watch, listen, take s
 
 ## Where do I set the capture card?
 
-In the **Video** panel on the right of the main window. It lists only the formats your card offers.
+Under **Picture & sound** on the right of the main window. It lists only the formats your card offers.
 
 ## Where do I set the input device?
 
@@ -70,7 +70,7 @@ Yes, in **Settings → Install**. **Flash Pico** puts the Bridge firmware on a R
 
 ## How do I know it works?
 
-The **video** pill in the top bar turns green with a frame rate, and the **Bridge** pill turns green when the console has accepted the input device. **Diagnostics** in the top bar copies a full status summary.
+The **video** pill in the top bar turns green with a frame rate, and the **Bridge** pill turns green when the console has accepted the input device. **Help → Copy diagnostics** copies a full status summary.
 
 # Capture and sound
 
@@ -86,7 +86,7 @@ On macOS, yes: NS2Bench shares the card with OBS and never takes it away. On Win
 
 ## There's no picture.
 
-Check the console is docked and on, the HDMI cable goes into the card's **input**, and the right card is selected in the Video panel. On macOS, allow **Camera** for NS2Bench in System Settings → Privacy & Security. Run **Diagnostics** for details.
+Check the console is docked and on, the HDMI cable goes into the card's **input**, and the right card is selected under Picture & sound. On macOS, allow **Camera** for NS2Bench in System Settings → Privacy & Security. **Help → Run the check** says what is wrong.
 
 ## There's no sound.
 
@@ -112,7 +112,7 @@ The Switch 2 needs a press to last at least about 50 ms. NS2Bench holds every pr
 
 ## How do I get C, GL and GR?
 
-GL and GR are the two back buttons on the Nintendo Switch 2 Pro Controller; Joy-Con 2 don't have them. To use them (and C), use a Linux board and choose **The console sees → Pro Controller** in the Driving panel. The console then sees a Switch 2 Pro Controller. Otherwise C works as a GameChat shortcut.
+GL and GR are the two back buttons on the Nintendo Switch 2 Pro Controller; Joy-Con 2 don't have them. To use them (and C), use a Linux board and choose **The console sees → Pro Controller** in the Controller panel. The console then sees a Switch 2 Pro Controller. Otherwise C works as a GameChat shortcut.
 
 ## Can I use my own gamepad?
 
@@ -120,7 +120,7 @@ Yes. Plug it into the computer; NS2Bench maps it by button position (the bottom 
 
 ## Can I type with a keyboard?
 
-Choose **Your keyboard sends → Keyboard & mouse** in the Driving panel. The console sees a real USB keyboard. This needs a Linux board or a Pico in standard mode, or a CH9329.
+Choose **Your keyboard sends → Keyboard & mouse** in the Controller panel. The console sees a real USB keyboard. This needs a Linux board or a Pico in standard mode, or a CH9329.
 
 ## What happens when the console sleeps?
 
@@ -161,7 +161,7 @@ Any MCP client: Claude Code, Codex, opencode and others. Settings → API & MCP 
 
 ## Can I stop an agent?
 
-Yes. **Block agents (manual only)** in the Driving panel stops agent input immediately. Only you, from the NS2Bench window, can turn it off again.
+Yes. **Block agents (manual only)** in the Controller panel stops agent input immediately. Only you, from the NS2Bench window, can turn it off again.
 
 ## Is the API safe on my network?
 

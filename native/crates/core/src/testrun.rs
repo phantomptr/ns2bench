@@ -11,7 +11,8 @@ use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-const SEQUENCE_KEYS: &[&str] = &["press", "hold", "release", "stick", "key", "type", "mouse", "click", "wait_ms"];
+/// What a test step can do besides the steps of a sequence.
+pub const ACTIONS: &[&str] = &["navigate", "ensure", "expect_screen", "expect_text", "wait_text", "expect_gone", "screenshot", "probe"];
 
 pub fn reports_dir() -> PathBuf {
     crate::config::state_dir().join("reports")
@@ -26,17 +27,20 @@ pub fn slug(text: &str) -> String {
 async fn wait_for(b: &Bench, timeout_ms: u64, check: impl Fn(&[Line]) -> (bool, String)) -> Result<(bool, String)> {
     let deadline = Instant::now() + Duration::from_millis(timeout_ms.min(300_000));
     loop {
-        let lines = b.read_screen(None, false).await?;
-        let (ok, detail) = check(&lines);
-        if ok || Instant::now() > deadline {
-            return Ok((ok, detail));
+        match b.read_screen(None, false).await {
+            Ok(lines) => {
+                let (ok, detail) = check(&lines);
+                if ok || Instant::now() > deadline { return Ok((ok, detail)); }
+            }
+            // (no picture for a moment, as when the console changes its resolution: look again)
+            Err(e) => if Instant::now() > deadline { return Err(e); },
         }
         tokio::time::sleep(Duration::from_millis(300)).await;
     }
 }
 
 async fn run_step(b: &Bench, step: &Value, dir: &Path, shots: &mut Vec<String>, source: &str) -> Result<(bool, String)> {
-    let t = step["timeout_ms"].as_u64();
+    let t = crate::args::whole(step, "timeout_ms")?;
     let s = |k: &str| step[k].as_str().map(str::to_string);
     if let Some(r) = s("navigate") {
         let r = b.navigate(&r, source).await?;
@@ -75,35 +79,46 @@ async fn run_step(b: &Bench, step: &Value, dir: &Path, shots: &mut Vec<String>, 
         shots.push(name.clone());
         return Ok((true, name));
     }
-    if let Some(p) = step.get("probe") {
-        let buttons = match p {
-            Value::Array(_) => crate::server::strs(p),
-            Value::String(x) => vec![x.clone()],
-            _ => bail!("probe takes a button or a list"),
-        };
-        let r = crate::calib::probe(b, &buttons, step["hold_ms"].as_u64().unwrap_or(100), 1500, source).await?;
+    if step.get("probe").is_some() {
+        let buttons = crate::args::some_names(step, "probe")?;
+        let r = crate::calib::probe(b, &buttons, crate::args::whole(step, "hold_ms")?.unwrap_or(100), 1500, source).await?;
         let ok = r["changed"].as_bool() == Some(true);
         return Ok((ok, if ok { format!("latency {} ms", r["latency_ms"]) } else { "no visible change".into() }));
     }
-    if let Some(n) = step.get("note") {
-        return Ok((true, n.as_str().map(str::to_string).unwrap_or_else(|| n.to_string())));
-    }
-    if SEQUENCE_KEYS.iter().any(|k| step.get(*k).is_some()) {
+    if step.get("wait_ms").is_some() || crate::server::ACTIONS.iter().any(|k| step.get(*k).is_some()) {
         crate::server::run_sequence(b, &json!([step]), source).await?;
         return Ok((true, "ok".into()));
+    }
+    if let Some(n) = step.get("note") {
+        return Ok((true, n.as_str().map(str::to_string).unwrap_or_else(|| n.to_string())));
     }
     bail!("unknown step: {step}")
 }
 
 const MAX_STEPS: usize = 500;
 
+/// A folder of this name that is this run's alone (two runs of a test in one second: "-2").
+fn new_dir(root: &Path, name: &str) -> Result<PathBuf> {
+    std::fs::create_dir_all(root)?;
+    for n in 1..1000 {
+        let dir = root.join(if n == 1 { name.to_string() } else { format!("{name}-{n}") });
+        match std::fs::create_dir(&dir) {
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            r => return r.map(|_| dir).map_err(Into::into),
+        }
+    }
+    bail!("no free report folder for {name}")
+}
+
 pub async fn run_test(b: &Bench, test: &Value, source: &str, stop_on_fail: bool) -> Result<Value> {
     let name = test["name"].as_str().unwrap_or("test").to_string();
     let steps = test["steps"].as_array().filter(|s| !s.is_empty()).cloned()
         .ok_or_else(|| anyhow::anyhow!("a test needs a non-empty \"steps\" list"))?;
     anyhow::ensure!(steps.len() <= MAX_STEPS, "a test has at most {MAX_STEPS} steps");
-    let dir = reports_dir().join(format!("{}-{}", chrono::Local::now().format("%Y%m%d-%H%M%S"), slug(&name)));
-    std::fs::create_dir_all(&dir)?;
+    // all of it before anything is pressed: a typo is told now, not halfway through
+    crate::server::check_steps(&steps, ACTIONS)?;
+    let _one = b.testing.try_lock().map_err(|_| crate::inputs::Conflict("another test is running: wait for it to finish (two at once would mix their presses)".into()))?;
+    let dir = new_dir(&reports_dir(), &format!("{}-{}", chrono::Local::now().format("%Y%m%d-%H%M%S"), slug(&name)))?;
     let log_from = b.logs.seq();
     b.logs.add("bench", format!("test started: {name} ({} steps)", steps.len()));
     let (mut shots, mut results, t0) = (vec![], vec![], Instant::now());
@@ -122,13 +137,20 @@ pub async fn run_test(b: &Bench, test: &Value, source: &str, stop_on_fail: bool)
             Ok(r) => r,
             Err(e) => (false, format!("error: {e}")),
         };
+        // a check with a wait after it (a sequence step has waited already)
+        if ok && ACTIONS.iter().any(|k| step.get(*k).is_some()) {
+            if let Ok(Some(w)) = crate::args::whole(step, "wait_ms") { tokio::time::sleep(Duration::from_millis(w.min(30_000))).await; }
+        }
+        let optional = step["optional"] == true;
         // typed text stays out of the report (it can be a password)
         let shown = match step["type"].as_str() {
             Some(t) => { let mut s = step.clone(); s["type"] = json!(format!("({} characters)", t.chars().count())); s }
             None => step.clone(),
         };
         results.push(json!({"n": n, "step": shown, "ok": ok, "detail": detail, "ms": s0.elapsed().as_millis() as u64}));
-        if !ok {
+        if optional { results.last_mut().unwrap()["optional"] = true.into(); }
+        // (an optional step may fail: the test goes on, and can still pass)
+        if !ok && !optional {
             passed = false;
             if let Some(f) = b.target().ok().and_then(|c| c.frames.latest()) {
                 let fname = format!("{:02}-failed-step-{n}.jpg", shots.len() + 1);
@@ -142,7 +164,7 @@ pub async fn run_test(b: &Bench, test: &Value, source: &str, stop_on_fail: bool)
             if let Ok(lines) = b.read_screen(None, false).await {
                 let _ = std::fs::write(dir.join(format!("failed-step-{n}-screen.txt")), ocr::join(&lines, "\n"));
             }
-            if stop_on_fail && step["optional"].as_bool() != Some(true) {
+            if stop_on_fail {
                 break;
             }
         }
@@ -162,7 +184,7 @@ pub async fn run_test(b: &Bench, test: &Value, source: &str, stop_on_fail: bool)
         "| # | step | result | detail | ms |".into(), "|---|---|---|---|---|".into()];
     for r in &results {
         let st: String = r["step"].to_string().chars().take(70).collect();
-        md.push(format!("| {} | `{st}` | {} | {} | {} |", r["n"], if r["ok"] == true { "ok" } else { "**FAIL**" },
+        md.push(format!("| {} | `{st}` | {} | {} | {} |", r["n"], if r["ok"] == true { "ok" } else if r["optional"] == true { "no (optional)" } else { "**FAIL**" },
             r["detail"].as_str().unwrap_or(""), r["ms"]));
     }
     md.push(String::new());
@@ -177,6 +199,51 @@ pub async fn run_test(b: &Bench, test: &Value, source: &str, stop_on_fail: bool)
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    fn bench() -> std::sync::Arc<Bench> {
+        Bench::new(crate::Config::from_raw(None, json!({"input": {"backend": "none"}, "video": {"backend": "none"}})))
+    }
+
+    #[test]
+    fn steps_are_checked_before_any_runs() {
+        let check = |s: Value| crate::server::check_steps(s.as_array().unwrap(), ACTIONS).map_err(|e| e.to_string());
+        assert!(check(json!([{"press": ["A"], "wait_ms": 300}, {"press": "A", "note": "why"}, {"note": "x"}, {"wait_ms": "20"}, {"expect_text": "^a", "regex": true, "optional": true},
+            {"release": []}, {"stick": "left", "x": 0, "y": -1}, {"screenshot": "x"}, {"probe": "RIGHT"}, {"mouse": {"dx": 4}}, {"type": "hi"}, {"key": "ENTER"}])).is_ok());
+        for (bad, says) in [(json!([{"press": ["A"]}, {"prss": ["B"]}]), "step 2: unknown step"), (json!([{"expect_text": "x", "press": ["A"]}]), "more than one thing"),
+            (json!([{"expect_text": "([", "regex": true}]), "invalid regex"), (json!([{"press": []}]), "at least one"), (json!([{"press": ["Q"]}]), "unknown button"),
+            (json!([{"press": ["A"], "hold_ms": "long"}]), "must be a number"), (json!([{"stick": "up"}]), "left"), (json!(["press A"]), "a step looks like"), (json!([{"navigate": 3}]), "must be text")] {
+            let e = check(bad.clone()).expect_err(&bad.to_string());
+            assert!(e.contains(says), "{bad}: {e}");
+        }
+        // (what only a test can do is no step of a sequence)
+        assert!(crate::server::check_steps(&[json!({"expect_text": "x"})], &[]).is_err());
+    }
+
+    #[test]
+    fn example_tests_are_valid() {
+        for f in std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../examples/tests")).unwrap().flatten() {
+            let t: Value = serde_json::from_slice(&std::fs::read(f.path()).unwrap()).unwrap();
+            crate::server::check_steps(t["steps"].as_array().unwrap(), ACTIONS).unwrap_or_else(|e| panic!("{}: {e}", f.path().display()));
+        }
+    }
+
+    #[tokio::test]
+    async fn one_test_at_a_time() {
+        let b = bench();
+        let _running = b.testing.lock().await;
+        let e = run_test(&b, &json!({"steps": [{"note": "x"}]}), "mcp", true).await.unwrap_err();
+        assert!(e.downcast_ref::<crate::inputs::Conflict>().is_some(), "{e}");
+    }
+
+    #[test]
+    fn two_runs_in_one_second_get_their_own_folder() {
+        let root = std::env::temp_dir().join(format!("ns2bench-reports-{}", std::process::id()));
+        let (a, b) = (new_dir(&root, "x").unwrap(), new_dir(&root, "x").unwrap());
+        std::fs::remove_dir_all(&root).unwrap();
+        assert_ne!(a, b);
+    }
+
     #[test]
     fn slugs() {
         assert_eq!(super::slug("Settings opens!"), "settings-opens");

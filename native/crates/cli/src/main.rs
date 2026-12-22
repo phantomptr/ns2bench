@@ -147,7 +147,7 @@ enum Cmd {
         #[arg(long, default_value_t = 100)]
         hold_ms: u64,
     },
-    /// Hold buttons down until `release`
+    /// Hold buttons down until `release` (or until no command came for 2 minutes)
     Hold {
         #[arg(required = true)]
         buttons: Vec<String>,
@@ -567,12 +567,20 @@ async fn run(cli: Cli) -> Res<ExitCode> {
             for f in files {
                 let test: Value = serde_json::from_str(&std::fs::read_to_string(&f).map_err(|e| format!("{f}: {e}"))?)
                     .map_err(|e| format!("{f}: {e}"))?;
-                let r = post(&c, "/api/test", json!({"test": test, "stop_on_fail": !keep_going})).await?;
+                // (refused, as for a typo in one file: say so and go on with the other files)
+                let r = match post(&c, "/api/test", json!({"test": test, "stop_on_fail": !keep_going})).await {
+                    Ok(r) => r,
+                    Err(e) => {
+                        failed += 1;
+                        if raw { pretty(&json!({"file": f, "passed": false, "error": e})); } else { println!("FAIL  {f}: {e}"); }
+                        continue;
+                    }
+                };
                 let passed = r["passed"] == true;
                 failed += (!passed) as u32;
                 if raw { pretty(&r); continue; }
                 println!("{}  {}  ({} s)  {}", if passed { "PASS" } else { "FAIL" }, r["name"].as_str().unwrap_or(""), r["duration_s"], r["dir"].as_str().unwrap_or(""));
-                for s in r["steps"].as_array().into_iter().flatten().filter(|s| s["ok"] != true) {
+                for s in r["steps"].as_array().into_iter().flatten().filter(|s| s["ok"] != true && s["optional"] != true) {
                     println!("      step {} {}: {}", s["n"], s["step"], s["detail"].as_str().unwrap_or(""));
                 }
             }

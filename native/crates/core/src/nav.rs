@@ -24,6 +24,9 @@ fn strings(v: &Value) -> Vec<String> {
     v.as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect()).unwrap_or_default()
 }
 
+/// Said when a menu wasn't recognised: the likeliest reason nobody thinks of.
+const ENGLISH: &str = "(Menu routes read the screen: they need the console's language set to English)";
+
 impl Bench {
     pub async fn read_screen(&self, region: Option<[f64; 4]>, fast: bool) -> Result<Vec<Line>> {
         let c = self.target()?;
@@ -75,7 +78,7 @@ impl Bench {
             self.hub.press(&["HOME".into()], 100, source, false).await?;
             tokio::time::sleep(Duration::from_millis(1500)).await;
         }
-        bail!("could not reach {screen}")
+        bail!("could not reach {screen}: it was not recognised on screen. {ENGLISH}")
     }
 
     /// Press `move` until OCR in `region` shows the `select` label.
@@ -83,14 +86,14 @@ impl Bench {
         let target = step["select"].as_str().unwrap_or("");
         let region = ocr::parse_region(&step["region"])?;
         let mv = step["move"].as_str().unwrap_or("RIGHT").to_string();
-        for _ in 0..=step["max"].as_u64().unwrap_or(12) {
+        for _ in 0..=crate::args::whole(step, "max")?.unwrap_or(12) {
             if ocr::matches(&self.read_screen(region, false).await?, target, false).is_some() {
                 return Ok(());
             }
             self.hub.press(std::slice::from_ref(&mv), 100, source, false).await?;
             tokio::time::sleep(Duration::from_millis(450)).await;
         }
-        bail!("could not find {target:?} on screen")
+        bail!("could not find {target:?} on screen. {ENGLISH}")
     }
 
     pub fn routes(&self) -> Value {

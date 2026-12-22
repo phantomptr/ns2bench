@@ -128,7 +128,7 @@ Details for each system are in the setup guide's **[Before you start](docs/setup
 ## Quick start
 
 1. Connect the console, capture card and input device as shown in the [setup guide](docs/setup/README.md).
-2. Open NS2Bench. In the **Video** panel pick your capture card.
+2. Open NS2Bench. Under **Picture & sound** pick your capture card.
 3. Open **Settings → Devices**, choose your input device and **Apply**. The **Bridge** pill in the top bar turns green when the console sees the controller.
 4. Click the video and drive with the keyboard, or plug in a gamepad. If something isn't right, click **Help** in the top bar and **Run the check**: it says which part is broken and how to fix it.
 
@@ -175,7 +175,7 @@ Tested on hardware so far: macOS capture (UGREEN 15389) and a Luckfox Pico Max b
 
 ## API and AI agents
 
-The engine listens on `127.0.0.1:7630`. The MCP server (35 tools: see, find text, wait for the screen, drive, navigate, test, check health, debug) is part of the engine, at `http://127.0.0.1:7630/mcp`, so you see everything an agent does (`ns2bench mcp` is the same server over stdio). Examples for Claude Code, Codex and opencode, and every HTTP endpoint, are in [docs/REFERENCE.md](docs/REFERENCE.md#agents-mcp-and-http-api).
+The engine listens on `127.0.0.1:7630`. The MCP server (36 tools: see, find text, wait for the screen, drive, navigate, test, check health, debug) is part of the engine, at `http://127.0.0.1:7630/mcp`, so you see everything an agent does (`ns2bench mcp` is the same server over stdio). Examples for Claude Code, Codex and opencode, and every HTTP endpoint, are in [docs/REFERENCE.md](docs/REFERENCE.md#agents-mcp-and-http-api).
 
 ## Command line
 

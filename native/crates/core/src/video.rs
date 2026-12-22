@@ -643,7 +643,7 @@ pub async fn supervise(cfg: Arc<Mutex<Value>>, hub: Arc<FrameHub>, logs: LogHub,
             return;
         }
         // No card chosen yet (a first start, or settings from another computer): pick the most
-        // likely capture card, and keep it (the sound pairs with it, the Video panel shows it).
+        // likely capture card, and keep it (the sound pairs with it, the page shows it).
         // (macOS too: left to the helper, a console without a card showed whichever card came
         // first, another console's included)
         if (name == "avf" || (name == "ffmpeg" && !cfg!(target_os = "macos"))) && c["ffmpeg_input"].is_null() && c["device"].as_str().unwrap_or("").is_empty() {
@@ -671,7 +671,7 @@ pub async fn supervise(cfg: Arc<Mutex<Value>>, hub: Arc<FrameHub>, logs: LogHub,
                 }
                 None => {
                     *hub.error.lock().unwrap() = Some("no capture card found".into());
-                    let text = "video: no capture card found. Connect one (and close OBS or other apps using it), then pick it in the Video panel";
+                    let text = "video: no capture card found. Connect one (and close OBS or other apps using it), then pick it under Picture & sound";
                     if said != text { logs.error("bench", text); said = text.into(); } else { logs.debug("bench", text); }
                     drop(_one);        // (others may look while this one waits)
                     tokio::time::sleep(Duration::from_secs(15)).await;

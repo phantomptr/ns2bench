@@ -681,6 +681,8 @@ let powerHidden = false;
 async function power() {
   const p = await api('/api/power');
   const s = p.settings;
+  $('#power-for').hidden = !(p.consoles > 1);
+  $('#power-for').textContent = t('Each console has its own: these are for %1. Pick another one under the picture to set it up.').replace('%1', () => p.console);
   $('#power-cec').checked = !!s.cec; $('#power-cec-port').value = s.cec_port || ''; $('#power-cec-address').value = s.cec_address || 4;
   $('#power-command').value = s.button_command || ''; $('#power-wake-button').checked = !!s.wake_with_button;
   powerHidden = s.button_command === null && !!s.button_command_set;

@@ -244,9 +244,7 @@ fn tail(path: &Path, max: u64) -> Option<Vec<u8>> {
 fn settings_file(name: &str) -> Option<Vec<u8>> {
     let mut v: Value = serde_json::from_slice(&std::fs::read(state_dir().join(name)).ok()?).ok()?;
     crate::features::redact(&mut v);
-    if name == "power.json" && v["button_command"].as_str().is_some_and(|c| !c.is_empty()) {
-        v["button_command"] = "*** (set)".into();
-    }
+    if name == "power.json" { hide_commands(&mut v); }
     serde_json::to_vec_pretty(&v).ok()
 }
 
@@ -416,6 +414,16 @@ pub fn reveal(path: &Path) {
     };
 }
 
+/// The power-button commands, wherever they are in the file (each console has its own): one can
+/// hold a secret, like a webhook's address.
+fn hide_commands(v: &mut Value) {
+    if let Some(m) = v.as_object_mut() {
+        for (k, x) in m.iter_mut() {
+            if k == "button_command" { if x.as_str() != Some("") && !x.is_null() { *x = "*** (set)".into(); } } else { hide_commands(x); }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -433,6 +441,10 @@ mod tests {
 
     #[test]
     fn power_command_is_hidden_in_reports() {
+        let mut p = serde_json::json!({"button_command": "curl https://ha/old", "consoles": {"a": {"button_command": "curl https://ha/webhook/x", "cec": true}, "b": {"button_command": ""}}});
+        super::hide_commands(&mut p);
+        assert!(!p.to_string().contains("ha/"), "{p}");
+        assert_eq!((&p["consoles"]["a"]["cec"], &p["consoles"]["b"]["button_command"]), (&serde_json::json!(true), &serde_json::json!("")));
         let mut v = serde_json::json!({"token": "abc", "button_command": "curl https://ha/webhook/secret", "host": "192.168.79.2"});
         crate::features::redact(&mut v);
         assert_eq!(v["token"], "***");

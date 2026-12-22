@@ -1,4 +1,5 @@
 //! NS2Bench engine. See the repository README.
+pub mod args;
 pub mod audio;
 pub mod bench;
 pub mod calib;

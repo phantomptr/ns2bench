@@ -137,7 +137,7 @@
       <h2 id="welcome-h"><svg class="hi" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.8 4.6L18.5 9l-4.7 1.4L12 15l-1.8-4.6L5.5 9l4.7-1.4z"/><path d="M19 15l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"/></svg>Get started</h2>
       <button type="button" class="card-close" id="welcome-hide" aria-label="Hide" title="Hide">×</button>
       <ol class="steps">
-        <li id="step-video"><span><button type="button" class="step" data-step="video"><b>Connect a capture card.</b> Pick it in the Video panel.</button><small class="step-why" id="step-video-why"></small></span></li>
+        <li id="step-video"><span><button type="button" class="step" data-step="video"><b>Connect a capture card.</b> Pick it under Picture &amp; sound.</button><small class="step-why" id="step-video-why"></small></span></li>
         <li id="step-input"><span><button type="button" class="step" data-step="input"><b>Add an input device</b> to press buttons, or stay view only.</button><small class="step-why" id="step-input-why"></small></span></li>
         <li id="step-drive"><span><button type="button" class="step" data-step="drive"><b>Click the picture</b> and drive with the keyboard or a gamepad.</button></span></li>
         <li id="step-agent"><span><button type="button" class="step" data-step="agent"><b>Optional: connect an AI agent</b> to drive and test for you.</button></span></li>
@@ -267,7 +267,7 @@
     </div>
   </section>
   <section data-pane="devices">
-    <h3>NS2Bench Bridge</h3><p>Capture and input are independent. Select your capture card in the Video panel; select how this computer reaches your input device here.</p>
+    <h3>NS2Bench Bridge</h3><p>Capture and input are independent. Select your capture card under Picture &amp; sound; select how this computer reaches your input device here.</p>
     <form id="input-settings">
       <label class="field">Input connection<select id="input-kind"><option value="none">View only (no input device)</option><option value="hidd">Network Bridge (Linux USB gadget device)</option><option value="serial">Serial Bridge (Pico / compatible firmware)</option><option value="ch9329">CH9329 (keyboard and mouse only)</option></select></label>
       <div id="input-network"><label class="field">Bridge address<input id="input-host" placeholder="192.168.79.2" autocomplete="off"></label><label class="field">Bridge port<input id="input-port" type="number" min="1" max="65535" value="7631"></label><label class="field">Bridge token file<input id="input-token-file" placeholder="~/.ns2bench/hidd.token" autocomplete="off"></label></div>
@@ -280,6 +280,7 @@
     <div class="field-row"><button type="button" id="calibrate">Calibrate</button><span class="hint" id="calibrate-note"></span></div>
     <h3>Power and wake</h3>
     <p>A dimmed screen wakes with any press. From Sleep Mode, a crash or power-off, the console needs one of these. Agents and tests can then wake it too.</p>
+    <p class="hint" id="power-for" hidden></p>
     <form id="power-settings">
       <label class="toggle-row"><input type="checkbox" class="switch" id="power-cec"><span><b>HDMI-CEC</b><small>A USB-CEC adapter (for example Pulse-Eight) in the HDMI cable between the dock and the capture card sends “power on” like a TV. Turn on the console’s System Settings → TV Output → Match TV Power State.</small></span></label>
       <div class="field-row" id="power-cec-fields"><label class="field">Adapter port (optional)<input id="power-cec-port" placeholder="auto" autocomplete="off"></label><label class="field">Console CEC address<input id="power-cec-address" type="number" min="1" max="14" value="4"></label></div>
@@ -380,7 +381,7 @@
       <h3>Keeping it up to date</h3>
       <p>Nothing to redo after an update: the address stays the same and the agent gets the new tools the next time it starts. If you change the engine’s port, click Add again so the agent has the new address.</p>
       <h3>While an agent works</h3>
-      <p>You see every press on the on-screen Joy-Con and in the input log. Block agents in the Driving card stops it at once, and only you can turn it back on.</p>
+      <p>You see every press on the on-screen Joy-Con and in the input log. Block agents in the Controller panel stops it at once, and only you can turn it back on.</p>
       <details><summary>Another MCP client</summary>
         <p>Clients that start the server themselves (stdio) can use this configuration. Keep the paths valid on that computer.</p>
         <pre id="mcp-config"></pre><button id="mcp-copy" type="button">Copy MCP configuration</button>
@@ -510,8 +511,8 @@ ns2bench --help</pre>
     </div>
     <div class="group">
       <h3>Common problems</h3>
-      <details class="faq"><summary>There’s no picture</summary><p>Check the HDMI cable goes into the capture card’s input, the console is docked and awake, and the card is picked in the Video panel. Close OBS if it holds the card. On a Mac, allow Camera for NS2Bench. <a href="https://ns2bench.phantomptr.com/faq/#theres-no-picture" target="_blank" rel="noopener">More in the FAQ</a></p></details>
-      <details class="faq"><summary>There’s no sound</summary><p>Turn on Sound in the toolbar. The sound comes from the capture card, so pick the same card in the Video panel. On a Mac, allow Microphone for NS2Bench. <a href="https://ns2bench.phantomptr.com/faq/#theres-no-sound" target="_blank" rel="noopener">More in the FAQ</a></p></details>
+      <details class="faq"><summary>There’s no picture</summary><p>Check the HDMI cable goes into the capture card’s input, the console is docked and awake, and the card is picked under Picture &amp; sound. Close OBS if it holds the card. On a Mac, allow Camera for NS2Bench. <a href="https://ns2bench.phantomptr.com/faq/#theres-no-picture" target="_blank" rel="noopener">More in the FAQ</a></p></details>
+      <details class="faq"><summary>There’s no sound</summary><p>Turn on Sound in the toolbar. The sound comes from the capture card, so pick the same card under Picture &amp; sound. On a Mac, allow Microphone for NS2Bench. <a href="https://ns2bench.phantomptr.com/faq/#theres-no-sound" target="_blank" rel="noopener">More in the FAQ</a></p></details>
       <details class="faq"><summary>The Bridge pill stays red</summary><p>The Bridge board powers from the console’s USB port, so the console must be awake. Check its cables and its address in Settings → Devices. <a href="https://ns2bench.phantomptr.com/faq/#the-bridge-pill-stays-red" target="_blank" rel="noopener">More in the FAQ</a></p></details>
       <details class="faq"><summary>Presses don’t register</summary><p>The Switch 2 ignores very short presses. Run Calibrate in Settings → Devices, and check Block agents is off if an agent is driving. <a href="https://ns2bench.phantomptr.com/faq/#presses-dont-register" target="_blank" rel="noopener">More in the FAQ</a></p></details>
       <details class="faq"><summary>macOS keeps asking for permission</summary><p>Allow Camera and Microphone once. Since 0.0.3 the app keeps the same signature, so macOS remembers across updates. <a href="https://ns2bench.phantomptr.com/faq/#macos-asks-for-camera-or-microphone-again-after-an-update" target="_blank" rel="noopener">More in the FAQ</a></p></details>

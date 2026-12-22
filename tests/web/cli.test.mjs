@@ -189,6 +189,50 @@ test('power: only the page sets the command; wake and the power button run it', 
   await fetch(`${URL}/api/power/settings`, { method: 'POST', headers: page, body: JSON.stringify({}) });
 });
 
+test('power: each console has its own power button, and it works without the controller', async () => {
+  const page = { 'Content-Type': 'application/json', Origin: URL, 'X-NS2Bench-Source': 'ui', 'X-NS2Bench-UI': UI_KEY };
+  const post = (path, body, console) => fetch(`${URL}${path}`, { method: 'POST', headers: { ...page, ...(console ? { 'X-NS2Bench-Console': console } : {}) }, body: JSON.stringify(body) });
+  const file = (n) => join(home, `pressed-${n}`);
+  const cmd = (n) => (process.platform === 'win32' ? `echo x> "${file(n)}"` : `echo x > '${file(n)}'`);
+  // set up with one console; the second one, added later, must not get its button
+  assert.equal((await post('/api/power/settings', { button_command: cmd('first') })).status, 200);
+  const first = (await (await fetch(`${URL}/api/consoles`)).json()).consoles[0].id;
+  const { id: second } = await (await post('/api/consoles', { action: 'add', name: 'Second' })).json();
+  try {
+    assert.equal((await post('/api/power', { action: 'button' }, second)).status, 503);
+    assert.ok(!existsSync(file('first')), 'the other console’s button was not pressed');
+    assert.equal((await post('/api/power/settings', { button_command: cmd('second') }, second)).status, 200);
+    assert.equal((await post('/api/power', { action: 'button' }, second)).status, 200);
+    assert.ok(existsSync(file('second')) && !existsSync(file('first')));
+    const saved = readFileSync(join(home, '.ns2bench', 'power.json'), 'utf8');
+    assert.ok(saved.includes('pressed-first') && saved.includes('pressed-second'));
+    assert.equal((await post('/api/power', { action: 'button' }, first)).status, 200);
+    assert.ok(existsSync(file('first')));
+  } finally {
+    await post('/api/consoles', { action: 'remove', id: second });
+    await post('/api/power/settings', { button_command: '' });
+  }
+});
+
+test('requests of the wrong kind are refused, and a test is checked before it starts', async () => {
+  const post = async (path, body) => { const r = await fetch(`${URL}${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); return { status: r.status, text: await r.text() }; };
+  for (const [path, body, says] of [['/api/press', {}, /at least one button/], ['/api/release', { buttons: 5 }, /list of names/], ['/api/stick', { x: 'far' }, /must be a number/],
+    ['/api/sequence', { steps: [{ wait_ms: 5000 }, { prss: ['A'] }] }, /step 2: unknown step/], ['/api/test', { test: { steps: [{ wait_ms: 5000 }, { expect_text: '([', regex: true }] } }, /step 2: invalid regex/]]) {
+    const t0 = Date.now();
+    const r = await post(path, body);
+    assert.equal(r.status, 400, `${path}: ${r.text}`);
+    assert.match(r.text, says);
+    assert.ok(Date.now() - t0 < 3000, 'refused before the first step ran');
+  }
+  // only an optional step fails: the test passes; two at once: the second is refused
+  const running = post('/api/test', { test: { name: 'optional', steps: [{ probe: ['A'], optional: true }, { wait_ms: 1500 }] } });
+  await new Promise((r) => setTimeout(r, 500));
+  assert.equal((await post('/api/test', { test: { steps: [{ note: 'x' }] } })).status, 409);
+  const done = JSON.parse((await running).text);
+  assert.equal(done.passed, true);
+  assert.equal(done.steps[0].ok, false);
+});
+
 test('report: one zip with system, devices, settings without secrets, and logs', async () => {
   const out = join(home, 'reports');
   mkdirSync(out, { recursive: true });

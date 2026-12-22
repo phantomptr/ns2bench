@@ -27,20 +27,29 @@ fn path() -> std::path::PathBuf {
     state_dir().join("power.json")
 }
 
-/// Whether HDMI-CEC is switched on, without reading the settings file each time (every status
-/// sent to every open page asks). 0 unknown, 1 off, 2 on; forgotten when the settings are saved.
-static CEC: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
-pub fn cec_on() -> bool {
-    use std::sync::atomic::Ordering::Relaxed;
-    match CEC.load(Relaxed) {
-        0 => { let on = settings()["cec"] == true; CEC.store(if on { 2 } else { 1 }, Relaxed); on }
-        n => n == 2,
-    }
+/// What is saved: {"consoles": {"<console id>": settings}}. Each console has its own way to wake
+/// (another console's power button must never be pressed for this one). Before 0.0.39 the file
+/// held one set of settings at its top level, for whichever console: see `of`.
+fn read() -> Value {
+    // (never in tests: they must not see or change a developer's own settings)
+    if cfg!(test) { return json!({}); }
+    std::fs::read(path()).ok().and_then(|d| serde_json::from_slice(&d).ok()).filter(Value::is_object).unwrap_or(json!({}))
 }
 
-/// The saved settings, with defaults filled in.
-pub fn settings() -> Value {
-    let v: Value = std::fs::read(path()).ok().and_then(|d| serde_json::from_slice(&d).ok()).unwrap_or(json!({}));
+fn write(v: &Value) -> std::io::Result<()> {
+    if cfg!(test) { return Ok(()); }
+    write_json(&path(), v)?;
+    *SAVED.lock().unwrap() = None;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(path(), std::fs::Permissions::from_mode(0o600));
+    }
+    Ok(())
+}
+
+/// The settings with defaults filled in.
+fn fill(v: &Value) -> Value {
     json!({
         "cec": v["cec"].as_bool().unwrap_or(false),
         "cec_port": v["cec_port"].as_str().unwrap_or(""),
@@ -49,6 +58,57 @@ pub fn settings() -> Value {
         "button_command": v["button_command"].as_str().unwrap_or(""),
         "wake_with_button": v["wake_with_button"].as_bool().unwrap_or(false),
     })
+}
+
+/// One console's settings out of the file. Settings from before they were per console count only
+/// while there is one console: with several, nobody said whose power button the command presses.
+fn of(file: &Value, id: &str, consoles: usize) -> Value {
+    match &file["consoles"][id] {
+        own if own.is_object() => fill(own),
+        _ if consoles < 2 => fill(file),
+        _ => fill(&Value::Null),
+    }
+}
+
+/// Settings from before they were per console, not yet given to one.
+pub fn unassigned() -> Option<Value> {
+    let v = fill(&read());
+    (v["cec"] == true || v["button_command"] != "").then_some(v)
+}
+
+/// The settings of the console a request is about.
+pub fn settings(b: &crate::Bench) -> Value {
+    b.target().map(|c| of(&read(), &c.id, b.list().len())).unwrap_or_else(|_| fill(&Value::Null))
+}
+
+/// What is saved, kept so the status (every second, to every open page) doesn't read the file.
+static SAVED: std::sync::Mutex<Option<Value>> = std::sync::Mutex::new(None);
+
+/// How this console can be woken without the controller: (HDMI-CEC, power button).
+pub fn ways(id: &str, consoles: usize) -> (bool, bool) {
+    let s = of(SAVED.lock().unwrap().get_or_insert_with(read), id, consoles);
+    (s["cec"] == true, !s["button_command"].as_str().unwrap_or("").is_empty())
+}
+
+/// The file with settings from before they were per console given to `id`.
+fn adopted(mut file: Value, id: &str) -> Option<Value> {
+    let old = ["cec", "cec_port", "cec_address", "button_command", "wake_with_button"];
+    let o = file.as_object_mut()?;
+    let mine: serde_json::Map<String, Value> = old.iter().filter_map(|k| o.remove(*k).map(|v| (k.to_string(), v))).collect();
+    if mine.is_empty() { return None; }
+    if file["consoles"][id].is_null() { file["consoles"][id] = Value::Object(mine); }
+    Some(file)
+}
+
+/// A second console is being added: the settings so far are the first one's.
+pub fn adopt(id: &str) {
+    if let Some(v) = adopted(read(), id) { let _ = write(&v); }
+}
+
+/// A console was removed: a later one of the same name must not get its power button.
+pub fn forget(id: &str) {
+    let mut v = read();
+    if v["consoles"].as_object_mut().is_some_and(|m| m.remove(id).is_some()) { let _ = write(&v); }
 }
 
 fn validate(v: &Value) -> anyhow::Result<Value> {
@@ -290,7 +350,10 @@ static BUSY: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 /// Wake the console: HDMI-CEC, then (only when the card shows no signal and the console's USB is
 /// down) the power-button command if allowed, then a press for a dimmed screen.
 pub async fn wake(b: &S, source: &str, full: bool) -> Value {
-    let s = settings();
+    let s = settings(b);
+    // With several consoles, what goes through the controller (its USB, a press) is about the
+    // console it is plugged into: for another one, only its own HDMI-CEC and power button count.
+    let here = || b.check_input_target().is_ok();
     let mut steps = vec![];
     if let Ok(c) = b.target() { c.frames.fresh(crate::server::LOOK_LIMIT).await; }
     let before = seen(b).await;
@@ -313,7 +376,7 @@ pub async fn wake(b: &S, source: &str, full: bool) -> Value {
         }
     }
     if now == Seen::NoSignal && button_set {
-        if usb_up(b) {
+        if here() && usb_up(b) {
             steps.push(json!({"step": "power button", "ok": false, "detail": "not pressed: the console's USB is up, so it is on (a press would put it to sleep)"}));
         } else {
             let (ok, out) = button(&s).await;
@@ -324,7 +387,7 @@ pub async fn wake(b: &S, source: &str, full: bool) -> Value {
         }
     }
     // A dimmed screen wakes with any press; B does nothing on the HOME menu.
-    if b.hub.status()["connected"] == true {
+    if b.hub.status()["connected"] == true && here() {
         let r = b.hub.press(&["B".into()], 100, source, false).await;
         steps.push(json!({"step": "press B (wakes a dimmed screen)", "ok": r.is_ok(), "detail": r.err().map(|e| e.to_string()).unwrap_or_default()}));
     }
@@ -340,9 +403,10 @@ pub async fn wake(b: &S, source: &str, full: bool) -> Value {
     json!({"ok": awake, "picture": awake, "was_awake": before == Seen::Picture, "message": msg, "steps": steps})
 }
 
-pub async fn get_power(State(_b): State<S>, h: HeaderMap) -> Json<Value> {
-    let mut s = settings();
+pub async fn get_power(State(b): State<S>, h: HeaderMap) -> Json<Value> {
+    let mut s = settings(&b);
     let set = !s["button_command"].as_str().unwrap_or("").is_empty();
+    let (cec, button) = (s["cec"] == true, s["wake_with_button"] == true);
     // The command may hold a secret (a webhook address): only the page sees it.
     // (a page's own GET carries no Origin header; browsers mark it same-origin instead. Without
     // this the page never got the command back, and its next save wrote an empty one.)
@@ -354,9 +418,10 @@ pub async fn get_power(State(_b): State<S>, h: HeaderMap) -> Json<Value> {
         s["button_command"] = Value::Null;
     }
     s["button_command_set"] = set.into();
-    Json(json!({"settings": s, "cec_tool": cec_tool().map(|(n, _)| n),
-        "can_wake": s["cec"] == true || (s["wake_with_button"] == true && set),
-        "can_sleep": s["cec"] == true, "can_press_button": set}))
+    // (settings that no console has yet: shown to fill the form, they count once saved for one)
+    if page && !set && s["cec"] != true { if let Some(old) = unassigned() { s = old; } }
+    Json(json!({"settings": s, "console": b.target().map(|c| c.name()).unwrap_or_default(), "consoles": b.list().len(), "cec_tool": cec_tool().map(|(n, _)| n),
+        "can_wake": cec || (button && set), "can_sleep": cec, "can_press_button": set}))
 }
 
 pub async fn set_power(State(b): State<S>, h: HeaderMap, Json(v): Json<Value>) -> R<Json<Value>> {
@@ -367,16 +432,15 @@ pub async fn set_power(State(b): State<S>, h: HeaderMap, Json(v): Json<Value>) -
     // (no command sent: the saved one stays. Only a page that was shown it can clear it.)
     let mut v = v;
     if !v.is_object() { return Err(bad("power settings must be an object".to_string())); }
-    if v.get("button_command").is_none_or(Value::is_null) { v["button_command"] = settings()["button_command"].clone(); }
+    if v.get("button_command").is_none_or(Value::is_null) { v["button_command"] = settings(&b)["button_command"].clone(); }
     let v = validate(&v).map_err(|e| bad(e.to_string()))?;
-    write_json(&path(), &v).map_err(anyhow::Error::from)?;
-    CEC.store(0, std::sync::atomic::Ordering::Relaxed);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(path(), std::fs::Permissions::from_mode(0o600));
-    }
-    b.logs.add("bench", format!("power settings saved: HDMI-CEC {}, power-button command {}",
+    let c = b.target()?;
+    let mut file = read();
+    // (whatever was saved for no console in particular is settled by this choice)
+    file = adopted(file.clone(), &c.id).unwrap_or(file);
+    file["consoles"][&c.id] = v.clone();
+    write(&file).map_err(anyhow::Error::from)?;
+    b.logs.add("bench", format!("{}: power settings saved: HDMI-CEC {}, power-button command {}", c.name(),
         if v["cec"] == true { "on" } else { "off" }, if v["button_command"].as_str().unwrap_or("").is_empty() { "not set" } else { "set" }));
     Ok(Json(json!({"ok": true, "settings": v})))
 }
@@ -390,7 +454,8 @@ pub async fn post_power(State(b): State<S>, h: HeaderMap, Json(v): Json<Value>) 
     let Ok(_one) = BUSY.try_lock() else {
         return Err(ApiError(StatusCode::CONFLICT, "a power action is already running".into()));
     };
-    let s = settings();
+    b.target()?;                             // (a console that isn't there: say so)
+    let s = settings(&b);
     match v["action"].as_str().unwrap_or("wake") {
         "wake" => Ok(Json(wake(&b, &source, full).await)),
         "sleep" => {
@@ -416,6 +481,18 @@ pub async fn post_power(State(b): State<S>, h: HeaderMap, Json(v): Json<Value>) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_console_has_its_own_power_button() {
+        let old = json!({"cec": true, "button_command": "press-it", "wake_with_button": true});
+        assert_eq!(of(&old, "a", 1)["button_command"], "press-it", "one console: the settings are its");
+        assert_eq!(of(&old, "a", 2)["button_command"], "", "several: nobody said whose button it is");
+        let v = adopted(old, "a").unwrap();
+        assert_eq!(of(&v, "a", 2)["button_command"], "press-it");
+        assert_eq!(of(&v, "b", 2), fill(&Value::Null), "never the other console's");
+        assert_eq!(of(&v, "b", 1), fill(&Value::Null));
+        assert!(adopted(v, "b").is_none(), "nothing left to hand out");
+    }
 
     #[test]
     fn settings_are_checked() {

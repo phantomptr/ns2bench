@@ -74,7 +74,7 @@ Install the app from the [latest release](https://github.com/phantomptr/ns2bench
 
 - Any USB **UVC** HDMI capture card works. 1080p60 is the goal. Tested: UGREEN 15389 (MS2130).
 - Plug the console dock's **HDMI out** into the card's HDMI in. Plug the card into the computer by USB.
-- Pick the card, resolution, frame rate and quality in the **Video** panel. It lists only what your card offers.
+- Pick the card, resolution, frame rate and quality under **Picture & sound**. It lists only what your card offers.
 - **Audio** comes from the capture card too. There is no separate audio cable.
 - **macOS:** a small built-in helper does the capture. It shares the card with OBS: if OBS already owns the card, NS2Bench uses OBS's format and never takes the card away. On first launch, allow **Camera** (picture), **Microphone** (console audio) and **Local Network** (the Bridge).
 - **Linux and Windows:** NS2Bench uses `ffmpeg` (install it first). The card may need to be free, so close OBS or other apps that hold it if the picture does not start.
@@ -97,7 +97,7 @@ The simplest bench. You can watch live, record, take full-resolution screenshots
 1. Connect the dock's HDMI out to the capture card.
 2. Plug the capture card into the computer.
 3. Start NS2Bench and open `http://127.0.0.1:7630` (or the desktop app).
-4. Pick your card in the **Video** panel.
+4. Pick your card under **Picture & sound**.
 5. In **Settings → Devices**, set **Input connection** to **View only** and click **Apply input connection**.
 
 **Check it works**
@@ -120,7 +120,7 @@ A small Linux board pretends to be USB devices. It runs **NS2Bench Bridge** (`ns
 - **Standard** (default): the console sees a HORI-style wired controller + USB keyboard + USB mouse.
 - **Pro**: the console sees a Switch 2 Pro Controller, with every button including C, GL and GR. No keyboard or mouse in this mode.
 
-Switch modes with **The console sees** in the Driving panel. It takes about 8 seconds.
+Switch modes with **The console sees** in the Controller panel. It takes about 8 seconds.
 
 **Parts**
 

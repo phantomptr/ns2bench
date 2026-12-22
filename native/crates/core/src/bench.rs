@@ -27,6 +27,8 @@ pub struct Bench {
     changes: Mutex<()>,
     pub screen_log: AtomicBool,
     pub active_operations: std::sync::atomic::AtomicUsize,
+    /// Held while a test runs: two at once would mix their presses on one controller.
+    pub testing: tokio::sync::Mutex<()>,
     pub calibration: Mutex<Value>,
     pub ext: crate::features::Ext,
     started: Instant,
@@ -81,7 +83,7 @@ impl Bench {
             ext: crate::features::Ext::new(&cfg),
             consoles: RwLock::new(consoles), controller_on: Mutex::new(controller_on), changes: Mutex::new(()), detecting: false.into(),
             cfg, logs, hub,
-            active_operations: 0.into(), screen_log: screen_log.into(), calibration: Mutex::new(calibration), started: Instant::now(),
+            active_operations: 0.into(), testing: Default::default(), screen_log: screen_log.into(), calibration: Mutex::new(calibration), started: Instant::now(),
         });
         let h = bench.hub.clone();
         // After every connect and every finished mode switch: what is held is sent again, and
@@ -381,6 +383,7 @@ impl Bench {
         // must not make its place unknown and pause input)
         {
             let list = self.list();
+            if let [only] = &list[..] { crate::power::adopt(&only.id); }
             let mut on = self.controller_on.lock().unwrap();
             if list.len() == 1 && on.is_none() { *on = Some(list[0].id.clone()); }
             if crate::console::active().is_none() { crate::console::set_active(on.clone()); }
@@ -474,6 +477,7 @@ impl Bench {
             if left.len() == 1 { *on = Some(left[0].id.clone()); crate::console::set_active(on.clone()); }
         }
         self.apply_pause();
+        crate::power::forget(&c.id);
         self.save_consoles()?;
         self.apply_mode();          // (one console left: the board becomes what that one needs)
         self.logs.add("bench", format!("console removed: {} ({})", c.name(), c.id));
@@ -520,6 +524,18 @@ impl Bench {
         Ok(())
     }
 
+    /// Every console for status and the page, with how each can be woken without the controller.
+    pub fn infos(&self, on: Option<&str>) -> Vec<Value> {
+        let list = self.list();
+        list.iter().map(|c| {
+            let mut e = c.info(on == Some(c.id.as_str()));
+            let (cec, button) = crate::power::ways(&c.id, list.len());
+            e["power"]["cec"] = cec.into();
+            e["power"]["button"] = button.into();
+            e
+        }).collect()
+    }
+
     pub fn status(&self) -> Value {
         let target = self.target().ok();
         // (as the engine sees it: with one console the controller is that console's)
@@ -534,10 +550,10 @@ impl Bench {
             "version": env!("CARGO_PKG_VERSION"),
             "safe_mode": crate::config::safe_mode(),
             // what the page can offer: putting a console to sleep needs HDMI-CEC
-            "power": {"cec": crate::power::cec_on()},
+            "power": {"cec": target.as_ref().is_some_and(|c| crate::power::ways(&c.id, self.list().len()).0)},
             "last_run_unclean": crate::report::unclean_previous_exists(),
             "console": target.as_ref().map(|c| c.id.clone()),
-            "consoles": self.list().iter().map(|c| c.info(on.as_deref() == Some(c.id.as_str()))).collect::<Vec<_>>(),
+            "consoles": self.infos(on.as_deref()),
             "controller_on": on,
             "controller_detecting": self.detecting.load(std::sync::atomic::Ordering::Relaxed),
             "models": crate::console::MODELS.iter().map(|m| json!({"id": m.0, "name": m.1, "mode": m.2})).collect::<Vec<_>>(),

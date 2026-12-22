@@ -31,7 +31,7 @@ pub async fn run(b: &Bench, probe: bool) -> Value {
     let err = v["error"].as_str().unwrap_or("");
     match v["age_s"].as_f64() {
         _ if frames == 0 => out.push(check("video", "fail", if err.is_empty() { "no frames" } else { err },
-            "Is the capture card plugged in? Run `ns2bench devices` and check the Video card.")),
+            "Is the capture card plugged in? Run `ns2bench devices` and check the card under Picture & sound.")),
         // (a sleeping console's card stutters and stops: no fault)
         Some(_) if asleep => out.push(check("video", "ok", "the console is asleep: its capture card shows no picture", "")),
         Some(age) if age > 2.0 => out.push(check("video", "fail", format!("last frame {age} s ago ({err})"),
@@ -128,7 +128,7 @@ pub async fn run(b: &Bench, probe: bool) -> Value {
     }
 
     // waking from sleep or a crash (optional: a dimmed screen wakes with any press)
-    let p = crate::power::settings();
+    let p = crate::power::settings(b);
     let ways: Vec<&str> = [(p["cec"] == true, "HDMI-CEC"), (!p["button_command"].as_str().unwrap_or("").is_empty(), "power-button command")]
         .into_iter().filter(|(on, _)| *on).map(|(_, n)| n).collect();
     out.push(if ways.is_empty() {

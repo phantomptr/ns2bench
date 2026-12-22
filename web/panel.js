@@ -65,14 +65,15 @@ function consoleCard(s, v) {
   ]);
   // wake and sleep reach the console through the controller (or its power command): only the
   // console the controller is plugged into
+  // (a console with its own HDMI-CEC or power button can be woken wherever the controller is)
+  const cec = v.power?.cec === true;
   const blocked = inputBlock();
   // Sleep is sent over HDMI-CEC only: without it set up, the button can't work
-  const cec = s.power?.cec === true;
-  $('#pc-wake').disabled = !!blocked || powerBusy;
-  $('#pc-sleep').disabled = !!blocked || !cec || powerBusy;
+  $('#pc-wake').disabled = (!!blocked && !cec && !v.power?.button) || powerBusy;
+  $('#pc-sleep').disabled = !cec || powerBusy;
   $('#pc-sleep').title = cec ? t('Put the console to sleep (over HDMI-CEC)') : t('Sleep needs HDMI-CEC: set it up in Settings → Devices → Power and wake');
-  const why = blocked ? t('Wake and sleep go to the console the controller is plugged into.')
-    : !cec ? t('Sleep needs HDMI-CEC (Settings → Devices → Power and wake). Wake works through the controller.') : '';
+  const why = blocked && !cec && !v.power?.button ? t('The controller is plugged into another console. To wake this one from here, give it HDMI-CEC or a power button in Settings → Devices → Power and wake.')
+    : !cec && !blocked ? t('Sleep needs HDMI-CEC (Settings → Devices → Power and wake). Wake works through the controller.') : '';
   $('#pc-note').hidden = !why;
   $('#pc-note').textContent = why;
 }

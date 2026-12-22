@@ -2,6 +2,7 @@
 //! and other MCP clients. It talks to a running `ns2bench serve` over HTTP, so the person
 //! watching the UI sees every agent action live and can block agent input at any time.
 
+use crate::args;
 use crate::client::{query, Client};
 use anyhow::{bail, Result};
 use base64::Engine as _;
@@ -41,12 +42,24 @@ fn tool(name: &str, desc: &str, props: Value, required: &[&str]) -> Value {
     json!({"name": name, "description": desc, "inputSchema": {"type": "object", "properties": props, "required": required}})
 }
 
+/// Tools that only look.
+const LOOKS: &[&str] = &["screenshot", "wait", "logs", "read_screen", "wait_for_text", "wait_for_screen", "find_text", "where_am_i", "list_routes",
+    "status", "health", "events", "list_clips", "list_reports", "list_consoles", "video_info", "diagnostics"];
+/// Tools that do something, but nothing that could be lost by it on the console.
+const HARMLESS: &[&str] = &["release", "save_clip", "block_agents", "screen_log", "doctor"];
+
+/// The protocol versions this server speaks, newest first.
+const PROTOCOLS: &[&str] = &["2025-06-18", "2025-03-26", "2024-11-05"];
+
 /// Every tool, each with an optional `console` (several consoles on one bench).
 pub fn tools() -> Vec<Value> {
     let mut all = base_tools();
     all.push(tool("list_consoles", "The consoles on this bench: id, name, model, picture state, and which one the controller is plugged into. Pass a console's id or name as `console` to any tool to work on it (default: the one with the controller). Input only reaches the console the controller is plugged into; the person moves its cable and says where it is.",
         json!({}), &[]));
     for t in &mut all {
+        // what a client may run without asking, and what changes something on the console
+        let name = t["name"].as_str().unwrap_or("");
+        t["annotations"] = json!({"readOnlyHint": LOOKS.contains(&name), "destructiveHint": !LOOKS.contains(&name) && !HARMLESS.contains(&name), "openWorldHint": false});
         if t["name"] != "list_consoles" {
             t["inputSchema"]["properties"]["console"] = json!({"type": "string", "description": "console id or name (default: the one the controller is plugged into)"});
         }
@@ -60,7 +73,7 @@ fn base_tools() -> Vec<Value> {
             json!({"max_width": int("default 1280"), "png": boolean("lossless PNG instead of JPEG"), "region": region()}), &[]),
         tool("press", "Press and release buttons together, e.g. [\"A\"], [\"L\",\"R\"], [\"DOWN\"]. Set look_after_ms (e.g. 500) to get a screenshot taken that long after release.",
             json!({"buttons": strs("buttons to press together"), "hold_ms": int("default 100"), "look_after_ms": look()}), &["buttons"]),
-        tool("hold", "Hold buttons down until release() is called.", json!({"buttons": strs("buttons to hold")}), &["buttons"]),
+        tool("hold", "Hold buttons down until release() is called (or until you have asked for nothing for 2 minutes).", json!({"buttons": strs("buttons to hold")}), &["buttons"]),
         tool("release", "Release the given held buttons, or everything (including sticks/keys) if omitted.",
             json!({"buttons": strs("buttons to release; omit for everything")}), &[]),
         tool("stick", "Tilt \"left\" or \"right\" stick to x,y in -1..1 (up = y -1). With hold_ms it recenters afterwards; hold_ms=null keeps it tilted until release().",
@@ -74,7 +87,7 @@ fn base_tools() -> Vec<Value> {
         tool("mouse_click", "Click a USB mouse button: \"left\", \"right\" or \"middle\".",
             json!({"button": st("left, right or middle"), "hold_ms": int("default 60"), "look_after_ms": look()}), &[]),
         tool("scroll", "Scroll the USB mouse wheel; positive = up.", json!({"notches": int("wheel notches"), "look_after_ms": look()}), &["notches"]),
-        tool("sequence", "Run several steps in order without round-trips. Each step is one of: {\"press\": [\"A\"], \"hold_ms\": 100}, {\"wait_ms\": 500}, {\"hold\": [\"B\"]}, {\"release\": [\"B\"]}, {\"stick\": \"left\", \"x\": 0, \"y\": -1, \"hold_ms\": 400}, {\"key\": \"ENTER\"}, {\"type\": \"hello\"}, {\"mouse\": {\"dx\": 40, \"dy\": 0}}, {\"click\": \"left\"}.",
+        tool("sequence", "Run several steps in order without round-trips. Each step is one of: {\"press\": [\"A\"], \"hold_ms\": 100}, {\"wait_ms\": 500}, {\"hold\": [\"B\"]}, {\"release\": [\"B\"]}, {\"stick\": \"left\", \"x\": 0, \"y\": -1, \"hold_ms\": 400}, {\"key\": \"ENTER\"}, {\"type\": \"hello\"}, {\"mouse\": {\"dx\": 40, \"dy\": 0}}, {\"click\": \"left\"}. A step does one thing; wait_ms added to it waits afterwards. All steps are checked before the first one runs.",
             json!({"steps": {"type": "array", "items": {"type": "object"}}, "look_after_ms": look()}), &["steps"]),
         tool("wait", "Wait (e.g. for loading), then return a screenshot.", json!({"ms": int("default 1000"), "max_width": int("default 1280")}), &[]),
         tool("logs", "Recent log lines, oldest first, each with its level and, for recognised problems, what to do (→). source: \"bench\" (actions/errors), \"api\" (HTTP calls and refused requests), \"board\" (NS2Bench Bridge), \"kernel\" (board kernel: USB enumeration), \"network\" (console DHCP/DNS), \"screen\" (text that appeared on screen), or a configured file. level: minimum level (debug, info, warn, error; \"warn\" = problems only). after: only lines after this seq (poll for new lines). contains filters by text.",
@@ -86,7 +99,7 @@ fn base_tools() -> Vec<Value> {
         tool("where_am_i", "Which known screen the console shows (from the console profile), plus the screen text.", json!({}), &[]),
         tool("list_routes", "Known navigation routes and screens for this console profile.", json!({}), &[]),
         tool("navigate", "Go to a known place (e.g. \"home\", \"system_settings\", \"test_buttons\") and verify arrival.", json!({"route": st("route name")}), &["route"]),
-        tool("run_test", "Run a test (steps inline or a JSON file path) and get a pass/fail report with per-step detail; screenshots and logs are saved to the report folder. Step types: press/hold/release/stick/key/type/mouse/click/wait_ms, navigate, ensure, expect_screen, expect_text, wait_text, expect_gone, screenshot, probe, note.",
+        tool("run_test", "Run a test (steps inline or a JSON file path) and get a pass/fail report with per-step detail; screenshots and logs are saved to the report folder. Step types: press/hold/release/stick/key/type/mouse/click/wait_ms, navigate, ensure, expect_screen, expect_text, wait_text, expect_gone, screenshot, probe, note. Add \"optional\": true to a step that may fail. One test runs at a time.",
             json!({"steps": {"type": "array", "items": {"type": "object"}}, "path": st("test JSON file on the bench machine"), "name": st("test name"), "stop_on_fail": boolean("default true")}), &[]),
         tool("save_clip", "Save the last N seconds of video and console audio (the bench always keeps the most recent ~30 s) to an MP4 on the bench machine, e.g. right after something went wrong.",
             json!({"seconds": num("default 20"), "label": st("file label")}), &[]),
@@ -161,12 +174,12 @@ impl Mcp {
     }
 
     async fn run(&self, name: &str, a: &Value) -> Result<Out> {
-        let look = a["look_after_ms"].as_u64();
-        let u = |k: &str, d: u64| a[k].as_u64().unwrap_or(d);
+        let look = args::whole(a, "look_after_ms")?;
+        let u = |k: &str, d: u64| args::whole(a, k).map(|n| n.unwrap_or(d));
         Ok(match name {
             "list_consoles" => Out::Text(serde_json::to_string_pretty(&self.json("GET", "/api/consoles", None).await?)?),
-            "screenshot" => self.grab_region(u("max_width", 1280), a["png"].as_bool().unwrap_or(false), a.get("region")).await?,
-            "press" => self.act("/api/press", json!({"buttons": a["buttons"], "hold_ms": u("hold_ms", 100)}), look).await?,
+            "screenshot" => self.grab_region(u("max_width", 1280)?, a["png"].as_bool().unwrap_or(false), a.get("region")).await?,
+            "press" => self.act("/api/press", json!({"buttons": a["buttons"], "hold_ms": u("hold_ms", 100)?}), look).await?,
             "hold" => {
                 self.act("/api/hold", json!({"buttons": a["buttons"]}), None).await?;
                 Out::Text("held".into())
@@ -179,22 +192,22 @@ impl Mcp {
                 let hold = if a.get("hold_ms").is_some() { a["hold_ms"].clone() } else { json!(300) };
                 self.act("/api/stick", json!({"stick": a["stick"], "x": a["x"], "y": a["y"], "hold_ms": hold}), look).await?
             }
-            "key" => self.act("/api/key", json!({"key": a["key"], "modifiers": a.get("modifiers").cloned().unwrap_or(json!([])), "hold_ms": u("hold_ms", 60)}), look).await?,
-            "type_text" => self.act("/api/type", json!({"text": a["text"], "delay_ms": u("delay_ms", 40)}), look).await?,
+            "key" => self.act("/api/key", json!({"key": a["key"], "modifiers": a.get("modifiers").cloned().unwrap_or(json!([])), "hold_ms": u("hold_ms", 60)?}), look).await?,
+            "type_text" => self.act("/api/type", json!({"text": a["text"], "delay_ms": u("delay_ms", 40)?}), look).await?,
             "mouse_move" => self.act("/api/mouse", json!({"dx": a["dx"], "dy": a["dy"], "buttons": a["buttons"]}), look).await?,
-            "mouse_click" => self.act("/api/click", json!({"button": a["button"].as_str().unwrap_or("left"), "hold_ms": u("hold_ms", 60)}), look).await?,
+            "mouse_click" => self.act("/api/click", json!({"button": a["button"].as_str().unwrap_or("left"), "hold_ms": u("hold_ms", 60)?}), look).await?,
             "scroll" => self.act("/api/mouse", json!({"wheel": a["notches"]}), look).await?,
             "sequence" => self.act("/api/sequence", json!({"steps": a["steps"]}), look).await?,
             "wait" => {
-                tokio::time::sleep(Duration::from_millis(u("ms", 1000).min(60_000))).await;
-                self.grab(u("max_width", 1280), false).await?
+                tokio::time::sleep(Duration::from_millis(u("ms", 1000)?.min(60_000))).await;
+                self.grab(u("max_width", 1280)?, false).await?
             }
             "logs" => {
-                let mut p = vec![("limit", u("limit", 60).to_string())];
+                let mut p = vec![("limit", u("limit", 60)?.to_string())];
                 if let Some(s) = a["source"].as_str() { p.push(("source", s.into())); }
                 if let Some(s) = a["contains"].as_str() { p.push(("contains", s.into())); }
                 if let Some(s) = a["level"].as_str() { p.push(("level", s.into())); }
-                if let Some(n) = a["after"].as_u64() { p.push(("after", n.to_string())); }
+                if let Some(n) = args::whole(a, "after")? { p.push(("after", n.to_string())); }
                 let d = self.json("GET", &format!("/api/logs{}", query(&p)), None).await?;
                 let lines: Vec<String> = d["entries"].as_array().into_iter().flatten().map(|e| {
                     let t = chrono::DateTime::from_timestamp(e["t"].as_f64().unwrap_or(0.0) as i64, 0)
@@ -219,7 +232,7 @@ impl Mcp {
             "wait_for_text" => {
                 let regex = a["regex"].as_bool() == Some(true);
                 let gone = a["gone"].as_bool() == Some(true);
-                let mut b = json!({"timeout_ms": u("timeout_ms", 10_000), "gone": gone, "fast": a["fast"].as_bool().unwrap_or(true)});
+                let mut b = json!({"timeout_ms": u("timeout_ms", 10_000)?, "gone": gone, "fast": a["fast"].as_bool().unwrap_or(true)});
                 b[if regex { "regex" } else { "text" }] = a["text"].clone();
                 if a["region"].is_array() { b["region"] = a["region"].clone(); }
                 let d = self.json("POST", "/api/wait_text", Some(b)).await?;
@@ -262,12 +275,12 @@ impl Mcp {
                 let mut lines = vec![format!("{} {} in {} s; report: {}", if r["passed"] == true { "PASS" } else { "FAIL" },
                     r["name"].as_str().unwrap_or(""), r["duration_s"], r["dir"].as_str().unwrap_or(""))];
                 for s in r["steps"].as_array().into_iter().flatten() {
-                    lines.push(format!("{} {}. {}: {}", if s["ok"] == true { "ok  " } else { "FAIL" }, s["n"], s["step"], s["detail"].as_str().unwrap_or("")));
+                    lines.push(format!("{} {}. {}: {}", if s["ok"] == true { "ok  " } else if s["optional"] == true { "no (optional)" } else { "FAIL" }, s["n"], s["step"], s["detail"].as_str().unwrap_or("")));
                 }
                 Out::Text(lines.join("\n"))
             }
             "save_clip" => {
-                let d = self.json("POST", "/api/clip", Some(json!({"seconds": a["seconds"].as_f64().unwrap_or(20.0), "label": a["label"].as_str().unwrap_or("clip")}))).await?;
+                let d = self.json("POST", "/api/clip", Some(json!({"seconds": args::num(a, "seconds")?.unwrap_or(20.0), "label": a["label"].as_str().unwrap_or("clip")}))).await?;
                 Out::Text(format!("saved {} s: {}", d["seconds"], d["path"].as_str().unwrap_or("")))
             }
             "doctor" => {
@@ -282,7 +295,7 @@ impl Mcp {
                 Out::Text(format!("switching to {m}; the controller reconnects in ~8 s"))
             }
             "wait_for_screen" => {
-                let mut b = json!({"until": a["until"].as_str().unwrap_or("change"), "timeout_ms": u("timeout_ms", 5000), "stable_ms": u("stable_ms", 500)});
+                let mut b = json!({"until": a["until"].as_str().unwrap_or("change"), "timeout_ms": u("timeout_ms", 5000)?, "stable_ms": u("stable_ms", 500)?});
                 if a["region"].is_array() { b["region"] = a["region"].clone(); }
                 let d = self.json("POST", "/api/wait_screen", Some(b)).await?;
                 let text = if d["ok"] == true {
@@ -324,12 +337,12 @@ impl Mcp {
                 Out::Text(t.join("\n"))
             }
             "probe" => {
-                let d = self.json("POST", "/api/probe", Some(json!({"buttons": a["buttons"], "hold_ms": u("hold_ms", 100), "timeout_ms": u("timeout_ms", 1500), "source": "mcp"}))).await?;
+                let d = self.json("POST", "/api/probe", Some(json!({"buttons": a["buttons"], "hold_ms": u("hold_ms", 100)?, "timeout_ms": u("timeout_ms", 1500)?, "source": "mcp"}))).await?;
                 Out::Text(if d["changed"] == true { format!("the screen reacted after {} ms", d["latency_ms"]) }
                     else { format!("no visible reaction (change {} vs noise {}); the press may not have reached the console, or this screen doesn't react to it", d["diff"], d["noise"]) })
             }
             "events" => {
-                let mut p = vec![("limit", u("limit", 30).to_string())];
+                let mut p = vec![("limit", u("limit", 30)?.to_string())];
                 if let Some(s) = a["source"].as_str() { p.push(("source", s.into())); }
                 let d = self.json("GET", &format!("/api/events{}", query(&p)), None).await?;
                 let lines: Vec<String> = d.as_array().into_iter().flatten().map(|e| {
@@ -343,7 +356,7 @@ impl Mcp {
             "list_clips" => Out::Text(serde_json::to_string_pretty(&self.json("GET", "/api/clips", None).await?)?),
             "list_reports" => Out::Text(serde_json::to_string_pretty(&self.json("GET", "/api/reports", None).await?)?),
             "video_info" => Out::Text(serde_json::to_string_pretty(&self.json("GET", "/api/video", None).await?)?),
-            "diagnostics" => Out::Text(self.c.call("GET", &format!("/api/diagnostics?lines={}", u("lines", 40).min(500)), None).await?.text()),
+            "diagnostics" => Out::Text(self.c.call("GET", &format!("/api/diagnostics?lines={}", u("lines", 40)?.min(500)), None).await?.text()),
             "block_agents" => {
                 self.json("POST", "/api/control", Some(json!({"manual_only": true, "source": "mcp"}))).await?;
                 Out::Text("agents are blocked; only the person at the NS2Bench page can turn this off".into())
@@ -402,7 +415,7 @@ async fn handle(m: &Mcp, msg: &Value) -> Option<Value> {
     let method = msg["method"].as_str().unwrap_or("");
     let result = match method {
         "initialize" => Ok(json!({
-            "protocolVersion": msg["params"]["protocolVersion"].as_str().unwrap_or("2025-06-18"),
+            "protocolVersion": msg["params"]["protocolVersion"].as_str().filter(|v| PROTOCOLS.contains(v)).unwrap_or(PROTOCOLS[0]),
             "capabilities": {"tools": {"listChanged": false}},
             "serverInfo": {"name": "NS2Bench", "version": env!("CARGO_PKG_VERSION")},
             "instructions": INSTRUCTIONS,
@@ -530,5 +543,9 @@ mod tests {
         names.dedup();
         assert_eq!(names.len(), 36);
         assert!(t.iter().all(|x| x["inputSchema"]["type"] == "object"));
+        // the lists name real tools, and nothing that presses is called read-only
+        assert!(super::LOOKS.iter().chain(super::HARMLESS).all(|n| names.contains(n)));
+        let hint = |n: &str, k: &str| t.iter().find(|x| x["name"] == n).unwrap()["annotations"][k].as_bool().unwrap();
+        assert!(hint("screenshot", "readOnlyHint") && !hint("press", "readOnlyHint") && hint("press", "destructiveHint") && !hint("release", "destructiveHint"));
     }
 }

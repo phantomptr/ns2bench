@@ -1,6 +1,7 @@
 //! Everything built on video + input: OCR, screen log, probe/calibration, routes, tests,
 //! recorder + clips, audio, doctor, diagnostics and the report bundle.
 
+use crate::args;
 use crate::dvr;
 use crate::ocr::{self, Engine};
 use crate::server::{bad, source_of, strs, ApiError, R, S};
@@ -28,8 +29,12 @@ impl Ext {
 }
 
 pub fn start(b: Arc<crate::Bench>) {
+    if b.list().len() > 1 && crate::power::unassigned().is_some() {
+        b.logs.warn("bench", "power and wake: the settings don't say which console they are for, so they are off. Pick the console, open Settings → Devices → Power and wake and save them for it");
+    }
     tokio::spawn(crate::shared_net::watch(b.clone()));
     tokio::spawn(keep_awake(b.clone()));
+    tokio::spawn(agent_holds(b.clone()));
     tokio::spawn(watch_controller(b));
 }
 
@@ -45,6 +50,20 @@ pub fn start_console(b: Arc<crate::Bench>, c: Arc<crate::console::Console>) {
     ];
     // owned by the console: removing it stops all of them
     c.tasks.lock().unwrap().extend(tasks);
+}
+
+/// An agent that asks for nothing for this long is gone: what it holds is let go.
+const AGENT_GONE: Duration = Duration::from_secs(120);
+
+async fn agent_holds(b: Arc<crate::Bench>) {
+    loop {
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        // (a long test, sequence or wait of its own is still running: it is there)
+        if b.active_operations.load(Ordering::Relaxed) > 0 { b.hub.agent_seen(); continue; }
+        if b.hub.expire_agent(AGENT_GONE) {
+            b.logs.warn("bench", format!("an agent held a button, stick or key and asked for nothing for {} s: let go", AGENT_GONE.as_secs()));
+        }
+    }
 }
 
 /// After this long with no input, the controller's console gets a keep-awake nudge (the
@@ -435,7 +454,7 @@ async fn watch_health(b: Arc<crate::Bench>, c: Arc<crate::console::Console>) {
             let since = *slow_since.get_or_insert_with(std::time::Instant::now);
             if since.elapsed() > Duration::from_secs(10) && !slow_logged {
                 slow_logged = true;
-                b.logs.warn("bench", format!("{who}video is slow: {fps:.0} of {want:.0} fps. Close other apps using the capture card or CPU, or pick a lower resolution or FPS in the Video panel"));
+                b.logs.warn("bench", format!("{who}video is slow: {fps:.0} of {want:.0} fps. Close other apps using the capture card or CPU, or pick a lower resolution or FPS under Picture & sound"));
             }
         } else {
             if slow_logged { b.logs.add("bench", format!("{who}video speed is back to normal ({fps:.0} fps)")); }
@@ -517,8 +536,8 @@ pub fn routes(r: Router<S>) -> Router<S> {
 /// Wait for the screen to react ("change") or to settle ("stable").
 async fn post_wait_screen(State(b): State<S>, Json(v): Json<Value>) -> R<Json<Value>> {
     let until = v["until"].as_str().unwrap_or("change");
-    let timeout = Duration::from_millis(v["timeout_ms"].as_u64().unwrap_or(5000).clamp(100, 120_000));
-    let stable_ms = v["stable_ms"].as_u64().unwrap_or(500).clamp(100, 10_000);
+    let timeout = Duration::from_millis(args::whole(&v, "timeout_ms")?.unwrap_or(5000).clamp(100, 120_000));
+    let stable_ms = args::whole(&v, "stable_ms")?.unwrap_or(500).clamp(100, 10_000);
     let region = ocr::parse_region(&v["region"])?;
     Ok(Json(crate::calib::wait_screen(&b.target()?.frames, until, timeout, stable_ms, region).await
         .map_err(|e| if e.to_string().contains("no live video") { unavailable(e) } else { bad(e.to_string()) })?))
@@ -680,7 +699,7 @@ async fn post_wait_text(State(b): State<S>, Json(v): Json<Value>) -> R<Json<Valu
         return Err(bad("text or regex required"));
     }
     if regex { regex::Regex::new(&pattern).map_err(|e| bad(format!("invalid regex: {e}")))?; }
-    let timeout = Duration::from_secs_f64((v["timeout_ms"].as_f64().unwrap_or(10_000.0) / 1000.0).clamp(0.2, 300.0));
+    let timeout = Duration::from_secs_f64((args::num(&v, "timeout_ms")?.unwrap_or(10_000.0) / 1000.0).clamp(0.2, 300.0));
     let region = ocr::parse_region(&v["region"])?;
     let gone = v["gone"].as_bool().unwrap_or(false);
     let fast = v["fast"].as_bool().unwrap_or(true);
@@ -713,11 +732,8 @@ async fn post_navigate(State(b): State<S>, h: HeaderMap, Json(v): Json<Value>) -
 
 async fn post_probe(State(b): State<S>, h: HeaderMap, Json(v): Json<Value>) -> R<Json<Value>> {
     not_manual_only(&b)?;
-    let buttons = strs(&v["buttons"]);
-    if buttons.is_empty() {
-        return Err(bad("buttons required"));
-    }
-    let r = crate::calib::probe(&b, &buttons, v["hold_ms"].as_u64().unwrap_or(100), v["timeout_ms"].as_u64().unwrap_or(1500).clamp(100, 10_000), &source_of(&h, &v)).await?;
+    let buttons = args::some_names(&v, "buttons")?;
+    let r = crate::calib::probe(&b, &buttons, args::whole(&v, "hold_ms")?.unwrap_or(100), args::whole(&v, "timeout_ms")?.unwrap_or(1500).clamp(100, 10_000), &source_of(&h, &v)).await?;
     b.logs.add("bench", format!("probe {r}"));
     Ok(Json(r))
 }
@@ -766,7 +782,7 @@ async fn post_clip(State(b): State<S>, h: HeaderMap, Json(v): Json<Value>) -> R<
     let label = crate::testrun::slug(v["label"].as_str().unwrap_or("clip"));
     let c = b.target()?;
     let label = if b.list().len() > 1 { format!("{}-{label}", c.id) } else { label };
-    let (path, span) = c.dvr.save(v["seconds"].as_f64(), None, &label, Some(&c.audio)).await.map_err(unavailable)?;
+    let (path, span) = c.dvr.save(args::num(&v, "seconds")?, None, &label, Some(&c.audio)).await.map_err(unavailable)?;
     b.logs.notify("bench", "info", "Clip saved", format!("clip saved ({span} s): {}", path.display()));
     let name = path.file_name().unwrap().to_string_lossy().to_string();
     Ok(Json(json!({"path": path, "seconds": span, "url": format!("/clips/{name}")})))

@@ -18,6 +18,15 @@ What's new in NS2Bench, written for humans.
 - **Settings:** changing one video setting no longer overwrites what you changed in another window, a console name you are typing is no longer saved half-finished, and a rejected change no longer leaves a console half renamed.
 - **Bridge:** repairs itself when a controller-mode switch was cut short or the Pro Controller program stopped. A Switch 1 keeps its controller when NS2Bench reconnects. Update the Bridge in Settings → Install to get this. *(Tested on this computer; not yet on a board.)*
 - **Agents:** `ns2bench --url … --console … mcp` now uses those options, a press is no longer reported as failed just because there was no picture to show, and a sleeping console is reported as asleep.
+- **Tests and agents do what they were told, or say why not:**
+  - A button sent as `"A"` instead of `["A"]` is pressed. Before, nothing was pressed and the answer was "ok"; on a release, everything was let go.
+  - A step with a press and a wait does both. Before, it only waited.
+  - A sequence or test is checked before its first press, so a typo is told right away. A search pattern with a mistake is reported as one, not as "not found".
+  - An optional step that fails no longer fails the test.
+  - One test runs at a time. Before, two would mix their presses.
+  - An agent that goes away no longer holds a button for good: it is let go after 2 minutes without a request.
+  - Agent apps can now tell the tools that only look from the ones that press something.
+- **Each console has its own wake settings.** With two consoles, waking one can no longer press the other's power button, and a console with HDMI-CEC or a power button can be woken even when the controller is in another one. If you already had these settings with several consoles, save them once for the right console.
 - **Smaller fixes:**
   - "Console may be online" is shown even if the network helper was down before.
   - The Wake button says why it couldn't wake the console.
@@ -26,7 +35,7 @@ What's new in NS2Bench, written for humans.
   - Claude Code: NS2Bench can be removed from it wherever it was added.
   - `ns2bench serve` stops with Ctrl+C while a page is open.
   - Pico: reconnects without a five-second wait, and old mouse movement no longer jumps. *(Not tested on a Pico.)*
-- **Updated parts:** network, date and picture-decoding libraries, Pico firmware libraries and the release tools.
+- **Updated parts:** the desktop app framework (Tauri 2.13), network, date and picture-decoding libraries, Pico firmware libraries, and the tools NS2Bench is built and tested with (Node 26 LTS, the newest Ubuntu LTS, macOS and Windows build machines).
 
 ## 0.0.38
 

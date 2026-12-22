@@ -28,7 +28,7 @@ Pick device, resolution, fps and quality in the UI's **Video** card (lists only 
 | Raspberry Pi Pico (RP2040) | yes | yes | yes | `firmware/pico` (Rust); host link over UART; standard mode only; built, not yet run on hardware |
 | CH9329 serial-to-HID module | no | yes | yes | keyboard + mouse only; `"backend": "ch9329"` |
 
-Any Linux OTG board runs **NS2Bench Bridge** (`ns2bench-board`), one static binary (~650 KB, no Python or libc needed; Rust, `native/crates/board`), with `board/gadget.sh` building the USB device in one of two **controller modes** (switch from the Driving panel's *The console sees*, `POST /api/control {"usb_mode": "pro"}`, ~8 s):
+Any Linux OTG board runs **NS2Bench Bridge** (`ns2bench-board`), one static binary (~650 KB, no Python or libc needed; Rust, `native/crates/board`), with `board/gadget.sh` building the USB device in one of two **controller modes** (switch from the Controller panel's *The console sees*, `POST /api/control {"usb_mode": "pro"}`, ~8 s):
 
 | Mode | The console sees | Buttons | Keyboard + mouse |
 |---|---|---|---|
@@ -131,6 +131,8 @@ Tools (36):
 - **Control:** `block_agents` (only the person at the bench can undo it), `screen_log`, `power` (wake, sleep, power button)
 - **Consoles:** `list_consoles` (names, models, pictures, where the controller is). Every other tool takes an optional `console` (id or name)
 
+Tools that only look are marked read-only, so an agent app can allow them without asking. What an agent holds (`hold`, a stick left tilted) is let go when it has asked for nothing for 2 minutes.
+
 Most action tools take `look_after_ms` to return a screenshot taken after the action. A good loop: act, then `wait_for_screen` (`until: "change"`), then `screenshot` or `find_text`.
 
 The command line has the same abilities (`ns2bench --help`; `--json` for machine-readable output). Install it from the app: **Settings → Install → Command line tool**.
@@ -142,7 +144,7 @@ HTTP (JSON, `127.0.0.1:7630`; binding elsewhere requires `server.token`):
 | | |
 |---|---|
 | `GET /api/status` | video fps, input link, USB state, calibration |
-| `GET /api/power` · `POST /api/power {"action": "wake"\|"sleep"\|"button"}` | wake the console (HDMI-CEC, then the power-button command if allowed, then a press), sleep over HDMI-CEC, or press the power button; settings via `POST /api/power/settings` (the page only) |
+| `GET /api/power` · `POST /api/power {"action": "wake"\|"sleep"\|"button"}` | wake the console (HDMI-CEC, then the power-button command if allowed, then a press), sleep over HDMI-CEC, or press the power button; each console has its own settings, via `POST /api/power/settings` (the page only) |
 | `GET /api/changelog` · `GET /api/serial_ports` | the changelog (Markdown) for What's new; serial ports an input board could be on |
 | `GET /api/prefs` | the page's saved preferences (theme, text size, language…), kept in `~/.ns2bench/ui.json`; only the page can change them |
 | `GET /api/health` | ready to drive? `{ok, video, input, agents_allowed, problems: [{area, problem, fix}]}` |
@@ -186,7 +188,7 @@ A test is a JSON file of steps; the bench runs it and writes a report (pass/fail
 ns2bench test examples/tests/settings-smoke.json             # also POST /api/test, MCP run_test
 ```
 
-Steps: `press/hold/release/stick/key/type/mouse/click/wait_ms`, `navigate`, `ensure`, `expect_screen`, `expect_text` (`"regex": true`), `wait_text`, `expect_gone`, `screenshot`, `probe`, `note`. Screens and routes come from a **console profile** (`profiles/switch2.json`, overridable in `~/.ns2bench/profiles/`): routes find HOME icons by their label, start by waking the screen, and verify where they land.
+Steps: `press/hold/release/stick/key/type/mouse/click/wait_ms`, `navigate`, `ensure`, `expect_screen`, `expect_text` (`"regex": true`), `wait_text`, `expect_gone`, `screenshot`, `probe`, `note`. A step does one thing; add `"wait_ms"` to wait after it, and `"optional": true` if it may fail without failing the test. The whole test is checked before anything is pressed, and one test runs at a time (`409` for a second one). Screens and routes come from a **console profile** (`profiles/switch2.json`, overridable in `~/.ns2bench/profiles/`): routes find HOME icons by their label, start by waking the screen, and verify where they land. They read the screen, so they need the console's language set to English; presses, screenshots and your own text checks work in any language.
 
 ## Recorder and doctor
 

@@ -465,7 +465,7 @@ function showStatus(s) {
   updatePanel(s);
 }
 
-// ------------------------------------------------------------ Driving card: two plain choices
+// ------------------------------------------------------------ Controller panel: two plain choices
 // "The console sees" (USB device the input board presents) and "Your keyboard sends"
 // (what your keys turn into). Options the connected device can't do are disabled.
 function syncDriving() {
@@ -1014,7 +1014,7 @@ fetch('/api/events').then((r) => r.json()).then((evs) => evs.forEach(addEvent)).
 connect();
 requestAnimationFrame(tick);
 
-// Status pills are shortcuts: Bridge opens its settings, video jumps to the Video panel.
+// Status pills are shortcuts: Bridge opens its settings, video jumps to Picture & sound.
 const activate = (el, fn) => {
   el.addEventListener('click', fn);
   el.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fn(); } });

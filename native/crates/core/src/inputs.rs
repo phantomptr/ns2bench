@@ -550,6 +550,8 @@ pub struct InputHub {
     pub events: Mutex<std::collections::VecDeque<Event>>,
     pub tx: broadcast::Sender<Push>,
     agent_lock: tokio::sync::Mutex<()>,
+    /// When an agent last asked for anything: what it holds is let go when it stays away.
+    agent_at: Mutex<Instant>,
     logs: LogHub,
     /// The page (socket number) that last left something held: only that page going silent or
     /// closing releases the person's input, not another, idle page.
@@ -607,6 +609,7 @@ impl InputHub {
             events: Mutex::new(Default::default()),
             tx,
             agent_lock: tokio::sync::Mutex::new(()),
+            agent_at: Mutex::new(Instant::now()),
             logs,
             ui_owner: 0.into(),
             paused: Mutex::new(None),
@@ -720,7 +723,7 @@ impl InputHub {
         let ev = Event { t: crate::logs::now(), source: source.into(), action: action.into(), detail: detail.clone() };
         let pretty: Vec<String> = detail.iter().map(|(k, v)| format!("{k}={v}")).collect();
         if (source == "api" || source == "mcp") && !self.logs.throttled(&format!("agent-active-{source}"), 60.0) {
-            self.logs.notify("bench", "info", "An agent is driving", format!("{source}: an agent started driving the console (Block agents in the Driving card stops it)"));
+            self.logs.notify("bench", "info", "An agent is driving", format!("{source}: an agent started driving the console (Block agents in the Controller panel stops it)"));
         }
         self.logs.add("bench", format!("{source}: {action} {}", pretty.join(" ")));
         let mut evs = self.events.lock().unwrap();
@@ -1064,6 +1067,23 @@ impl InputHub {
         self.backend.stop().await;
     }
 
+    pub fn agent_seen(&self) {
+        *self.agent_at.lock().unwrap() = Instant::now();
+    }
+
+    /// Let go of what an agent holds once it hasn't been heard from for `limit` (it crashed, was
+    /// closed, or forgot): true if something was let go.
+    pub fn expire_agent(&self, limit: Duration) -> bool {
+        if self.agent_at.lock().unwrap().elapsed() < limit { return false; }
+        let holds = {
+            let st = self.st.lock().unwrap();
+            let l = &st.agent;
+            l.buttons != 0 || l.dpad != 0 || l.sticks.is_some() || l.kbd_mods != 0 || !l.kbd_keys.is_empty() || st.agent_mouse != 0
+        };
+        if holds { self.clear_agent(); }
+        holds
+    }
+
     pub fn clear_agent(&self) {
         self.st.lock().unwrap().agent = Layer::default();
         let _ = self.flush();
@@ -1220,6 +1240,22 @@ pub(crate) mod tests {
         let hub = InputHub::new(backend, LogHub::new(None));
         hub.min_press_ms.store(0, std::sync::atomic::Ordering::Relaxed);
         (hub, rx)
+    }
+
+    #[tokio::test]
+    async fn an_agent_that_went_away_holds_nothing_for_good() {
+        let (hub, _rx) = fake();
+        hub.hold(&["A".into()], "mcp").unwrap();
+        hub.set_ui_state(1 << button_bit("B").unwrap(), 0, None, 0, vec![]).unwrap();
+        assert!(!hub.expire_agent(Duration::from_secs(60)), "the agent was here a moment ago");
+        assert_eq!(hub.status()["pad"][0], 6);
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        hub.agent_seen();
+        assert!(!hub.expire_agent(Duration::from_millis(25)), "any request of its keeps the hold");
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        assert!(hub.expire_agent(Duration::from_millis(25)));
+        assert_eq!(hub.status()["pad"][0], 2, "the person's own button stays down");
+        assert!(!hub.expire_agent(Duration::ZERO), "nothing left to let go");
     }
 
     #[tokio::test]

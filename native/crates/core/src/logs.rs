@@ -60,7 +60,7 @@ pub fn hint_for(source: &str, text: &str) -> Option<&'static str> {
     } else if (has("camera") || has("video")) && (has("not authorized") || has("access denied") || has("tcc")) {
         "macOS hasn't allowed the camera. Open System Settings → Privacy & Security → Camera and turn on NS2Bench, then restart it."
     } else if has("no video data") || (source == "bench" && has("video (") && (has("error") || has("retrying") || has("failed"))) {
-        "No picture from the capture card. Check the HDMI cable goes into the card's input and the console is docked and awake. Close OBS or other apps if they hold the card, and pick the card in the Video panel."
+        "No picture from the capture card. Check the HDMI cable goes into the card's input and the console is docked and awake. Close OBS or other apps if they hold the card, and pick the card under Picture & sound."
     } else if has("delivers only") && has("frames a second") {
         "The capture card itself sends fewer pictures than asked, before NS2Bench gets them. Usual causes: two capture cards on one USB hub or port group (give each its own port on the computer), a USB 2 cable or port, or the console sending a lower rate."
     } else if has("could not keep up") && has("frames a second") {
@@ -84,7 +84,7 @@ pub fn hint_for(source: &str, text: &str) -> Option<&'static str> {
     } else if source == "kernel" && (has("error -71") || has("error -110") || has("over-current") || has("reset high-speed")) {
         "The board's USB link to the console is unstable. Try another cable or port, and avoid unpowered hubs."
     } else if has("manual-only") || has("manual only") {
-        "Block agents is on, so only the person at the NS2Bench page can drive. Turn it off in the Driving card to let agents drive."
+        "Block agents is on, so only the person at the NS2Bench page can drive. Turn it off in the Controller panel to let agents drive."
     } else if has("not ready") && has("interface") {
         "The console's network adapter isn't ready. Plug it in and give it the address from Settings → Network."
     } else {

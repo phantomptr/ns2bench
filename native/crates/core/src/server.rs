@@ -1,6 +1,7 @@
 //! HTTP server: browser UI, MJPEG + H.264 live view, JSON API, realtime WebSocket.
 //! Shared routes and JSON contracts for the UI, MCP and scripts.
 
+use crate::args;
 use crate::bench::Bench;
 use crate::inputs::{key_code, Conflict, Locked, Push};
 use anyhow::Result;
@@ -423,15 +424,15 @@ fn done(b: &Bench) -> Json<Value> {
 }
 
 async fn press(State(b): State<S>, h: HeaderMap, Json(v): Json<Value>) -> R<Json<Value>> {
-    b.hub.press(&strs(&v["buttons"]), v["hold_ms"].as_u64().unwrap_or(100), &source_of(&h, &v), false).await?;
+    b.hub.press(&args::some_names(&v, "buttons")?, args::whole(&v, "hold_ms")?.unwrap_or(100), &source_of(&h, &v), false).await?;
     Ok(done(&b))
 }
 async fn hold(State(b): State<S>, h: HeaderMap, Json(v): Json<Value>) -> R<Json<Value>> {
-    b.hub.hold(&strs(&v["buttons"]), &source_of(&h, &v))?;
+    b.hub.hold(&args::some_names(&v, "buttons")?, &source_of(&h, &v))?;
     Ok(done(&b))
 }
 async fn release(State(b): State<S>, h: HeaderMap, Json(v): Json<Value>) -> R<Json<Value>> {
-    let names = strs(&v["buttons"]);
+    let names = args::names(&v, "buttons")?;
     let who = source_of(&h, &v);
     b.hub.release(if names.is_empty() { None } else { Some(&names) }, &who)?;
     // the person's "let go of everything" means everything, an agent's held button too
@@ -439,31 +440,77 @@ async fn release(State(b): State<S>, h: HeaderMap, Json(v): Json<Value>) -> R<Js
     Ok(done(&b))
 }
 async fn stick(State(b): State<S>, h: HeaderMap, Json(v): Json<Value>) -> R<Json<Value>> {
-    b.hub.stick(v["stick"].as_str().unwrap_or("left"), v["x"].as_f64().unwrap_or(0.0), v["y"].as_f64().unwrap_or(0.0),
-        v["hold_ms"].as_u64(), &source_of(&h, &v)).await?;
+    b.hub.stick(v["stick"].as_str().unwrap_or("left"), args::num(&v, "x")?.unwrap_or(0.0), args::num(&v, "y")?.unwrap_or(0.0),
+        args::whole(&v, "hold_ms")?, &source_of(&h, &v)).await?;
     Ok(done(&b))
 }
 async fn key(State(b): State<S>, h: HeaderMap, Json(v): Json<Value>) -> R<Json<Value>> {
-    b.hub.key(v["key"].as_str().ok_or_else(|| bad("key required"))?, &strs(&v["modifiers"]), v["hold_ms"].as_u64().unwrap_or(60), &source_of(&h, &v)).await?;
+    b.hub.key(v["key"].as_str().ok_or_else(|| bad("key required"))?, &args::names(&v, "modifiers")?, args::whole(&v, "hold_ms")?.unwrap_or(60), &source_of(&h, &v)).await?;
     Ok(done(&b))
 }
 async fn type_text(State(b): State<S>, h: HeaderMap, Json(v): Json<Value>) -> R<Json<Value>> {
-    b.hub.type_text(v["text"].as_str().ok_or_else(|| bad("text required"))?, v["delay_ms"].as_u64().unwrap_or(40), &source_of(&h, &v)).await?;
+    b.hub.type_text(v["text"].as_str().ok_or_else(|| bad("text required"))?, args::whole(&v, "delay_ms")?.unwrap_or(40), &source_of(&h, &v)).await?;
     Ok(done(&b))
 }
 async fn mouse(State(b): State<S>, h: HeaderMap, Json(v): Json<Value>) -> R<Json<Value>> {
-    b.hub.mouse(v["dx"].as_i64().unwrap_or(0) as i32, v["dy"].as_i64().unwrap_or(0) as i32, v["wheel"].as_i64().unwrap_or(0) as i32,
-        v["buttons"].as_u64().map(|x| x as u8), &source_of(&h, &v))?;
+    b.hub.mouse(args::signed(&v, "dx")?, args::signed(&v, "dy")?, args::signed(&v, "wheel")?, args::bits(&v, "buttons")?, &source_of(&h, &v))?;
     Ok(done(&b))
 }
 async fn click(State(b): State<S>, h: HeaderMap, Json(v): Json<Value>) -> R<Json<Value>> {
-    b.hub.click(v["button"].as_str().unwrap_or("left"), v["hold_ms"].as_u64().unwrap_or(60), &source_of(&h, &v)).await?;
+    b.hub.click(v["button"].as_str().unwrap_or("left"), args::whole(&v, "hold_ms")?.unwrap_or(60), &source_of(&h, &v)).await?;
     Ok(done(&b))
+}
+
+/// What a step can do in a sequence; a test has more (crate::testrun::ACTIONS).
+pub const ACTIONS: &[&str] = &["press", "hold", "release", "stick", "key", "type", "mouse", "click"];
+
+/// Every step, checked before the first one runs: a typo in the last step must not be found
+/// with half of the presses already made. A step does one thing, and may then wait (`wait_ms`).
+pub fn check_steps(steps: &[Value], more: &[&str]) -> Result<()> {
+    for (i, s) in steps.iter().enumerate() {
+        check_step(s, more).map_err(|e| anyhow::anyhow!("step {}: {e}", i + 1))?;
+    }
+    Ok(())
+}
+
+fn check_step(s: &Value, more: &[&str]) -> Result<()> {
+    use crate::inputs::{char_to_key, parse_buttons};
+    let o = s.as_object().ok_or_else(|| anyhow::anyhow!("a step looks like {{\"press\": [\"A\"]}}, not {s}"))?;
+    let does: Vec<&str> = ACTIONS.iter().chain(more).copied().filter(|k| o.contains_key(*k)).collect();
+    for k in ["wait_ms", "hold_ms", "delay_ms", "timeout_ms"] { args::whole(s, k)?; }
+    let text = |k: &str| s[k].as_str().ok_or_else(|| anyhow::anyhow!("{k} must be text, not {}", s[k]));
+    match does[..] {
+        [] if o.contains_key("wait_ms") || (!more.is_empty() && o.contains_key("note")) => {}
+        [] => anyhow::bail!("unknown step {s}: use {}, wait_ms", ACTIONS.iter().chain(more).copied().collect::<Vec<_>>().join(", ")),
+        [k @ ("press" | "hold" | "probe")] => { parse_buttons(&args::some_names(s, k)?)?; }
+        ["release"] => { parse_buttons(&args::names(s, "release")?)?; }
+        ["stick"] => {
+            anyhow::ensure!(["left", "right", "l", "r"].contains(&text("stick")?.to_lowercase().as_str()), "stick must be \"left\" or \"right\"");
+            args::num(s, "x")?;
+            args::num(s, "y")?;
+        }
+        ["key"] => { key_code(text("key")?)?; args::names(s, "modifiers")?; }
+        ["type"] => { text("type")?.chars().try_for_each(|c| char_to_key(c).map(|_| ()))?; }
+        ["click"] => anyhow::ensure!(["left", "right", "middle"].contains(&text("click")?), "click is left, right or middle"),
+        ["mouse"] => {
+            anyhow::ensure!(s["mouse"].is_object(), "mouse looks like {{\"dx\": 40, \"dy\": 0}}");
+            for k in ["dx", "dy", "wheel"] { args::signed(&s["mouse"], k)?; }
+            args::bits(&s["mouse"], "buttons")?;
+        }
+        ["screenshot"] => {}
+        [k] => {
+            let t = text(k)?;
+            if s["regex"] == true { regex::Regex::new(t).map_err(|e| anyhow::anyhow!("invalid regex: {e}"))?; }
+        }
+        _ => anyhow::bail!("it does more than one thing ({}): make each its own step", does.join(", ")),
+    }
+    Ok(())
 }
 
 pub async fn run_sequence(b: &Bench, steps: &Value, source: &str) -> Result<()> {
     let steps = steps.as_array().ok_or_else(|| anyhow::anyhow!("steps must be a list"))?;
     if steps.len() > 200 { anyhow::bail!("at most 200 steps"); }
+    check_steps(steps, &[])?;
     for s in steps {
         if let Err(e) = run_step(b, s, source).await {
             // a failed step must not leave a hold from an earlier step down on the console
@@ -475,30 +522,27 @@ pub async fn run_sequence(b: &Bench, steps: &Value, source: &str) -> Result<()> 
 }
 
 async fn run_step(b: &Bench, s: &Value, source: &str) -> Result<()> {
-    {
-        if let Some(w) = s["wait_ms"].as_u64() {
-            tokio::time::sleep(Duration::from_millis(w.min(30_000))).await;
-        } else if s.get("press").is_some() {
-            b.hub.press(&strs(&s["press"]), s["hold_ms"].as_u64().unwrap_or(100), source, false).await?;
-        } else if s.get("hold").is_some() {
-            b.hub.hold(&strs(&s["hold"]), source)?;
-        } else if s.get("release").is_some() {
-            let n = strs(&s["release"]);
-            b.hub.release(if n.is_empty() { None } else { Some(&n) }, source)?;
-        } else if let Some(st) = s["stick"].as_str() {
-            b.hub.stick(st, s["x"].as_f64().unwrap_or(0.0), s["y"].as_f64().unwrap_or(0.0), s["hold_ms"].as_u64(), source).await?;
-        } else if let Some(k) = s["key"].as_str() {
-            b.hub.key(k, &strs(&s["modifiers"]), s["hold_ms"].as_u64().unwrap_or(60), source).await?;
-        } else if let Some(t) = s["type"].as_str() {
-            b.hub.type_text(t, s["delay_ms"].as_u64().unwrap_or(40), source).await?;
-        } else if let Some(m) = s.get("mouse") {
-            b.hub.mouse(m["dx"].as_i64().unwrap_or(0) as i32, m["dy"].as_i64().unwrap_or(0) as i32, m["wheel"].as_i64().unwrap_or(0) as i32,
-                m["buttons"].as_u64().map(|x| x as u8), source)?;
-        } else if let Some(c) = s["click"].as_str() {
-            b.hub.click(c, s["hold_ms"].as_u64().unwrap_or(60), source).await?;
-        } else {
-            anyhow::bail!("unknown step {s}");
-        }
+    if s.get("press").is_some() {
+        b.hub.press(&args::some_names(s, "press")?, args::whole(s, "hold_ms")?.unwrap_or(100), source, false).await?;
+    } else if s.get("hold").is_some() {
+        b.hub.hold(&args::some_names(s, "hold")?, source)?;
+    } else if s.get("release").is_some() {
+        let n = args::names(s, "release")?;
+        b.hub.release(if n.is_empty() { None } else { Some(&n) }, source)?;
+    } else if let Some(st) = s["stick"].as_str() {
+        b.hub.stick(st, args::num(s, "x")?.unwrap_or(0.0), args::num(s, "y")?.unwrap_or(0.0), args::whole(s, "hold_ms")?, source).await?;
+    } else if let Some(k) = s["key"].as_str() {
+        b.hub.key(k, &args::names(s, "modifiers")?, args::whole(s, "hold_ms")?.unwrap_or(60), source).await?;
+    } else if let Some(t) = s["type"].as_str() {
+        b.hub.type_text(t, args::whole(s, "delay_ms")?.unwrap_or(40), source).await?;
+    } else if let Some(m) = s.get("mouse") {
+        b.hub.mouse(args::signed(m, "dx")?, args::signed(m, "dy")?, args::signed(m, "wheel")?, args::bits(m, "buttons")?, source)?;
+    } else if let Some(c) = s["click"].as_str() {
+        b.hub.click(c, args::whole(s, "hold_ms")?.unwrap_or(60), source).await?;
+    }
+    // ({"press": ["A"], "wait_ms": 500}: press, then wait)
+    if let Some(w) = args::whole(s, "wait_ms")? {
+        tokio::time::sleep(Duration::from_millis(w.min(30_000))).await;
     }
     Ok(())
 }
@@ -531,14 +575,19 @@ async fn post_video(State(b): State<S>, h: HeaderMap, Json(v): Json<Value>) -> R
     Ok(Json(json!({"ok": true})))
 }
 
-/// POST routes that can't press anything on a console. Every other POST counts as input (fails
+/// POST routes that can't press anything on a console, or see to it themselves (doctor and power
+/// press only when the controller is in the console they are about). Every other POST counts as input (fails
 /// closed: a new route that presses is guarded without anyone remembering to list it), and only
 /// goes through for the console the controller is plugged into.
 const NOT_INPUT: &[&str] = &["/api/release", "/api/control", "/api/clip", "/api/wait_screen", "/api/wait_text", "/mcp",
-    "/api/network/shared", "/api/power/settings", "/api/doctor", "/api/input", "/api/network", "/api/video", "/api/consoles", "/api/prefs"];
+    "/api/network/shared", "/api/power", "/api/power/settings", "/api/doctor", "/api/input", "/api/network", "/api/video", "/api/consoles", "/api/prefs"];
 
 async fn console_layer(State(b): State<S>, req: axum::extract::Request, next: axum::middleware::Next) -> Response {
     let sel = crate::console::requested(&req);
+    // An agent is still there (what it holds stays held): any request that isn't the page's own,
+    // but for the ones a monitor repeats by itself.
+    let from_page = req.headers().contains_key("sec-fetch-site") || req.headers().contains_key("x-ns2bench-ui");
+    if !from_page && !matches!(req.uri().path(), "/api/status" | "/api/health" | "/api/logs" | "/api/events") { b.hub.agent_seen(); }
     crate::console::SELECTED.scope(sel, async move {
         let input = req.method() == axum::http::Method::POST && !NOT_INPUT.contains(&req.uri().path());
         if input {
@@ -555,7 +604,7 @@ async fn console_layer(State(b): State<S>, req: axum::extract::Request, next: ax
 
 async fn get_consoles(State(b): State<S>) -> Json<Value> {
     let on = b.controller_on.lock().unwrap().clone();
-    Json(json!({"consoles": b.list().iter().map(|c| c.info(on.as_deref() == Some(c.id.as_str()))).collect::<Vec<_>>(),
+    Json(json!({"consoles": b.infos(on.as_deref()),
         "controller_on": on, "controller_follows_view": crate::console::FOLLOW_VIEW.load(std::sync::atomic::Ordering::Relaxed),
         "keep_awake": crate::console::KEEP_AWAKE.load(std::sync::atomic::Ordering::Relaxed),
         "models": crate::console::MODELS.iter().map(|m| json!({"id": m.0, "name": m.1, "mode": m.2})).collect::<Vec<_>>()}))
