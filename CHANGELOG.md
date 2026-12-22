@@ -6,6 +6,8 @@ What's new in NS2Bench, written for humans.
 
 ## Unreleased
 
+## 0.0.43
+
 This release is about Linux: NS2Bench was gone through on Ubuntu 26.04, and what didn't work there was fixed.
 
 **Capture cards on Linux**
