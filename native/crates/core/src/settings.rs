@@ -97,6 +97,17 @@ pub async fn integrations(State(b): State<S>) -> Json<Value> {
 pub async fn get_input(State(b): State<S>) -> Json<Value> {
     Json(json!({"settings": *b.input_cfg.lock().unwrap(), "status": b.hub.status()}))
 }
+/// Block agents stays as it was left, also after a restart or an update.
+pub fn save_blocked(b: &S, on: bool) {
+    if cfg!(test) { return; }
+    if let Err(e) = write_json(&state_dir().join("agents.json"), &json!({"blocked": on})) {
+        b.logs.warn("bench", format!("Block agents couldn't be saved ({e}): after a restart it will be as before"));
+    }
+}
+pub fn load_blocked() -> bool {
+    !cfg!(test) && std::fs::read(state_dir().join("agents.json")).ok().and_then(|d| serde_json::from_slice::<Value>(&d).ok()).is_some_and(|v| v["blocked"] == true)
+}
+
 /// While Block agents is on, only the person at the NS2Bench page may change things.
 pub fn agents_blocked(b: &S, h: &axum::http::HeaderMap, v: &Value) -> R<()> {
     if crate::server::source_of(h, v) != "ui" && b.hub.manual_only.load(std::sync::atomic::Ordering::Relaxed) {

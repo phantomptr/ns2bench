@@ -610,7 +610,7 @@ async fn run_ffmpeg(cfg: &Value, hub: &Arc<FrameHub>) -> Result<()> {
         let n = capture_read(&mut out, &mut chunk, Duration::from_secs(10)).await?;
         if n == 0 {
             tokio::time::sleep(Duration::from_millis(100)).await;
-            let e = tail.lock().unwrap().clone();
+            let e = crate::logs::mask_urls(&tail.lock().unwrap()).into_owned();
             // Only a refused format switches to the card's default; "in use" (OBS) or an unplugged
             // card is not the format's fault.
             if cfg!(windows) && (e.contains("Could not set video options") || e.contains("Could not find output pin")) {

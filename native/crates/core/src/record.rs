@@ -2,6 +2,7 @@
 //! steps of a test. The hub hands over every change it sent; nothing else is listened to.
 
 use crate::inputs::{key_name, CENTER, MAX_HOLD_MS};
+use crate::server::MAX_WAIT_MS;
 use serde_json::{json, Value};
 use std::time::Instant;
 
@@ -14,8 +15,6 @@ const STICK_MS: u64 = 100;
 const STICK_MOVE: u8 = 10;
 /// Mouse movement within this long is one step.
 const MOUSE_MS: u64 = 50;
-/// The longest wait one step can have (see `server::run_step`).
-const MAX_WAIT_MS: u64 = 30_000;
 
 /// What the person holds at one moment.
 #[derive(Clone, Debug, PartialEq)]
@@ -82,10 +81,12 @@ impl Recording {
     }
 
     /// `t`: when the person asked (reading the screen takes a moment, and they may play on).
-    pub fn look(&mut self, t: u64, lines: Vec<String>) {
-        if self.ended.is_some() { return; }
+    /// False: the recording had ended meanwhile, and the check is not in it.
+    pub fn look(&mut self, t: u64, lines: Vec<String>) -> bool {
+        if self.ended.is_some() { return false; }
         let at = self.items.iter().rposition(|(x, _)| *x <= t).map_or(0, |i| i + 1);
         self.items.insert(at, (t, Item::Look(lines)));
+        true
     }
 
     pub fn status(&mut self, generation: u64) -> Value {
@@ -106,6 +107,8 @@ impl Recording {
 }
 
 const NAMES: [&str; 17] = ["Y", "B", "A", "X", "L", "R", "ZL", "ZR", "MINUS", "PLUS", "LSTICK", "RSTICK", "HOME", "CAPTURE", "C", "GL", "GR"];
+/// Modifiers in the USB numbering of keys: Ctrl is 0xE0, the right Meta key 0xE7.
+const MOD: u8 = 0xE0;
 const DPAD: [&str; 4] = ["UP", "RIGHT", "DOWN", "LEFT"];
 const MODIFIERS: [&str; 8] = ["CTRL", "SHIFT", "ALT", "META", "RCTRL", "RSHIFT", "RALT", "RMETA"];
 
@@ -129,7 +132,8 @@ enum Ev {
     Down((u32, u8)),
     Up((u32, u8)),
     Stick(usize, [u8; 2]),
-    Key { code: u8, mods: u8, until: u64 },
+    /// A key (or, 0xE0 up, a modifier) goes down or up.
+    Key { code: u8, down: bool },
     Mouse { dx: i32, dy: i32, wheel: i32, buttons: u8 },
     Look(Vec<String>),
 }
@@ -145,8 +149,9 @@ fn thin(samples: &[(u64, [u8; 2])]) -> Vec<(u64, [u8; 2])> {
         if let Some(q) = late { if *t >= last.0 + STICK_MS { out.push((last.0 + STICK_MS, q)); } }
         let last = out.last().copied().unwrap_or((0, C));
         let moved = last.1[0].abs_diff(p[0]).max(last.1[1].abs_diff(p[1]));
-        if (*p == C) != (last.1 == C) || (moved >= STICK_MOVE && *t >= last.0 + STICK_MS) { out.push((*t, *p)); late = None; }
-        else if moved >= STICK_MOVE { late = Some(*p); }
+        // (a worn stick can flicker at its centre: not faster than the console could notice)
+        if ((*p == C) != (last.1 == C) && (out.is_empty() || *t >= last.0 + 30)) || (moved >= STICK_MOVE && *t >= last.0 + STICK_MS) { out.push((*t, *p)); late = None; }
+        else if moved >= STICK_MOVE || (*p == C) != (last.1 == C) { late = Some(*p); }
         else { late = None; }
     }
     if let (Some(q), Some(last)) = (late, out.last().copied()) { out.push((last.0 + STICK_MS, q)); }
@@ -157,7 +162,6 @@ fn events(items: &[(u64, Item)], end: u64) -> Vec<(u64, Ev)> {
     let mut out: Vec<(u64, Ev)> = vec![];
     let mut was = Held::default();
     let mut sticks: [Vec<(u64, [u8; 2])>; 2] = [vec![], vec![]];
-    let mut key_open: Option<(usize, u8)> = None;       // the key being held (its event, its code)
     // (whatever was still held when it ended is let go there)
     let last = [(end, Item::Held(Held::default()))];
     for (t, item) in items.iter().chain(&last) {
@@ -171,14 +175,12 @@ fn events(items: &[(u64, Item)], end: u64) -> Vec<(u64, Ev)> {
                     if p != [was.sticks[i * 2], was.sticks[i * 2 + 1]] { s.push((*t, p)); }
                 }
                 if down != (0, 0) { out.push((*t, Ev::Down(down))); }
-                let new: Vec<u8> = h.keys.iter().copied().filter(|k| !was.keys.contains(k)).collect();
-                if let Some((i, code)) = key_open {
-                    if !new.is_empty() || !h.keys.contains(&code) {
-                        if let Ev::Key { until, .. } = &mut out[i].1 { *until = *t; }
-                        key_open = None;
-                    }
-                }
-                for code in new { key_open = Some((out.len(), code)); out.push((*t, Ev::Key { code, mods: h.mods, until: *t })); }
+                // let go first, then a modifier before the key it is for
+                let mods = |bits: u8, down: bool| (0..8u8).filter(move |i| bits >> i & 1 == 1).map(move |i| Ev::Key { code: MOD + i, down });
+                out.extend(was.keys.iter().filter(|k| !h.keys.contains(k)).map(|k| (*t, Ev::Key { code: *k, down: false })));
+                out.extend(mods(was.mods & !h.mods, false).map(|e| (*t, e)));
+                out.extend(mods(h.mods & !was.mods, true).map(|e| (*t, e)));
+                out.extend(h.keys.iter().filter(|k| !was.keys.contains(k)).map(|k| (*t, Ev::Key { code: *k, down: true })));
                 was = h.clone();
             }
             Item::Mouse { dx, dy, wheel, buttons } => out.push((*t, Ev::Mouse { dx: *dx, dy: *dy, wheel: *wheel, buttons: *buttons })),
@@ -229,14 +231,17 @@ fn steps(items: &[(u64, Item)], end: u64) -> (Vec<Value>, Vec<Value>) {
             },
             Ev::Up(b) => out.push(json!({"release": button_names(*b)})),
             Ev::Stick(which, p) => out.push(json!({"stick": if *which == 0 { "left" } else { "right" }, "x": tilt(p[0]), "y": tilt(p[1])})),
-            Ev::Key { code, mods, until } => {
-                let Some(name) = key_name(*code) else { continue };
-                // (a key step holds up everything after it: it ends where the next thing starts)
-                let hold = evs.get(i).map_or(*until, |n| n.0.min(*until)).saturating_sub(*t).min(MAX_HOLD_MS);
-                let mut s = json!({"key": name, "hold_ms": hold});
-                if *mods != 0 { s["modifiers"] = picked(*mods as u32, &MODIFIERS).into(); }
-                out.push(s);
-                at = at.max(t + hold);
+            Ev::Key { code, down } => {
+                let Some(name) = (if *code >= MOD { Some(MODIFIERS[(*code - MOD) as usize].to_string()) } else { key_name(*code) }) else { continue };
+                match evs.get(i) {
+                    // down and up with nothing in between: a tap
+                    Some((t2, Ev::Key { code: c, down: false })) if *down && c == code && *code < MOD && t2 - t <= MAX_HOLD_MS => {
+                        out.push(json!({"key": name, "hold_ms": t2 - t}));
+                        at = at.max(*t2);
+                        i += 1;
+                    }
+                    _ => out.push(if *down { json!({"key_down": name}) } else { json!({"key_up": name}) }),
+                }
             }
             Ev::Mouse { dx, dy, wheel, buttons } => out.push(json!({"mouse": {"dx": dx, "dy": dy, "wheel": wheel, "buttons": buttons}})),
             Ev::Look(lines) => {
@@ -301,10 +306,15 @@ mod tests {
     }
 
     #[test]
-    fn typing_over_each_other_is_one_key_after_the_other() {
+    fn keys_are_held_as_long_as_they_were() {
         // h down, i down before h is up; then Shift+A
         let (s, _) = steps(&[(0, keys(0, &[0x0b])), (60, keys(0, &[0x0b, 0x0c])), (80, keys(0, &[0x0c])), (140, keys(0, &[])), (300, keys(2, &[4])), (400, keys(0, &[]))], 400);
-        assert_eq!(s, vec![json!({"key": "H", "hold_ms": 60}), json!({"key": "I", "hold_ms": 80, "wait_ms": 160}), json!({"key": "A", "modifiers": ["SHIFT"], "hold_ms": 100})]);
+        assert_eq!(s, vec![json!({"key_down": "H", "wait_ms": 60}), json!({"key_down": "I", "wait_ms": 20}), json!({"key_up": "H", "wait_ms": 60}), json!({"key_up": "I", "wait_ms": 160}),
+            json!({"key_down": "SHIFT"}), json!({"key": "A", "hold_ms": 100}), json!({"key_up": "SHIFT"})]);
+        // W held while the mouse moves stays held, and Shift alone counts
+        let m = |t| (t, Item::Mouse { dx: 5, dy: 0, wheel: 0, buttons: 0 });
+        let (s, _) = steps(&[(0, keys(0, &[0x1a])), m(500), m(900), (3000, keys(0, &[])), (3500, keys(2, &[])), (4000, keys(0, &[]))], 4000);
+        assert_eq!((&s[0], &s[3], &s[4], &s[5]), (&json!({"key_down": "W", "wait_ms": 500}), &json!({"key_up": "W", "wait_ms": 500}), &json!({"key_down": "SHIFT", "wait_ms": 500}), &json!({"key_up": "SHIFT"})));
     }
 
     #[test]

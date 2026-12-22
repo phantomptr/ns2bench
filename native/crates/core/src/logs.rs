@@ -97,6 +97,21 @@ pub fn now() -> f64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0)
 }
 
+/// Seconds on a clock that only goes forward (`now` jumps when the computer's clock is set): for
+/// how long ago something was, never for showing a time.
+pub fn steady() -> f64 {
+    static START: std::sync::OnceLock<(std::time::Instant, f64)> = std::sync::OnceLock::new();
+    let (t0, at) = START.get_or_init(|| (std::time::Instant::now(), now()));
+    at + t0.elapsed().as_secs_f64()
+}
+
+/// rtsp://user:password@camera -> rtsp://***@camera
+pub fn mask_urls(text: &str) -> std::borrow::Cow<'_, str> {
+    static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    if !text.contains("://") || !text.contains('@') { return text.into(); }
+    RE.get_or_init(|| regex::Regex::new(r#"://[^/?#\s"']*@"#).unwrap()).replace_all(text, "://***@")
+}
+
 struct Inner {
     seq: u64,
     entries: VecDeque<Entry>,
@@ -201,6 +216,7 @@ impl LogHub {
     }
 
     fn push(&self, source: &str, mut text: String, t: Option<f64>, level: &str, notify: Option<String>) {
+        if let std::borrow::Cow::Owned(masked) = mask_urls(&text) { text = masked; }
         let trimmed = text.trim_end().len();
         text.truncate(trimmed);
         if text.is_empty() {

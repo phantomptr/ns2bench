@@ -38,7 +38,7 @@ pub struct AudioHub {
     pub enabled: bool,
     pub tx: broadcast::Sender<Bytes>,
     st: Mutex<St>,
-    /// (unix time of the chunk's end, PCM) for the last `keep_s` seconds
+    /// (`logs::steady` time of the chunk's end, PCM) for the last `keep_s` seconds
     ring: Mutex<VecDeque<(f64, Bytes)>>,
     keep_s: f64,
     /// Bumped when the capture settings change: the running capture stops and starts again.
@@ -59,7 +59,7 @@ impl AudioHub {
     pub fn status(&self) -> Value {
         let s = self.st.lock().unwrap();
         json!({"device": s.device, "level_db": s.level_db, "peak_db": s.peak_db,
-               "last_sound_s": s.last_sound.map(|t| ((crate::logs::now() - t) * 10.0).round() / 10.0),
+               "last_sound_s": s.last_sound.map(|t| ((crate::logs::steady() - t) * 10.0).round() / 10.0),
                "listeners": self.tx.receiver_count(), "error": s.error})
     }
 
@@ -80,7 +80,7 @@ impl AudioHub {
 
     /// Nothing audible for at least this long (or never).
     pub fn silent_for(&self, d: Duration) -> bool {
-        self.st.lock().unwrap().last_sound.is_none_or(|t| crate::logs::now() - t >= d.as_secs_f64())
+        self.st.lock().unwrap().last_sound.is_none_or(|t| crate::logs::steady() - t >= d.as_secs_f64())
     }
 
     fn error(&self, e: impl Into<String>) {
@@ -169,7 +169,7 @@ impl AudioHub {
                 None if self.generation.load(std::sync::atomic::Ordering::Relaxed) != gen => return Ok(()),
                 None => bail!("audio capture stalled"),
             }
-            let now = crate::logs::now();
+            let now = crate::logs::steady();
             let data = Bytes::from(buf);
             let _ = self.tx.send(data.clone()); // a slow browser lags and skips; capture never stalls
             {

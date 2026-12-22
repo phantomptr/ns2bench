@@ -51,6 +51,10 @@ impl Bench {
         let calibration: Value = std::fs::read_to_string(state_dir().join("calibration.json")).ok()
             .and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(json!({}));
         hub.min_press_ms.store(crate::calib::clamp_min_press(calibration["min_press_ms"].as_u64().unwrap_or(crate::calib::DEFAULT_MIN_PRESS_MS)), std::sync::atomic::Ordering::Relaxed);
+        if crate::settings::load_blocked() {
+            hub.manual_only.store(true, std::sync::atomic::Ordering::Relaxed);
+            logs.add("bench", "Block agents is on, as it was left");
+        }
         let screen_log = cfg.raw["ocr"]["screen_log"].as_bool().unwrap_or(false);
         // Unit tests never read the person's consoles.json.
         let (entries, controller_on) = if cfg!(test) {

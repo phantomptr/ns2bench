@@ -43,7 +43,11 @@ fn load_config_at_start() -> ns2bench_core::Config {
                 ns2bench_core::crashlog::write("config", &format!("the settings file {} could not be read ({e}); NS2Bench started with default settings{}",
                     p.display(), kept.as_ref().map(|a| format!("; a copy of the unreadable file is at {}", a.display())).unwrap_or_default()));
             }
-            ns2bench_core::Config::from_raw(path.filter(|_| kept.is_some()), serde_json::json!({}))
+            // It asked for an API token, and which one can't be read: a random one, so that the API
+            // is closed until the file is repaired instead of open to every program here.
+            let asked = path.as_ref().and_then(|p| std::fs::read_to_string(p).ok()).is_some_and(|t| t.contains("\"token\""));
+            let raw = if asked { serde_json::json!({"server": {"token": updates::hex(&rand::random::<[u8; 24]>())}}) } else { serde_json::json!({}) };
+            ns2bench_core::Config::from_raw(path.filter(|_| kept.is_some()), raw)
         }
     }
 }

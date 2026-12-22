@@ -678,6 +678,15 @@ async fn post_prefs(h: HeaderMap, Json(v): Json<Value>) -> R<Json<Value>> {
 }
 static PREFS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
+/// Who presses for this request. The person's own tests and probes have a place of their own
+/// ("test"): the page keeps sending what the person holds, which would undo their presses, and
+/// neither Block agents nor an agent letting go is about them.
+fn person_or_agent(b: &S, source: String) -> R<String> {
+    if source == "ui" { return Ok("test".into()); }
+    not_manual_only(b)?;
+    Ok(source)
+}
+
 fn not_manual_only(b: &S) -> R<()> {
     if b.hub.manual_only.load(Ordering::Relaxed) {
         return Err(ApiError(StatusCode::CONFLICT, "manual-only mode is on".into()));
@@ -732,15 +741,15 @@ async fn post_navigate(State(b): State<S>, h: HeaderMap, Json(v): Json<Value>) -
 }
 
 async fn post_probe(State(b): State<S>, h: HeaderMap, Json(v): Json<Value>) -> R<Json<Value>> {
-    not_manual_only(&b)?;
+    let source = person_or_agent(&b, source_of(&h, &v))?;
     let buttons = args::some_names(&v, "buttons")?;
-    let r = crate::calib::probe(&b, &buttons, args::whole(&v, "hold_ms")?.unwrap_or(100), args::whole(&v, "timeout_ms")?.unwrap_or(1500).clamp(100, 10_000), &source_of(&h, &v)).await?;
+    let r = crate::calib::probe(&b, &buttons, args::whole(&v, "hold_ms")?.unwrap_or(100), args::whole(&v, "timeout_ms")?.unwrap_or(1500).clamp(100, 10_000), &source).await?;
     b.logs.add("bench", format!("probe {r}"));
     Ok(Json(r))
 }
 
-async fn post_calibrate(State(b): State<S>, Json(v): Json<Value>) -> R<Json<Value>> {
-    not_manual_only(&b)?;
+async fn post_calibrate(State(b): State<S>, h: HeaderMap, Json(v): Json<Value>) -> R<Json<Value>> {
+    let source = match person_or_agent(&b, source_of(&h, &v))?.as_str() { "test" => "test", _ => "calibrate" };
     b.logs.add("bench", format!("calibration started: {v}"));
     let or = |k: &str, d: &[&str]| { let s = strs(&v[k]); if s.is_empty() { d.iter().map(|x| x.to_string()).collect() } else { s } };
     let holds: Vec<u64> = v["holds"].as_array().map(|a| a.iter().filter_map(Value::as_u64).collect()).filter(|h: &Vec<u64>| !h.is_empty())
@@ -753,7 +762,7 @@ async fn post_calibrate(State(b): State<S>, Json(v): Json<Value>) -> R<Json<Valu
         return Err(bad("repeats must be 1-20"));
     }
     let out = crate::calib::calibrate(&b, &or("forward", &["RIGHT"]), &or("back", &["LEFT"]), &holds,
-        v["repeats"].as_u64().unwrap_or(4) as u32).await.map_err(unavailable)?;
+        v["repeats"].as_u64().unwrap_or(4) as u32, source).await.map_err(unavailable)?;
     b.hub.min_press_ms.store(crate::calib::clamp_min_press(out["min_press_ms"].as_u64().unwrap_or(crate::calib::DEFAULT_MIN_PRESS_MS)), Ordering::Relaxed);
     *b.calibration.lock().unwrap() = out.clone();
     b.logs.add("bench", format!("calibration done: min press {} ms, latency median {} ms", out["min_press_ms"], out["latency_ms_median"]));
@@ -761,9 +770,7 @@ async fn post_calibrate(State(b): State<S>, Json(v): Json<Value>) -> R<Json<Valu
 }
 
 async fn post_test(State(b): State<S>, h: HeaderMap, Json(v): Json<Value>) -> R<Json<Value>> {
-    // The person's own test presses on the agents' side (the page keeps sending what the person
-    // holds, which would undo a test's presses), and Block agents is not about it.
-    let source = match source_of(&h, &v) { s if s == "ui" => "test".to_string(), s => { not_manual_only(&b)?; s } };
+    let source = person_or_agent(&b, source_of(&h, &v))?;
     let mut test = match (&v["test"], v["path"].as_str(), v["id"].as_str()) {
         (t, _, _) if t.is_object() => t.clone(),
         (_, _, Some(id)) => crate::testlib::load(id)?,
@@ -778,8 +785,9 @@ async fn post_test(State(b): State<S>, h: HeaderMap, Json(v): Json<Value>) -> R<
         }
         _ => return Err(bad("test, id or path required")),
     };
-    // (which saved test it is, for its last result in the list)
-    test["id"] = v["id"].clone();
+    if !test.is_object() { return Err(bad("a test looks like {\"name\": \"…\", \"steps\": […]}")); }
+    // (which saved test it is, for its last result in the list: only when it really was that one)
+    test["id"] = if v["test"].is_object() { Value::Null } else { v["id"].clone() };
     Ok(Json(crate::testrun::run_test(&b, &test, &source, v["stop_on_fail"].as_bool().unwrap_or(true)).await?))
 }
 
@@ -806,13 +814,14 @@ async fn get_clip_file(Path(name): Path<String>, h: HeaderMap) -> Response {
 /// Read-only checks. The input probe presses buttons, so it needs POST (a GET can be
 /// triggered by any web page through an image tag).
 async fn get_doctor(State(b): State<S>) -> Json<Value> {
-    Json(crate::doctor::run(&b, false).await)
+    Json(crate::doctor::run(&b, None).await)
 }
-async fn post_doctor(State(b): State<S>, Json(v): Json<Value>) -> R<Json<Value>> {
+async fn post_doctor(State(b): State<S>, h: HeaderMap, Json(v): Json<Value>) -> R<Json<Value>> {
     let probe = v["probe"].as_bool() == Some(true);
     // (only the probe presses buttons: the checks themselves run whatever the controller is on)
-    if probe { b.check_input_target()?; }
-    Ok(Json(crate::doctor::run(&b, probe).await))
+    let mut who = "doctor";
+    if probe { b.check_input_target()?; if person_or_agent(&b, source_of(&h, &v))? == "test" { who = "test"; } }
+    Ok(Json(crate::doctor::run(&b, probe.then_some(who)).await))
 }
 
 fn local(t: f64, f: &str) -> String {
@@ -870,21 +879,13 @@ pub fn redact(v: &mut Value) {
                 let secret = ["token", "secret", "password", "key"].iter().any(|w| k.contains(w)) && !k.ends_with("_file");
                 if secret && x.is_string() {
                     *x = "***".into();
-                } else if let Some(u) = x.as_str().filter(|u| u.contains("://") && u.contains('@')) {
-                    // http://user:pass@host -> http://***@host
-                    if let Some((scheme, rest)) = u.split_once("://") {
-                        // (the last @ before the path: a password may hold one)
-                        let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
-                        if let Some(host) = rest[..end].rfind('@').map(|at| &rest[at + 1..]) {
-                            *x = format!("{scheme}://***@{host}").into();
-                        }
-                    }
                 } else {
                     redact(x);
                 }
             }
         }
         Value::Array(a) => a.iter_mut().for_each(redact),
+        Value::String(s) => if let std::borrow::Cow::Owned(masked) = crate::logs::mask_urls(s) { *s = masked; },
         _ => {}
     }
 }
@@ -901,7 +902,7 @@ async fn get_bundle(State(b): State<S>) -> R<Response> {
         ("events.json".into(), serde_json::to_vec_pretty(&b.hub.events.lock().unwrap().iter().cloned().collect::<Vec<_>>()).unwrap()),
     ];
     // The check, without pressing anything.
-    if let Ok(check) = tokio::time::timeout(Duration::from_secs(15), crate::doctor::run(&b, false)).await {
+    if let Ok(check) = tokio::time::timeout(Duration::from_secs(15), crate::doctor::run(&b, None)).await {
         files.push(("check.json".into(), serde_json::to_vec_pretty(&check).unwrap()));
     }
     files.extend(crate::report::offline_files().await);
@@ -933,6 +934,9 @@ mod redact_tests {
         let mut u = serde_json::json!({"url":"http://me:p@w@10.0.0.2:7632/x@y"});
         super::redact(&mut u);
         assert_eq!(u["url"], "http://***@10.0.0.2:7632/x@y");
+        let mut u = serde_json::json!({"video":{"ffmpeg_input":["-i","rtsp://cam:secret@10.0.0.9/live"]}});
+        super::redact(&mut u);
+        assert_eq!(u["video"]["ffmpeg_input"][1], "rtsp://***@10.0.0.9/live");
     }
 }
 

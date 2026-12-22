@@ -43,7 +43,7 @@ impl Dvr {
                 return;
             }
             let Some(f) = rx.borrow_and_update().clone() else { continue };
-            let now = crate::logs::now();
+            let now = crate::logs::steady();
             if now < next_at {
                 continue;
             }
@@ -72,7 +72,7 @@ impl Dvr {
     pub async fn save(&self, seconds: Option<f64>, path: Option<PathBuf>, label: &str, audio: Option<&AudioHub>) -> Result<(PathBuf, f64)> {
         let mut frames: Vec<(f64, Bytes)> = self.buf.lock().unwrap().0.iter().cloned().collect();
         if let Some(s) = seconds.filter(|s| *s > 0.0) {
-            let cutoff = crate::logs::now() - s;
+            let cutoff = crate::logs::steady() - s;
             frames.retain(|f| f.0 >= cutoff);
         }
         if frames.len() < 2 {
@@ -91,7 +91,7 @@ impl Dvr {
         if ff.is_file() || crate::ocr::which("ffmpeg") {
             let wav = pcm.as_ref().map(|p| -> Result<PathBuf> {
                 let w = path.with_extension("tmp.wav");
-                std::fs::write(&w, wav_bytes(p))?;
+                if let Err(e) = std::fs::write(&w, wav_bytes(p)) { let _ = std::fs::remove_file(&w); return Err(e.into()); }
                 Ok(w)
             }).transpose()?;
             let mut args: Vec<String> = ["-hide_banner", "-loglevel", "error", "-y", "-f", "image2pipe", "-framerate"]
@@ -128,7 +128,7 @@ impl Dvr {
         }
         let zpath = path.with_extension("zip");
         let zp = zpath.clone();
-        tokio::task::spawn_blocking(move || -> Result<()> {
+        let (unfinished, made) = (zpath.clone(), tokio::task::spawn_blocking(move || -> Result<()> {
             let mut z = zip::ZipWriter::new(std::fs::File::create(&zp)?);
             let opt = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
             for (i, (t, j)) in frames.iter().enumerate() {
@@ -141,7 +141,10 @@ impl Dvr {
             }
             z.finish()?;
             Ok(())
-        }).await??;
+        }).await?);
+        // (a half-written one would show up in the clip list)
+        if made.is_err() { let _ = std::fs::remove_file(&unfinished); }
+        made?;
         Ok((zpath, span_r))
     }
 }
@@ -191,7 +194,7 @@ pub fn list_clips() -> Value {
         .map(|e| (e.file_name().to_string_lossy().to_string(), e.metadata().map(|m| m.len()).unwrap_or(0))).collect())
         .unwrap_or_default();
     v.sort_by(|a, b| b.0.cmp(&a.0));
-    Value::Array(v.into_iter().take(50).map(|(n, s)| json!({"name": n, "url": format!("/clips/{n}"), "mb": (s as f64 / 1e5).round() / 10.0})).collect())
+    Value::Array(v.into_iter().take(500).map(|(n, s)| json!({"name": n, "path": clips_dir().join(&n), "url": format!("/clips/{n}"), "mb": (s as f64 / 1e5).round() / 10.0})).collect())
 }
 
 pub fn clip_file(name: &str) -> Option<PathBuf> {

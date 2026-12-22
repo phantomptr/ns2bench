@@ -19,7 +19,8 @@ fn free_gb() -> Option<f64> {
     Some(kb * 1024.0 / 1e9)
 }
 
-pub async fn run(b: &Bench, probe: bool) -> Value {
+/// `probe`: also press something, as whom ("test" for the person at the page).
+pub async fn run(b: &Bench, probe: Option<&str>) -> Value {
     let mut out = vec![];
     if let Ok(c) = b.target() { c.frames.fresh(crate::server::LOOK_LIMIT).await; }
     let asleep = b.target().is_ok_and(|c| c.power.lock().unwrap().0 == "asleep");
@@ -94,7 +95,7 @@ pub async fn run(b: &Bench, probe: bool) -> Value {
     }
 
     // console responds to input (optional, HOME only)
-    if probe {
+    if let Some(who) = probe {
         if !connected {
             out.push(check("console input", "skip", "NS2Bench Bridge offline", ""));
         } else {
@@ -105,9 +106,9 @@ pub async fn run(b: &Bench, probe: bool) -> Value {
                 out.push(check("console input", "skip", format!("not on HOME ({}); probe only runs where a cursor move is harmless",
                     if where_.is_empty() { "unknown".into() } else { where_.join(", ") }), ""));
             } else {
-                let _ = b.hub.press(&["B".into()], 100, "doctor", false).await; // wake a dimmed screen (no-op on HOME)
-                let r1 = crate::calib::probe(b, &["RIGHT".into()], 100, 1500, "doctor").await;
-                let r2 = crate::calib::probe(b, &["LEFT".into()], 100, 1500, "doctor").await;
+                let _ = b.hub.press(&["B".into()], 100, who, false).await; // wake a dimmed screen (no-op on HOME)
+                let r1 = crate::calib::probe(b, &["RIGHT".into()], 100, 1500, who).await;
+                let r2 = crate::calib::probe(b, &["LEFT".into()], 100, 1500, who).await;
                 let desc = |r: &anyhow::Result<Value>| match r {
                     Ok(v) if v["changed"] == true => format!("{} ms", v["latency_ms"]),
                     Ok(_) => "no change".into(),

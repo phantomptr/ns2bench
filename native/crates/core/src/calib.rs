@@ -216,20 +216,20 @@ fn median(v: &mut [f64]) -> Option<f64> {
     Some(((if n % 2 == 1 { v[n / 2] } else { (v[n / 2 - 1] + v[n / 2]) / 2.0 }) * 10.0).round() / 10.0)
 }
 
-pub async fn calibrate(b: &Bench, forward: &[String], back: &[String], holds: &[u64], repeats: u32) -> Result<Value> {
+pub async fn calibrate(b: &Bench, forward: &[String], back: &[String], holds: &[u64], repeats: u32, source: &str) -> Result<Value> {
     let mut sweep = vec![];
     let mut all = vec![];
     let mut reliable = vec![];
     for &hold in holds {
         let (mut ok, mut lat) = (0, vec![]);
         for _ in 0..repeats {
-            let r = probe(b, forward, hold, 1500, "calibrate").await?;
+            let r = probe(b, forward, hold, 1500, source).await?;
             if r["changed"].as_bool() == Some(true) {
                 ok += 1;
                 lat.push(r["latency_ms"].as_f64().unwrap_or(0.0));
             }
             tokio::time::sleep(Duration::from_millis(400)).await;
-            probe(b, back, 120, 1500, "calibrate").await?; // always restore with a sure press
+            probe(b, back, 120, 1500, source).await?; // always restore with a sure press
             tokio::time::sleep(Duration::from_millis(400)).await;
         }
         b.logs.add("bench", format!("calibration {{hold_ms: {hold}, registered: {ok}/{repeats}, latency_ms: {:?}}}", median(&mut lat.clone())));

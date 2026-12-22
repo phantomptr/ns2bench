@@ -415,6 +415,7 @@ async fn control(State(b): State<S>, h: HeaderMap, Json(body): Json<Value>) -> R
         b.hub.manual_only.store(on, std::sync::atomic::Ordering::Relaxed);
         b.hub.log(&source_of(&h, &body), "manual_only", json!({"on": on}));
         if on { b.hub.clear_agent(); }
+        crate::settings::save_blocked(&b, on);
     }
     Ok(Json(b.status()))
 }
@@ -436,7 +437,7 @@ async fn release(State(b): State<S>, h: HeaderMap, Json(v): Json<Value>) -> R<Js
     let who = source_of(&h, &v);
     b.hub.release(if names.is_empty() { None } else { Some(&names) }, &who)?;
     // the person's "let go of everything" means everything, an agent's held button too
-    if names.is_empty() && who == "ui" { b.hub.clear_agent(); }
+    if names.is_empty() && who == "ui" { b.hub.clear_agent(); b.hub.release_source("test"); }
     Ok(done(&b))
 }
 async fn stick(State(b): State<S>, h: HeaderMap, Json(v): Json<Value>) -> R<Json<Value>> {
@@ -462,7 +463,10 @@ async fn click(State(b): State<S>, h: HeaderMap, Json(v): Json<Value>) -> R<Json
 }
 
 /// What a step can do in a sequence; a test has more (crate::testrun::ACTIONS).
-pub const ACTIONS: &[&str] = &["press", "hold", "release", "stick", "key", "type", "mouse", "click"];
+pub const ACTIONS: &[&str] = &["press", "hold", "release", "stick", "key", "key_down", "key_up", "type", "mouse", "click"];
+
+/// The longest wait one step can have.
+pub const MAX_WAIT_MS: u64 = 300_000;
 
 /// Every step, checked before the first one runs: a typo in the last step must not be found
 /// with half of the presses already made. A step does one thing, and may then wait (`wait_ms`).
@@ -477,7 +481,12 @@ fn check_step(s: &Value, more: &[&str]) -> Result<()> {
     use crate::inputs::{char_to_key, parse_buttons};
     let o = s.as_object().ok_or_else(|| anyhow::anyhow!("a step looks like {{\"press\": [\"A\"]}}, not {s}"))?;
     let does: Vec<&str> = ACTIONS.iter().chain(more).copied().filter(|k| o.contains_key(*k)).collect();
-    for k in ["wait_ms", "hold_ms", "delay_ms", "timeout_ms"] { args::whole(s, k)?; }
+    // (too long is said here: cut short in silence, everything after it would come too early)
+    for (k, most) in [("wait_ms", MAX_WAIT_MS), ("hold_ms", crate::inputs::MAX_HOLD_MS), ("delay_ms", 2000), ("timeout_ms", MAX_WAIT_MS)] {
+        if let Some(n) = args::whole(s, k)? {
+            anyhow::ensure!(n <= most, "{k} is at most {most}{}", if k == "hold_ms" { " (longer: hold, wait_ms and release)" } else { "" });
+        }
+    }
     let text = |k: &str| s[k].as_str().ok_or_else(|| anyhow::anyhow!("{k} must be text, not {}", s[k]));
     match does[..] {
         [] if o.contains_key("wait_ms") || (!more.is_empty() && o.contains_key("note")) => {}
@@ -490,6 +499,7 @@ fn check_step(s: &Value, more: &[&str]) -> Result<()> {
             args::num(s, "y")?;
         }
         ["key"] => { key_code(text("key")?)?; args::names(s, "modifiers")?; }
+        ["key_down" | "key_up"] => { let n = text(does[0])?; if crate::inputs::modifier_bit(n).is_none() { key_code(n)?; } }
         ["type"] => { text("type")?.chars().try_for_each(|c| char_to_key(c).map(|_| ()))?; }
         ["click"] => anyhow::ensure!(["left", "right", "middle"].contains(&text("click")?), "click is left, right or middle"),
         ["mouse"] => {
@@ -533,6 +543,10 @@ async fn run_step(b: &Bench, s: &Value, source: &str) -> Result<()> {
         b.hub.stick(st, args::num(s, "x")?.unwrap_or(0.0), args::num(s, "y")?.unwrap_or(0.0), args::whole(s, "hold_ms")?, source).await?;
     } else if let Some(k) = s["key"].as_str() {
         b.hub.key(k, &args::names(s, "modifiers")?, args::whole(s, "hold_ms")?.unwrap_or(60), source).await?;
+    } else if let Some(k) = s["key_down"].as_str() {
+        b.hub.key_hold(k, true, source)?;
+    } else if let Some(k) = s["key_up"].as_str() {
+        b.hub.key_hold(k, false, source)?;
     } else if let Some(t) = s["type"].as_str() {
         b.hub.type_text(t, args::whole(s, "delay_ms")?.unwrap_or(40), source).await?;
     } else if let Some(m) = s.get("mouse") {
@@ -542,7 +556,7 @@ async fn run_step(b: &Bench, s: &Value, source: &str) -> Result<()> {
     }
     // ({"press": ["A"], "wait_ms": 500}: press, then wait)
     if let Some(w) = args::whole(s, "wait_ms")? {
-        tokio::time::sleep(Duration::from_millis(w.min(30_000))).await;
+        tokio::time::sleep(Duration::from_millis(w.min(MAX_WAIT_MS))).await;
     }
     Ok(())
 }

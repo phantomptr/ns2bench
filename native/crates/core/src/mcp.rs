@@ -44,9 +44,9 @@ fn tool(name: &str, desc: &str, props: Value, required: &[&str]) -> Value {
 
 /// Tools that only look.
 const LOOKS: &[&str] = &["screenshot", "wait", "logs", "read_screen", "wait_for_text", "wait_for_screen", "find_text", "where_am_i", "list_routes",
-    "status", "health", "events", "list_clips", "list_reports", "list_tests", "list_consoles", "video_info", "diagnostics"];
+    "status", "health", "events", "list_clips", "list_reports", "list_tests", "read_report", "list_consoles", "video_info", "diagnostics"];
 /// Tools that do something, but nothing that could be lost by it on the console.
-const HARMLESS: &[&str] = &["release", "save_clip", "block_agents", "screen_log", "doctor"];
+const HARMLESS: &[&str] = &["release", "stop_test", "save_clip", "block_agents", "screen_log", "doctor"];
 
 /// The protocol versions this server speaks, newest first.
 const PROTOCOLS: &[&str] = &["2025-06-18", "2025-03-26", "2024-11-05"];
@@ -119,6 +119,8 @@ fn base_tools() -> Vec<Value> {
             json!({"source": st("ui, api or mcp"), "limit": int("default 30")}), &[]),
         tool("list_clips", "Saved video clips (newest first) with their paths on the bench machine.", json!({}), &[]),
         tool("list_tests", "Saved tests (recorded at the NS2Bench page, imported, or examples): id, name and number of steps. Run one with run_test {\"id\": ...}.", json!({}), &[]),
+        tool("stop_test", "Stop the running test (it lets go of everything it holds).", json!({}), &[]),
+        tool("read_report", "One test result in full: every failed step and check with its detail, and the paths of its screenshots and clip.", json!({"name": st("from list_reports")}), &["name"]),
         tool("list_reports", "Saved test reports (newest first): folder, test name and whether it passed.", json!({}), &[]),
         tool("video_info", "Capture settings (device, resolution, fps, codec) and the capture devices this computer sees.", json!({}), &[]),
         tool("diagnostics", "A short Markdown summary of versions, devices, settings and recent errors (for bug reports).", json!({"lines": int("log lines to include, default 40")}), &[]),
@@ -127,6 +129,23 @@ fn base_tools() -> Vec<Value> {
         tool("power", "Wake the console (from a dimmed screen, Sleep Mode or, with a power-button presser set up, a crash), put it to sleep (needs HDMI-CEC), or press its power button. Use wake when screenshots are black or the Bridge is offline because the console slept. Says which steps ran and whether the picture is back.",
             json!({"action": {"type": "string", "enum": ["wake", "sleep", "button"], "description": "wake (default), sleep or button"}}), &[]),
     ]
+}
+
+/// A test result as text, for an agent.
+fn report_lines(r: &Value) -> String {
+    let mut lines = vec![format!("{} {} in {} s; report: {}", if r["passed"] == true { "PASS" } else { "FAIL" },
+        r["name"].as_str().unwrap_or(""), r["duration_s"], r["dir"].as_str().unwrap_or(""))];
+    // (of a long, recorded test only what isn't plain "ok": the report has it all)
+    let all = r["steps"].as_array().cloned().unwrap_or_default();
+    let long = all.len() > 100;
+    if long { lines.push(format!("{} steps run; only checks and failures are listed", all.len())); }
+    for s in all.iter().filter(|s| !long || s["ok"] != true || crate::testrun::ACTIONS.iter().any(|k| s["step"].get(*k).is_some())) {
+        lines.push(format!("{} {}. {}: {}", if s["ok"] == true { "ok  " } else if s["optional"] == true { "no (optional)" } else { "FAIL" }, s["n"], s["step"], s["detail"].as_str().unwrap_or("")));
+    }
+    for f in r["screenshots"].as_array().into_iter().flatten() {
+        lines.push(format!("file: {}", std::path::Path::new(r["dir"].as_str().unwrap_or("")).join(f.as_str().unwrap_or("")).display()));
+    }
+    lines.join("\n")
 }
 
 enum Out {
@@ -275,16 +294,7 @@ impl Mcp {
                     b["test"] = json!({"name": a["name"].as_str().unwrap_or("agent test"), "steps": a.get("steps").cloned().unwrap_or(json!([]))});
                 }
                 let r = self.json("POST", "/api/test", Some(b)).await?;
-                let mut lines = vec![format!("{} {} in {} s; report: {}", if r["passed"] == true { "PASS" } else { "FAIL" },
-                    r["name"].as_str().unwrap_or(""), r["duration_s"], r["dir"].as_str().unwrap_or(""))];
-                // (of a long, recorded test only what isn't plain "ok": the report has it all)
-                let all = r["steps"].as_array().cloned().unwrap_or_default();
-                let long = all.len() > 100;
-                if long { lines.push(format!("{} steps run; only checks and failures are listed", all.len())); }
-                for s in all.iter().filter(|s| !long || s["ok"] != true || crate::testrun::ACTIONS.iter().any(|k| s["step"].get(*k).is_some())) {
-                    lines.push(format!("{} {}. {}: {}", if s["ok"] == true { "ok  " } else if s["optional"] == true { "no (optional)" } else { "FAIL" }, s["n"], s["step"], s["detail"].as_str().unwrap_or("")));
-                }
-                Out::Text(lines.join("\n"))
+                Out::Text(report_lines(&r))
             }
             "save_clip" => {
                 let d = self.json("POST", "/api/clip", Some(json!({"seconds": args::num(a, "seconds")?.unwrap_or(20.0), "label": a["label"].as_str().unwrap_or("clip")}))).await?;
@@ -362,6 +372,15 @@ impl Mcp {
             }
             "list_clips" => Out::Text(serde_json::to_string_pretty(&self.json("GET", "/api/clips", None).await?)?),
             "list_tests" => Out::Text(serde_json::to_string_pretty(&self.json("GET", "/api/tests", None).await?)?),
+            "stop_test" => {
+                let d = self.json("POST", "/api/test/stop", Some(json!({"source": "mcp"}))).await?;
+                Out::Text(if d["running"] == true { "stopping the test" } else { "no test is running" }.into())
+            }
+            "read_report" => {
+                let name = a["name"].as_str().unwrap_or("");
+                anyhow::ensure!(!name.contains(['/', '?', '#', '%']), "name comes from list_reports");
+                Out::Text(report_lines(&self.json("GET", &format!("/api/reports/{name}"), None).await?))
+            }
             "list_reports" => Out::Text(serde_json::to_string_pretty(&self.json("GET", "/api/reports", None).await?)?),
             "video_info" => Out::Text(serde_json::to_string_pretty(&self.json("GET", "/api/video", None).await?)?),
             "diagnostics" => Out::Text(self.c.call("GET", &format!("/api/diagnostics?lines={}", u("lines", 40)?.min(500)), None).await?.text()),
@@ -545,11 +564,11 @@ mod tests {
     #[test]
     fn tool_schemas_are_valid() {
         let t = super::tools();
-        assert_eq!(t.len(), 37);
+        assert_eq!(t.len(), 39);
         let mut names: Vec<&str> = t.iter().map(|x| x["name"].as_str().unwrap()).collect();
         names.sort();
         names.dedup();
-        assert_eq!(names.len(), 37);
+        assert_eq!(names.len(), 39);
         assert!(t.iter().all(|x| x["inputSchema"]["type"] == "object"));
         // the lists name real tools, and nothing that presses is called read-only
         assert!(super::LOOKS.iter().chain(super::HARMLESS).all(|n| names.contains(n)));

@@ -135,7 +135,12 @@ impl Config {
 
     /// The API token; an empty or whitespace token means "no token", never "match nothing".
     pub fn token(&self) -> Option<String> {
-        self.server["token"].as_str().map(|t| t.trim().to_string()).filter(|t| !t.is_empty())
+        match &self.server["token"] {
+            Value::Null => None,
+            Value::String(t) => Some(t.trim().to_string()).filter(|t| !t.is_empty()),
+            // ("token": 123456, without quotes: the number is the token, not "no token")
+            other => Some(other.to_string()),
+        }
     }
 }
 

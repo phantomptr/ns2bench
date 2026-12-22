@@ -123,6 +123,10 @@ pub async fn run(
             for f in mouse(0, 0, 0, 0) {
                 put(&mut w, &f).await?;
             }
+            // Presses and mouse moves queued while the last connection was dying are old news: dropped,
+            // or the console would get them all at once now. (What is held now is sent by `resend`.)
+            let mut keep = std::collections::VecDeque::new();
+            while let Ok(m) = rx.try_recv() { if !matches!(m, Msg::State(..) | Msg::Mouse(_)) { keep.push_back(m); } }
             let _ = on_connect.send(());
             let mut last_kbd = NEUTRAL_KBD;
             let mut pad_warned = false;
@@ -133,7 +137,7 @@ pub async fn run(
             // are merged into one: the pointer keeps up instead of lagging further behind.
             let mut pending: Option<Msg> = None;
             loop {
-                let m = if let Some(p) = pending.take() { p } else {
+                let m = if let Some(p) = keep.pop_front().or_else(|| pending.take()) { p } else {
                     tokio::select! {
                         m = rx.recv() => {
                             let Some(m) = m else {

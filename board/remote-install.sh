@@ -45,10 +45,31 @@ mv restore-default-gadget.sh.new restore-default-gadget.sh
 mv gadget.sh.new gadget.sh
 mv ns2bench-hidd.sh.new ns2bench-hidd.sh
 ./ns2bench-hidd.sh stop >/dev/null
+# First install on a board with another address than the usual one: listen on the address this
+# SSH connection came in on (third word), which is the one the computer can reach.
+addr=$(echo "${SSH_CONNECTION:-}" | cut -d' ' -f3)
+case "$addr" in *:*) addr= ;; esac   # (IPv4 only: an IPv6 one can need its interface as well)
+if [ ! -s hidd.args ] && [ ! -s /run/ns2bench-hidd.args ] && [ -n "$addr" ] && [ "$addr" != 192.168.79.2 ] \
+   && ! (ip -o addr 2>/dev/null || ifconfig 2>/dev/null) | grep -q '192\.168\.79\.2[/ ]'; then
+  (umask 077; printf '%s\n' --bind "$addr" > hidd.args)
+  echo "the Bridge listens on $addr (kept in /opt/ns2bench/hidd.args)"
+fi
 mv ns2bench-board.new ns2bench-board
 # on storage now, not only in memory (an empty gadget.sh or hidd script stops the controller)
 sync; sync
-if ! ./ns2bench-hidd.sh start; then
+# Started is not enough: it must be listening (it waits up to 15 s for its address).
+listening() {
+  ./ns2bench-hidd.sh start || return 1
+  n=0; while [ "$n" -lt 17 ]; do
+    grep -q listening /tmp/ns2bench-hidd.log 2>/dev/null && return 0
+    ./ns2bench-hidd.sh status | grep -q '^running' || break
+    sleep 1; n=$((n + 1))
+  done
+  echo "the Bridge does not listen: $(tail -1 /tmp/ns2bench-hidd.log 2>/dev/null)" >&2
+  ./ns2bench-hidd.sh stop >/dev/null 2>&1
+  return 1
+}
+if ! listening; then
   # Never leave the board without a working Bridge: put the previous version back.
   echo "the new Bridge did not start: putting the previous version back" >&2
   # (through a temp file that is on storage before it replaces the live one: copying over the

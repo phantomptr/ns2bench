@@ -92,7 +92,7 @@ fn alive(pid: u32) -> bool {
     #[cfg(windows)]
     {
         use windows_sys::Win32::Foundation::{CloseHandle, STILL_ACTIVE};
-        use windows_sys::Win32::System::Threading::{GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+        use windows_sys::Win32::System::Threading::{GetExitCodeProcess, OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION};
         // SAFETY: the handle is checked and closed; the exit code is written to a local.
         unsafe {
             let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
@@ -101,8 +101,12 @@ fn alive(pid: u32) -> bool {
             }
             let mut code = 0u32;
             let ok = GetExitCodeProcess(h, &mut code) != 0 && code == STILL_ACTIVE as u32;
+            let mut name = [0u16; 1024];
+            let mut len = name.len() as u32;
+            let named = QueryFullProcessImageNameW(h, 0, name.as_mut_ptr(), &mut len) != 0;
             CloseHandle(h);
-            ok
+            // (no answer about its name: as before, taken for a running copy)
+            ok && (!named || String::from_utf16_lossy(&name[..len as usize]).to_lowercase().contains("ns2bench"))
         }
     }
 }

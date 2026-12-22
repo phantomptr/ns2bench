@@ -546,22 +546,60 @@ impl<F: FnMut()> Drop for OnDrop<F> {
 struct HubState {
     ui: Layer,
     agent: Layer,
+    /// What the person's own running test (source "test") holds: not an agent's to let go of, and
+    /// not undone by what the page keeps sending.
+    run: Layer,
     last_pad: Pad,
     last_kbd: Kbd,
     /// Mouse buttons held by the person and by agents (sent as their union).
     ui_mouse: u8,
     agent_mouse: u8,
+    run_mouse: u8,
     ui_down: HashMap<(char, u32), Instant>,
     ui_want: (u32, u8, Option<[u8; 4]>, u8, Vec<u8>),
     ui_timer: bool,
+    /// Bumped with every change of what the person holds: a late timer must not bring back an older one.
+    ui_seq: u64,
     /// When what the console is sent last changed (anyone's input; not a keep-awake nudge).
     last_input: Instant,
+}
+
+impl Layer {
+    /// (a USB keyboard reports six keys at once: with more, the oldest is let go)
+    fn key_down(&mut self, code: u8) {
+        self.kbd_keys.retain(|k| *k != code);
+        if self.kbd_keys.len() >= 6 { self.kbd_keys.remove(0); }
+        self.kbd_keys.push(code);
+    }
+}
+
+impl HubState {
+    fn mouse_of(&mut self, source: &str) -> &mut u8 {
+        match source { "ui" => &mut self.ui_mouse, "test" => &mut self.run_mouse, _ => &mut self.agent_mouse }
+    }
+    /// The person holds nothing any more, whatever a timer still had to say.
+    fn drop_ui(&mut self) {
+        self.ui = Layer::default();
+        self.ui_down.clear();
+        self.ui_want = (0, 0, None, 0, vec![]);
+        self.ui_seq += 1;
+    }
+}
+
+/// A key's name for logs and reports. Letters and digits one by one can spell a password, just as
+/// typed text can: they are not written down.
+pub fn shown_key(name: &str) -> &str {
+    let n = name.trim();
+    let n = if n.len() == 4 && n.to_uppercase().starts_with("KEY") { &n[3..] } else if n.len() == 6 && n.to_uppercase().starts_with("DIGIT") { &n[5..] } else { n };
+    if n.chars().count() == 1 { "(a letter or digit)" } else { name }
 }
 
 pub struct InputHub {
     st: Mutex<HubState>,
     pub backend: Backend,
     pub manual_only: std::sync::atomic::AtomicBool,
+    /// The person's own test is running: agents wait until it is over.
+    pub person_test: std::sync::atomic::AtomicBool,
     pub min_press_ms: std::sync::atomic::AtomicU64,
     pub events: Mutex<std::collections::VecDeque<Event>>,
     pub tx: broadcast::Sender<Push>,
@@ -618,11 +656,12 @@ impl InputHub {
         let (tx, _) = broadcast::channel(512);
         Arc::new(InputHub {
             st: Mutex::new(HubState {
-                ui: Layer::default(), agent: Layer::default(), last_pad: NEUTRAL_PAD, last_kbd: NEUTRAL_KBD,
-                ui_mouse: 0, agent_mouse: 0, ui_down: HashMap::new(), ui_want: (0, 0, None, 0, vec![]), ui_timer: false, last_input: Instant::now(),
+                ui: Layer::default(), agent: Layer::default(), run: Layer::default(), last_pad: NEUTRAL_PAD, last_kbd: NEUTRAL_KBD,
+                ui_mouse: 0, agent_mouse: 0, run_mouse: 0, ui_down: HashMap::new(), ui_want: (0, 0, None, 0, vec![]), ui_timer: false, ui_seq: 0, last_input: Instant::now(),
             }),
             backend,
             manual_only: false.into(),
+            person_test: false.into(),
             min_press_ms: crate::calib::DEFAULT_MIN_PRESS_MS.into(),
             events: Mutex::new(Default::default()),
             tx,
@@ -649,11 +688,12 @@ impl InputHub {
     }
 
     fn merged(st: &HubState) -> (Pad, Kbd) {
-        let (ui, ag) = (&st.ui, &st.agent);
-        let buttons = ui.buttons | ag.buttons;
-        let hat = dpad_to_hat(if ui.dpad != 0 { ui.dpad } else { ag.dpad });
-        let sticks = ui.sticks.or(ag.sticks).unwrap_or([CENTER; 4]);
-        let kl = if ui.kbd_mods != 0 || !ui.kbd_keys.is_empty() { ui } else { ag };
+        // (the person first, then their test, then agents)
+        let all = [&st.ui, &st.run, &st.agent];
+        let buttons = all.iter().fold(0, |b, l| b | l.buttons);
+        let hat = dpad_to_hat(all.iter().map(|l| l.dpad).find(|d| *d != 0).unwrap_or(0));
+        let sticks = all.iter().find_map(|l| l.sticks).unwrap_or([CENTER; 4]);
+        let kl = all.into_iter().find(|l| l.kbd_mods != 0 || !l.kbd_keys.is_empty()).unwrap_or(&st.ui);
         let mut kbd = [0u8; 7];
         kbd[0] = kl.kbd_mods;
         for (i, k) in kl.kbd_keys.iter().take(6).enumerate() {
@@ -662,12 +702,17 @@ impl InputHub {
         ([buttons, hat as u32, sticks[0] as u32, sticks[1] as u32, sticks[2] as u32, sticks[3] as u32], kbd)
     }
 
+    /// Held from reading what is down to sending it (buttons, keys and mouse alike).
+    fn in_order() -> std::sync::MutexGuard<'static, ()> {
+        static ORDER: Mutex<()> = Mutex::new(());
+        ORDER.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     fn flush(&self) -> Result<()> {
         // One flush at a time, from reading the state to sending it: two running side by side
         // (an agent's release and the page's own state) could send the older state last, leaving
         // a button held on the console that everything here shows as released.
-        static ORDER: Mutex<()> = Mutex::new(());
-        let _one = ORDER.lock().unwrap_or_else(|e| e.into_inner());
+        let _one = Self::in_order();
         let (pad, kbd, changed, agent, ui) = {
             let mut st = self.st.lock().unwrap();
             let (pad, kbd) = Self::merged(&st);
@@ -676,7 +721,7 @@ impl InputHub {
             st.last_pad = pad;
             st.last_kbd = kbd;
             let ui = crate::record::Held { buttons: st.ui.buttons, dpad: st.ui.dpad, sticks: st.ui.sticks.unwrap_or([CENTER; 4]), mods: st.ui.kbd_mods, keys: st.ui.kbd_keys.clone() };
-            (pad, kbd, changed, [st.agent.buttons, st.agent.dpad as u32], ui)
+            (pad, kbd, changed, [st.agent.buttons | st.run.buttons, (st.agent.dpad | st.run.dpad) as u32], ui)
         };
         if pad != NEUTRAL_PAD || kbd != NEUTRAL_KBD {
             if let Some(why) = self.paused.lock().unwrap().clone() {
@@ -708,7 +753,7 @@ impl InputHub {
     pub fn record_stop(&self) -> Option<crate::record::Recording> { self.recording.lock().unwrap().take() }
     pub fn record_ms(&self) -> Option<u64> { self.recording.lock().unwrap().as_ref().map(|r| r.ms()) }
     pub fn record_look(&self, at: u64, lines: Vec<String>) -> bool {
-        self.recording.lock().unwrap().as_mut().map(|r| r.look(at, lines)).is_some()
+        self.recording.lock().unwrap().as_mut().is_some_and(|r| r.look(at, lines))
     }
     pub fn record_status(&self) -> Option<Value> {
         let g = self.generation();
@@ -727,7 +772,7 @@ impl InputHub {
         let pad = {
             let st = self.st.lock().unwrap();
             let (pad, kbd) = Self::merged(&st);
-            if pad != NEUTRAL_PAD || kbd != NEUTRAL_KBD || st.ui_mouse | st.agent_mouse != 0 { return Ok(false); }
+            if pad != NEUTRAL_PAD || kbd != NEUTRAL_KBD || st.ui_mouse | st.run_mouse | st.agent_mouse != 0 { return Ok(false); }
             let mut p = pad;
             p[2] = (CENTER as i32 + 16 * dir.signum() as i32) as u32;   // left stick x: 12% off centre
             p
@@ -744,7 +789,7 @@ impl InputHub {
     /// After a reconnect: the device starts neutral, so send what is held now, mouse included.
     pub fn resend(&self) {
         let _ = self.flush();
-        let b = { let st = self.st.lock().unwrap(); st.ui_mouse | st.agent_mouse };
+        let b = { let st = self.st.lock().unwrap(); st.ui_mouse | st.run_mouse | st.agent_mouse };
         if self.backend.devices().iter().any(|d| d == "mouse") {
             let _ = self.backend.send(Msg::Mouse([b as i32, 0, 0, 0]));
         }
@@ -753,13 +798,9 @@ impl InputHub {
     /// Let go of everything a source holds, without the Block-agents check: cleanup after a
     /// stopped test or sequence must always work.
     pub fn release_source(&self, source: &str) {
-        if source == "ui" {
-            { let mut st = self.st.lock().unwrap(); st.ui = Layer::default(); st.ui_down.clear(); }
-            let _ = self.flush();
-            self.mouse_up(true, false);
-        } else {
-            self.clear_agent();
-        }
+        { let mut st = self.st.lock().unwrap(); if source == "ui" { st.drop_ui(); } else { *Self::layer(&mut st, source) = Layer::default(); } }
+        let _ = self.flush();
+        self.mouse_up(&[source]);
     }
 
     pub fn log(&self, source: &str, action: &str, detail: Value) {
@@ -784,22 +825,31 @@ impl InputHub {
         if !matches!(source, "ui" | "test") && self.manual_only.load(std::sync::atomic::Ordering::Relaxed) {
             bail!(Locked);
         }
+        if !matches!(source, "ui" | "test") && self.person_test.load(std::sync::atomic::Ordering::Relaxed) {
+            bail!(Conflict("the person at the bench is running a test: wait for it to finish".into()));
+        }
         Ok(())
     }
 
     fn layer<'a>(st: &'a mut HubState, source: &str) -> &'a mut Layer {
-        if source == "ui" { &mut st.ui } else { &mut st.agent }
+        match source { "ui" => &mut st.ui, "test" => &mut st.run, _ => &mut st.agent }
     }
 
     /// Human realtime state. Buttons/keys released sooner than the calibrated minimum press
     /// stay down until it has passed (the console drops shorter presses).
     pub fn set_ui_state(self: &Arc<Self>, buttons: u32, dpad: u8, sticks: Option<[u8; 4]>, mods: u8, keys: Vec<u8>) -> Result<()> {
+        self.ui_state(buttons, dpad, sticks, mods, keys, None)
+    }
+
+    /// `late`: from the timer, with the change it belongs to; nothing if there was a newer one.
+    fn ui_state(self: &Arc<Self>, buttons: u32, dpad: u8, sticks: Option<[u8; 4]>, mods: u8, keys: Vec<u8>, late: Option<u64>) -> Result<()> {
         let now = Instant::now();
         let hold = Duration::from_millis(self.min_press());
         let (want_b, want_d, keys6) = (buttons & 0x1FFFF, dpad & 0xF, keys.into_iter().take(6).collect::<Vec<u8>>());
         let mut early_wait: Option<Duration> = None;
         {
             let mut st = self.st.lock().unwrap();
+            match late { Some(seq) if seq != st.ui_seq => return Ok(()), Some(_) => {} None => st.ui_seq += 1 }
             let mut down = std::mem::take(&mut st.ui_down);
             let held_now = |k: &(char, u32)| match k.0 {
                 'b' => want_b >> k.1 & 1 == 1,
@@ -834,8 +884,9 @@ impl InputHub {
             let hub = self.clone();
             tokio::spawn(async move {
                 tokio::time::sleep(w + Duration::from_millis(2)).await;
-                let want = { let mut st = hub.st.lock().unwrap(); st.ui_timer = false; st.ui_want.clone() };
-                let _ = hub.set_ui_state(want.0, want.1, want.2, want.3, want.4);
+                let want = { let mut st = hub.st.lock().unwrap(); st.ui_timer = false; (st.ui_want.clone(), st.ui_seq) };
+                let (want, seq) = want;
+                let _ = hub.ui_state(want.0, want.1, want.2, want.3, want.4, Some(seq));
             });
         }
         r
@@ -887,7 +938,8 @@ impl InputHub {
     }
 
     pub fn release(&self, names: Option<&[String]>, source: &str) -> Result<()> {
-        if source != "ui" { self.check_agent(source)?; }
+        // (letting go is always allowed, but for Block agents: then nothing of an agent's is held)
+        if !matches!(source, "ui" | "test") && self.manual_only.load(std::sync::atomic::Ordering::Relaxed) { bail!(Locked); }
         {
             let mut st = self.st.lock().unwrap();
             let l = Self::layer(&mut st, source);
@@ -898,7 +950,7 @@ impl InputHub {
         }
         self.log(source, "release", json!({"buttons": names.map(|n| n.to_vec()).unwrap_or(vec!["all".into()])}));
         // "everything" includes mouse buttons held with mouse_move {buttons}
-        if names.is_none_or(|n| n.is_empty()) { self.mouse_up(source == "ui", source != "ui"); }
+        if names.is_none_or(|n| n.is_empty()) { self.mouse_up(&[source]); }
         self.flush()
     }
 
@@ -936,9 +988,9 @@ impl InputHub {
     }
 
     async fn tap(&self, source: &str, mods: u8, code: u8, hold_ms: u64) -> Result<()> {
-        { let mut st = self.st.lock().unwrap(); let l = Self::layer(&mut st, source); l.kbd_mods = mods; l.kbd_keys = vec![code]; }
+        let added = { let mut st = self.st.lock().unwrap(); let l = Self::layer(&mut st, source); let new = mods & !l.kbd_mods; l.kbd_mods |= mods; l.key_down(code); new };
         let release = OnDrop(|| {
-            { let mut st = self.st.lock().unwrap(); let l = Self::layer(&mut st, source); l.kbd_mods = 0; l.kbd_keys.clear(); }
+            { let mut st = self.st.lock().unwrap(); let l = Self::layer(&mut st, source); l.kbd_mods &= !added; l.kbd_keys.retain(|k| *k != code); }
             let _ = self.flush();
         });
         let r = self.flush();
@@ -953,8 +1005,29 @@ impl InputHub {
         for m in modifiers { mods |= modifier_bit(m).ok_or_else(|| anyhow!("unknown modifier {m}"))?; }
         let _g = self.agent_lock.lock().await;
         self.check_agent(source)?;
-        self.log(source, "key", json!({"key": name, "modifiers": modifiers}));
+        self.log(source, "key", json!({"key": shown_key(name), "modifiers": modifiers}));
         self.tap(source, mods, code, hold_ms.max(self.min_press())).await
+    }
+
+    /// Press a key (or a modifier) and keep it down, or let it go.
+    pub fn key_hold(&self, name: &str, down: bool, source: &str) -> Result<()> {
+        let mods = modifier_bit(name).unwrap_or(0);
+        let code = if mods == 0 { key_code(name)? } else { 0 };
+        self.check_agent(source)?;
+        self.log(source, if down { "key_down" } else { "key_up" }, json!({"key": shown_key(name)}));
+        let set = |down: bool| {
+            let mut st = self.st.lock().unwrap();
+            let l = Self::layer(&mut st, source);
+            match (mods, down) {
+                (0, true) => l.key_down(code),
+                (0, false) => l.kbd_keys.retain(|k| *k != code),
+                (m, true) => l.kbd_mods |= m,
+                (m, false) => l.kbd_mods &= !m,
+            }
+        };
+        set(down);
+        // (not sent, Bridge offline: don't let it take effect later on reconnect)
+        self.flush().inspect_err(|_| if down { set(false) })
     }
 
     pub async fn type_text(&self, text: &str, delay_ms: u64, source: &str) -> Result<()> {
@@ -995,12 +1068,13 @@ impl InputHub {
             self.check_switching()?;
             self.check_generation()?;
         }
+        let _one = Self::in_order();
         let (b, before) = {
             let mut st = self.st.lock().unwrap();
-            let mine = if source == "ui" { &mut st.ui_mouse } else { &mut st.agent_mouse };
+            let mine = st.mouse_of(source);
             let before = *mine;
             if let Some((mask, v)) = buttons { *mine = (*mine & !mask) | (v & mask & 0x1F); }
-            (st.ui_mouse | st.agent_mouse, before)
+            (st.ui_mouse | st.run_mouse | st.agent_mouse, before)
         };
         let (dx, dy, wheel) = (dx.clamp(-4096, 4096), dy.clamp(-4096, 4096), wheel.clamp(-64, 64));
         self.backend.send(Msg::Mouse([b as i32, dx, dy, wheel]))
@@ -1012,8 +1086,7 @@ impl InputHub {
                 // A press that wasn't sent isn't down on the console: forget it. A release that
                 // wasn't sent stays released here (the device is neutral after it reconnects).
                 let mut st = self.st.lock().unwrap();
-                let mine = if source == "ui" { &mut st.ui_mouse } else { &mut st.agent_mouse };
-                *mine &= before;
+                *st.mouse_of(source) &= before;
             })
     }
 
@@ -1032,14 +1105,14 @@ impl InputHub {
         r
     }
 
-    /// Let go of mouse buttons: the person's (`ui`), agents' (`agent`), or both.
-    fn mouse_up(&self, ui: bool, agent: bool) {
+    /// Let go of the mouse buttons these sources hold.
+    fn mouse_up(&self, sources: &[&str]) {
+        let _one = Self::in_order();
         let (was, now) = {
             let mut st = self.st.lock().unwrap();
-            let was = st.ui_mouse | st.agent_mouse;
-            if ui { st.ui_mouse = 0; }
-            if agent { st.agent_mouse = 0; }
-            (was, st.ui_mouse | st.agent_mouse)
+            let was = st.ui_mouse | st.run_mouse | st.agent_mouse;
+            for s in sources { *st.mouse_of(s) = 0; }
+            (was, st.ui_mouse | st.run_mouse | st.agent_mouse)
         };
         if was != now {
             let _ = self.backend.send(Msg::Mouse([now as i32, 0, 0, 0]));
@@ -1057,7 +1130,7 @@ impl InputHub {
     /// The page went away: release what the person was holding.
     pub fn release_ui(self: &Arc<Self>) {
         let _ = self.set_ui_state(0, 0, None, 0, vec![]);
-        self.mouse_up(true, false);
+        self.mouse_up(&["ui"]);
     }
 
     /// Switch the board's USB mode (it rebuilds its USB side and reconnects).
@@ -1067,6 +1140,7 @@ impl InputHub {
 
     /// `save`: the board starts in this mode next time (false for a quick look, like detection's).
     pub fn switch_usb_mode_as(&self, mode: &str, save: bool) -> Result<()> {
+        if self.backend.status.lock().unwrap().backend == "ch9329" { bail!("a CH9329 has a single USB mode (keyboard and mouse): there is nothing to switch"); }
         // (nothing is marked when it can't be sent: a board that's away isn't switching)
         self.backend.send(Msg::UsbMode(mode.to_string(), save))?;
         self.release_all();
@@ -1107,9 +1181,9 @@ impl InputHub {
     }
 
     pub fn release_all(&self) {
-        { let mut st = self.st.lock().unwrap(); st.ui = Layer::default(); st.agent = Layer::default(); st.ui_down.clear(); }
+        { let mut st = self.st.lock().unwrap(); st.drop_ui(); st.agent = Layer::default(); st.run = Layer::default(); }
         let _ = self.flush();
-        self.mouse_up(true, true);
+        self.mouse_up(&["ui", "test", "agent"]);
     }
 
     /// NS2Bench is ending: nothing stays held on the console.
@@ -1136,9 +1210,7 @@ impl InputHub {
     }
 
     pub fn clear_agent(&self) {
-        self.st.lock().unwrap().agent = Layer::default();
-        let _ = self.flush();
-        self.mouse_up(false, true);
+        self.release_source("agent");
     }
 
     pub fn status(&self) -> Value {
@@ -1356,6 +1428,48 @@ pub(crate) mod tests {
         assert!(!backend.status.lock().unwrap().connected);
         tokio::time::timeout(Duration::from_secs(2), server).await.unwrap().unwrap();
         assert!(backend.send(Msg::State(NEUTRAL_PAD,NEUTRAL_KBD)).is_err());
+    }
+
+    #[tokio::test]
+    async fn the_persons_test_keeps_what_it_holds() {
+        let (hub, _rx) = fake();
+        hub.hold(&["ZR".into()], "test").unwrap();
+        hub.key_hold("W", true, "test").unwrap();
+        hub.hold(&["A".into()], "mcp").unwrap();
+        // Block agents, or an agent letting go: the test's buttons stay
+        hub.clear_agent();
+        hub.release(None, "api").unwrap();
+        assert_eq!(hub.status()["pad"][0], 1 << 7);
+        // the page's own state neither
+        hub.set_ui_state(0, 0, None, 0, vec![]).unwrap();
+        assert_eq!((hub.status()["pad"][0].clone(), hub.status()["kbd"][1].clone()), (json!(1 << 7), json!(0x1A)));
+        // a tap leaves the held key down; agents wait meanwhile
+        hub.key("SPACE", &["SHIFT".into()], 16, "test").await.unwrap();
+        assert_eq!(hub.status()["kbd"], json!([0, 0x1A, 0, 0, 0, 0, 0]));
+        hub.person_test.store(true, std::sync::atomic::Ordering::Relaxed);
+        assert!(hub.hold(&["B".into()], "mcp").unwrap_err().is::<Conflict>());
+        hub.release_source("test");
+        assert_eq!((hub.status()["pad"][0].clone(), hub.status()["kbd"][1].clone()), (json!(0), json!(0)));
+    }
+
+    #[tokio::test]
+    async fn a_late_timer_never_presses_again() {
+        let (hub, _rx) = fake();
+        hub.set_ui_state(1 << 2 | 1 << 7, 0, None, 0, vec![]).unwrap();
+        let old = { let st = hub.st.lock().unwrap(); (st.ui_want.clone(), st.ui_seq) };
+        hub.release_source("ui");
+        let ((b, d, s, m, k), seq) = old;
+        hub.ui_state(b, d, s, m, k, Some(seq)).unwrap();
+        assert_eq!(hub.status()["pad"][0], 0);
+        // (nor does the timer that was running)
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        assert_eq!(hub.status()["pad"][0], 0);
+    }
+
+    #[test]
+    fn single_letters_stay_out_of_logs() {
+        for k in ["a", "KeyB", "Digit7", "9"] { assert_eq!(shown_key(k), "(a letter or digit)", "{k}"); }
+        for k in ["ENTER", "F1", "SHIFT", "UP"] { assert_eq!(shown_key(k), k); }
     }
 
     #[tokio::test]

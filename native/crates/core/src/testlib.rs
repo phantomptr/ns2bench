@@ -43,7 +43,9 @@ fn page_only(h: &HeaderMap) -> R<()> {
 pub fn load(id: &str) -> R<Value> {
     if let Some((_, text)) = EXAMPLES.iter().find(|e| e.0 == id) { return serde_json::from_str(text).map_err(|e| bad(e.to_string())); }
     let text = std::fs::read_to_string(file_of(id)?).map_err(|_| missing("this test"))?;
-    serde_json::from_str(&text).map_err(|e| bad(format!("{id}.json: {e}")))
+    let t: Value = serde_json::from_str(&text).map_err(|e| bad(format!("{id}.json: {e}")))?;
+    if !t.is_object() { return Err(bad(format!("{id}.json is not a test: it looks like {{\"name\": \"…\", \"steps\": […]}}"))); }
+    Ok(t)
 }
 
 pub fn routes(r: Router<S>) -> Router<S> {
@@ -115,10 +117,12 @@ async fn delete_test(h: HeaderMap, Json(v): Json<Value>) -> R<Json<Value>> {
     Ok(Json(json!({"ok": true})))
 }
 
-/// Anyone may stop a test, as anyone may let go of the buttons.
-async fn stop(State(b): State<S>) -> Json<Value> {
+/// Agents may stop a test too, unless they are blocked.
+async fn stop(State(b): State<S>, h: HeaderMap, body: Option<Json<Value>>) -> R<Json<Value>> {
+    crate::settings::agents_blocked(&b, &h, &body.map(|b| b.0).unwrap_or_default())?;
     b.test_stop.store(true, std::sync::atomic::Ordering::SeqCst);
-    Json(json!({"ok": true, "running": b.test_now.lock().unwrap().is_some()}))
+    let running = b.test_now.lock().unwrap().is_some();
+    Ok(Json(json!({"ok": true, "running": running})))
 }
 
 /// {"action": "start" | "check" | "stop" | "cancel"}
@@ -139,7 +143,7 @@ async fn record(State(b): State<S>, h: HeaderMap, Json(v): Json<Value>) -> R<Jso
             let lines = b.read_screen(None, false).await.map_err(|e| ApiError(StatusCode::SERVICE_UNAVAILABLE, e.to_string()))?;
             let lines: Vec<String> = lines.into_iter().map(|l| l.text.trim().to_string()).filter(|t| t.chars().count() > 1).take(60).collect();
             if lines.is_empty() { return Err(ApiError(StatusCode::UNPROCESSABLE_ENTITY, "No text was found on the screen, so there is nothing to check here.".into())); }
-            if !b.hub.record_look(at, lines.clone()) { return Err(none()); }
+            if !b.hub.record_look(at, lines.clone()) { return Err(ApiError(StatusCode::CONFLICT, "The recording had already ended, so this screen is not in it.".into())); }
             Ok(Json(json!({"lines": lines})))
         }
         Some(a @ ("stop" | "cancel")) => {
