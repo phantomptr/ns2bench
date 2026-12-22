@@ -78,10 +78,23 @@ fn path_exists(path: &Path) -> Result<bool> {
     }
 }
 
+/// Everything that is left to read goes into the checksum.
+fn feed(mut from: impl Read, sha: &mut Sha256) -> std::io::Result<()> {
+    let mut buf = vec![0u8; 256 * 1024];
+    loop {
+        match from.read(&mut buf) {
+            Ok(0) => return Ok(()),
+            Ok(n) => sha.update(&buf[..n]),
+            Err(e) if e.kind() == ErrorKind::Interrupted => {}
+            Err(e) => return Err(e),
+        }
+    }
+}
+
 fn hash(path: &Path) -> Result<String> {
     let mut sha = Sha256::new();
-    std::io::copy(&mut File::open(path)?, &mut sha)?;
-    Ok(format!("{:x}", sha.finalize()))
+    feed(File::open(path)?, &mut sha)?;
+    Ok(sha.finalize().iter().map(|b| format!("{b:02x}")).collect())
 }
 
 fn copy(src: &Path, dst: &Path) -> Result<CopyOutcome> {
@@ -132,8 +145,8 @@ fn copy(src: &Path, dst: &Path) -> Result<CopyOutcome> {
 
     let mut source_prefix = Sha256::new();
     let mut partial_hash = Sha256::new();
-    std::io::copy(&mut (&mut input).take(resumed_len), &mut source_prefix)?;
-    std::io::copy(&mut output, &mut partial_hash)?;
+    feed((&mut input).take(resumed_len), &mut source_prefix)?;
+    feed(&mut output, &mut partial_hash)?;
     ensure!(
         source_prefix.finalize() == partial_hash.finalize(),
         "Partial file differs: {}",
@@ -625,6 +638,13 @@ mod tests {
         let invalid = temp.path().join("bad.nro");
         write(&invalid, b"not an NRO");
         assert_eq!(version(&invalid), None);
+    }
+
+    #[test]
+    fn checksums_are_sha256_in_hex() {
+        let temp = TempDir::new("hash");
+        write(&temp.path().join("abc"), b"abc");
+        assert_eq!(hash(&temp.path().join("abc")).unwrap(), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
     }
 
     #[test]
