@@ -38,14 +38,14 @@ env:
 
 jobs:
   check:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     outputs:
       version: ${{ steps.v.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with: { ref: "${{ env.REF }}" }
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
-        with: { node-version: 22 }
+        with: { node-version-file: .node-version }
       - name: Tag matches VERSION, files agree, notes exist
         id: v
         run: |
@@ -65,19 +65,19 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: macos-15, platform: mac, arch: arm64, target: aarch64-apple-darwin, bundles: "app,dmg" }
-          - { os: macos-15, platform: mac, arch: x64, target: x86_64-apple-darwin, bundles: "app,dmg" }
+          - { os: macos-26, platform: mac, arch: arm64, target: aarch64-apple-darwin, bundles: "app,dmg" }
+          - { os: macos-26, platform: mac, arch: x64, target: x86_64-apple-darwin, bundles: "app,dmg" }
           - { os: ubuntu-22.04, platform: linux, arch: x64, target: x86_64-unknown-linux-gnu, bundles: "appimage,deb" }
           - { os: ubuntu-22.04-arm, platform: linux, arch: arm64, target: aarch64-unknown-linux-gnu, bundles: "appimage,deb" }
-          - { os: windows-2022, platform: win, arch: x64, target: x86_64-pc-windows-msvc, bundles: "nsis" }
+          - { os: windows-2025, platform: win, arch: x64, target: x86_64-pc-windows-msvc, bundles: "nsis" }
           - { os: windows-11-arm, platform: win, arch: arm64, target: aarch64-pc-windows-msvc, bundles: "nsis" }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with: { ref: "${{ env.REF }}" }
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
-        with: { node-version: 22 }
-      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with: { node-version-file: .node-version }
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with: { targets: "${{ matrix.target }}" }
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
@@ -107,7 +107,7 @@ jobs:
         run: |
           set -euo pipefail
           for try in 1 2; do
-            if ../../../scripts/with-signing.sh npx --yes @tauri-apps/cli@2.12.4 build --ci --target "${{ matrix.target }}" --bundles "${{ matrix.bundles }}" --config tauri.cli.conf.json; then exit 0; fi
+            if ../../../scripts/with-signing.sh npx --yes @tauri-apps/cli@2.13.1 build --ci --target "${{ matrix.target }}" --bundles "${{ matrix.bundles }}" --config tauri.cli.conf.json; then exit 0; fi
             echo "::warning::tauri build failed (try $try of 2)"
           done
           exit 1
@@ -162,17 +162,17 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: macos-15, os_name: macos, arch: arm64, target: aarch64-apple-darwin }
-          - { os: macos-15, os_name: macos, arch: x64, target: x86_64-apple-darwin }
+          - { os: macos-26, os_name: macos, arch: arm64, target: aarch64-apple-darwin }
+          - { os: macos-26, os_name: macos, arch: x64, target: x86_64-apple-darwin }
           - { os: ubuntu-22.04, os_name: linux, arch: x64, target: x86_64-unknown-linux-gnu }
           - { os: ubuntu-22.04-arm, os_name: linux, arch: arm64, target: aarch64-unknown-linux-gnu }
-          - { os: windows-2022, os_name: windows, arch: x64, target: x86_64-pc-windows-msvc }
+          - { os: windows-2025, os_name: windows, arch: x64, target: x86_64-pc-windows-msvc }
           - { os: windows-11-arm, os_name: windows, arch: arm64, target: aarch64-pc-windows-msvc }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with: { ref: "${{ env.REF }}" }
-      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with: { targets: "${{ matrix.target }}" }
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
@@ -209,11 +209,11 @@ jobs:
   board:
     needs: check
     name: Bridge daemon + Pico firmware
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with: { ref: "${{ env.REF }}" }
-      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with: { targets: "armv7-unknown-linux-musleabihf,aarch64-unknown-linux-musl,thumbv6m-none-eabi" }
       - name: Build
         env:
@@ -238,7 +238,7 @@ jobs:
   release:
     needs: [check, app, cli, board]
     if: ${{ github.event.inputs.dry_run != 'true' }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     permissions:
       contents: write
       id-token: write
@@ -248,8 +248,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with: { ref: "${{ env.REF }}" }
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
-        with: { node-version: 22 }
-      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with: { node-version-file: .node-version }
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with: { path: artifacts }
       - name: Assets, notes, manifest and checksums
@@ -299,7 +299,7 @@ jobs:
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
         with:
           subject-path: "release/*"
-      - uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3
+      - uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3
         with:
           tag_name: ${{ env.TAG }}
           name: NS2Bench ${{ env.TAG }}

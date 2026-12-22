@@ -21,16 +21,16 @@ concurrency:
 
 jobs:
   build:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
-        with: { node-version: 22 }
+        with: { node-version-file: .node-version }
       - name: Build the site
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          npm i --no-save --no-package-lock marked@15.0.12
+          npm i --no-save --no-package-lock marked@18.4.2
           # Link to the latest published release, not to a version that is still being built.
           NS2BENCH_SITE_VERSION="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" -q .tag_name 2>/dev/null || true)"
           export NS2BENCH_SITE_VERSION
@@ -41,7 +41,7 @@ jobs:
 
   deploy:
     needs: build
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

@@ -84,7 +84,7 @@ clean: ## remove Rust build output
 	cd firmware/pico && cargo clean
 
 # ------------------------------------------------------------------ website, translations, releases
-site: ## build the website into _site/ (needs: npm i --no-save marked@15.0.12)
+site: ## build the website into _site/ (needs: npm i --no-save marked@18.4.2)
 	node scripts/site-build.mjs
 
 i18n: ## refresh web/i18n/en.json from the UI and check every language

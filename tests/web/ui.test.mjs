@@ -1,7 +1,7 @@
 // End-to-end UI test: the real engine with a synthetic video source, driven in
 // headless Chromium. No console or input device needed.
 //   cargo build -p ns2bench (in native/), then:
-//   npm i --no-save --no-package-lock playwright@1.65.0 && npx playwright install chromium
+//   npm i --no-save --no-package-lock playwright@1.66.1 && npx playwright install chromium
 //   node --test tests/web/
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';

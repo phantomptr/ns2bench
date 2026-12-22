@@ -107,10 +107,6 @@ fn build<R: Runtime>(app: &AppHandle<R>, labels: &Labels) -> tauri::Result<()> {
     if let Some(icon) = app.default_window_icon() {
         b = b.icon(icon.clone());
     }
-    #[cfg(target_os = "macos")]
-    {
-        b = b.icon_as_template(false);
-    }
     b.build(app)?;
     Ok(())
 }
