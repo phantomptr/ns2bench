@@ -76,19 +76,29 @@
     <button type="button" data-lib="tests" aria-pressed="true">Tests</button>
     <button type="button" data-lib="results" aria-pressed="false">Results</button>
     <button type="button" data-lib="clips" aria-pressed="false">Clips</button>
+    <button type="button" data-lib="places" aria-pressed="false">Places</button>
   </nav>
   <section data-view="tests">
     <p class="hint">A test plays your presses again and checks what the screen shows. To make one, press Record a test and play: NS2Bench notes every button, stick, key and mouse move.</p>
     <div class="field-row"><button type="button" id="test-record" class="primary">Record a test</button><button type="button" id="test-agent" hidden>Make a test of what the agent did</button><button type="button" id="test-all" hidden>Run all my tests</button><button type="button" id="test-import">Import a file</button><input type="file" id="test-file" accept=".json,application/json" hidden></div>
     <ul class="lib-list" id="lib-tests"></ul>
+    <details id="plan"><summary>Run my tests by themselves<span id="plan-sum" data-no-i18n></span></summary>
+      <label class="row"><input type="checkbox" id="plan-on"> <span>Run all my tests at a set time</span></label>
+      <div class="field-row wrap"><label class="field">Time<input type="time" id="plan-time" value="03:00"></label><div class="days" id="plan-days" role="group" aria-label="Days" data-no-i18n></div></div>
+      <label class="row"><input type="checkbox" id="plan-wake"> <span>Wake the console first</span></label>
+      <label class="row"><input type="checkbox" id="plan-sleep"> <span>Put it to sleep afterwards</span></label>
+      <p class="hint">This computer has to be awake with NS2Bench open. If you are playing, the tests wait until the console has been left alone for 10 minutes. After 2 hours they are skipped for that day.</p>
+      <p class="hint" id="plan-last"></p>
+    </details>
   </section>
   <section data-view="edit" hidden>
     <button type="button" class="linkish" id="test-back">Back to all tests</button>
-    <label class="field">Name of the test<input type="text" id="test-name" maxlength="100" autocomplete="off"></label>
+    <label class="field"><span id="test-name-label">Name of the test</span><input type="text" id="test-name" maxlength="100" autocomplete="off"></label>
+    <div class="field-row wrap" id="macro-fields" hidden><label class="field">Play it<select id="macro-repeat"><option value="1">Once</option><option value="many">Several times</option><option value="0">Until I stop it</option></select></label><label class="field" id="macro-times-field">Times<input type="number" id="macro-times" min="2" max="1000" value="10"></label></div>
     <label class="row"><input type="checkbox" id="test-home"> <span>Press HOME before it starts</span></label>
-    <p class="hint">A test starts from whatever is on the screen. If you recorded it from the HOME Menu, turn this on so it always starts there.</p>
+    <p class="hint" id="test-home-hint">A test starts from whatever is on the screen. If you recorded it from the HOME Menu, turn this on so it always starts there.</p>
     <ol class="lib-steps" id="test-steps" data-no-i18n></ol>
-    <div class="field-row"><button type="button" id="test-add-check">Add a check at the end</button></div>
+    <div class="field-row"><button type="button" id="test-add-check">Add a check at the end</button><button type="button" id="test-add-look">Check the screen as it is now</button></div>
     <details id="test-json"><summary>Edit the steps as text (JSON)</summary><textarea id="test-text" rows="12" spellcheck="false" aria-label="Steps as JSON"></textarea></details>
     <p class="hint">Keys you typed while recording are saved in the test as they are: don’t keep a password in one.</p>
     <div class="field-row"><button type="button" id="test-save" class="primary">Save test</button><button type="button" id="test-save-run">Save and run</button></div>
@@ -103,7 +113,17 @@
   </section>
   <section data-view="clips" hidden>
     <video id="clip-video" controls playsinline preload="metadata" hidden></video>
+    <label class="row"><input type="checkbox" id="clip-buttons"> <span>Show the pressed buttons under the picture in new clips</span></label>
     <ul class="lib-list" id="lib-clips"></ul>
+  </section>
+  <section data-view="places" hidden>
+    <p class="hint">Remember a screen, and NS2Bench goes there by itself later. Press HOME, go to the screen with single button presses (no sticks), then give it a name here.</p>
+    <form class="field-row" id="place-form"><input type="text" id="place-name" maxlength="60" autocomplete="off" placeholder="Name of this screen" aria-label="Name of this screen"><button type="submit" class="primary" id="place-add">Remember this screen</button></form>
+    <ul class="lib-list" id="lib-places"></ul>
+  </section>
+  <section data-view="compare" hidden>
+    <button type="button" class="linkish" id="compare-back">Back to all results</button>
+    <div id="lib-compare"></div>
   </section>
 </dialog>
 <dialog id="palette" class="palette" aria-label="Search actions and settings">
@@ -251,7 +271,9 @@
         <button type="button" id="p-sound" aria-pressed="false">Sound off</button>
         <button type="button" id="p-shot">Screenshot</button>
         <button type="button" id="p-clip">Save last 30 s</button>
+        <button type="button" id="p-smooth" title="Count how many new pictures the game shows, and find stutters">Measure smoothness</button>
       </div>
+      <div id="smooth" class="smooth" role="status" hidden></div>
     </section>
 
     <section class="card panel-network" id="panel-network" hidden>
@@ -273,13 +295,8 @@
 
     <details class="card keys">
       <summary>Keyboard map <span class="kbd-hint">?</span></summary>
-      <dl>
-        <dt>WASD</dt><dd>left stick</dd><dt>TFGH</dt><dd>right stick</dd>
-        <dt>Arrows</dt><dd>direction buttons</dd><dt>I J K L</dt><dd>X Y B A</dd>
-        <dt>Q / E</dt><dd>L / R</dd><dt>1 / 3</dt><dd>ZL / ZR</dd>
-        <dt>Enter / Backspace</dt><dd>+ / −</dd><dt>` (backquote)</dt><dd>HOME</dd>
-        <dt>P</dt><dd>Capture</dd><dt>V / N</dt><dd>stick clicks</dd>
-      </dl>
+      <dl id="keymap" data-no-i18n></dl>
+      <button type="button" class="linkish" id="keymap-change">Change keys and buttons</button>
     </details>
   </aside>
 </main>
@@ -288,6 +305,8 @@
   <nav class="settings-tabs" aria-label="Settings sections">
     <button data-tab="devices" aria-pressed="true"><svg class="ti" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="6"/><path d="M7 10v4M5 12h4M16 11h.01M18 13h.01"/></svg>Devices</button>
     <button data-tab="consoles" aria-pressed="false"><svg class="ti" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="9" height="14" rx="2"/><rect x="13" y="5" width="9" height="14" rx="2"/></svg>Consoles</button>
+    <button data-tab="controls" aria-pressed="false"><svg class="ti" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="20" height="13" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 15h10"/></svg>Buttons</button>
+    <button data-tab="phone" aria-pressed="false"><svg class="ti" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="2" width="10" height="20" rx="2.5"/><path d="M11 18.5h2"/></svg>Phone</button>
     <button data-tab="network" aria-pressed="false"><svg class="ti" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2" width="6" height="6" rx="1"/><rect x="2" y="16" width="6" height="6" rx="1"/><rect x="16" y="16" width="6" height="6" rx="1"/><path d="M12 8v4M5 16v-4h14v4"/></svg>Network</button>
     <button data-tab="integrations" aria-pressed="false"><svg class="ti" viewBox="0 0 24 24" aria-hidden="true"><path d="m8 8-5 4 5 4M16 8l5 4-5 4M14 4l-4 16"/></svg>API &amp; MCP</button>
     <button data-tab="install" aria-pressed="false"><svg class="ti" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></svg>Install</button>
@@ -297,6 +316,41 @@
     <button data-tab="help" aria-pressed="false"><svg class="ti" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14M12 17.5h.01"/></svg>Help</button>
     <button data-tab="about" aria-pressed="false"><svg class="ti" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5h.01"/></svg>About</button>
   </nav>
+  <section data-pane="controls" hidden>
+    <div class="group">
+      <h3>Macros</h3>
+      <p class="hint">A macro plays a row of presses with one key. Press the key again to stop it.</p>
+      <div id="macro-list" data-no-i18n></div>
+      <p class="hint" id="macro-none">No macros yet.</p>
+      <div class="field-row"><button type="button" id="macro-record">Record a macro</button></div>
+    </div>
+    <div class="group">
+      <h3>Keys and gamepad buttons</h3>
+      <p class="hint">Click a key, then press the new one. Keys work after a click on the picture, with “Controller buttons” picked. A gamepad always works.</p>
+      <div class="bind-head" aria-hidden="true"><span>Button</span><span>Keyboard</span><span>Gamepad</span><span>How it works</span></div>
+      <div id="bind-buttons" class="binds" data-no-i18n></div>
+      <div id="bind-sticks" class="binds" data-no-i18n></div>
+      <p class="hint">Turbo presses again and again while you hold the button. Stays down: press once to hold, once more to let go.</p>
+      <label class="field">Turbo speed<select id="turbo-speed"><option value="slow">Slow</option><option value="normal">Normal</option><option value="fast">Fast</option></select></label>
+      <div class="field-row"><button type="button" id="bind-reset">Put everything back</button></div>
+    </div>
+  </section>
+  <section data-pane="phone" hidden>
+    <div class="group">
+      <h3>Phone</h3>
+      <p class="hint">See and play the console on a phone or tablet in the same home network. Nothing to install.</p>
+      <label class="row"><input type="checkbox" switch id="phone-on"> <span>Phone view</span></label>
+      <label class="row"><input type="checkbox" switch id="phone-drive" checked> <span>It may press buttons</span></label>
+      <div id="phone-link" hidden>
+        <div class="qr" id="phone-qr" role="img" aria-label="Code to scan with the phone’s camera"></div>
+        <p class="hint">Scan this with the phone’s camera, or open the link there:</p>
+        <p class="phone-url" data-no-i18n><code id="phone-url"></code></p>
+        <div class="field-row"><button type="button" id="phone-copy">Copy the link</button></div>
+      </div>
+      <p class="hint bad" id="phone-error" role="alert" hidden></p>
+      <p class="hint">Whoever has the link can use it, and the connection is not encrypted: turn this on only in a network you trust. It turns off when NS2Bench closes, and every time you turn it on there is a new link.</p>
+    </div>
+  </section>
   <section data-pane="consoles" hidden>
     <h3>Consoles</h3>
     <p>Each console has its own capture card and network address, and a name you choose. They share the controller: it goes to the console you pick under the picture (move its cable there). Drag the pictures, or use ↑ ↓ here, to change their order.</p>

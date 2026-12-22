@@ -65,6 +65,8 @@ pub fn set_ui_key(key: String) {
     let _ = UI_KEY.set(key);
 }
 
+pub fn ui_key() -> Option<String> { UI_KEY.get().cloned() }
+
 pub fn has_ui_key() -> bool {
     UI_KEY.get().is_some()
 }
@@ -165,7 +167,7 @@ pub fn router(bench: S) -> Router {
         .route("/api/sequence", post(sequence))
         .route("/api/video", get(get_video).post(post_video))
         .route("/api/consoles", get(get_consoles).post(post_consoles));
-    r = crate::testlib::routes(crate::features::routes(r));
+    r = crate::phone::routes(crate::schedule::routes(crate::macros::routes(crate::testlib::routes(crate::features::routes(r)))));
     // Innermost: which console a request is about, and whether input may go there. (Inside the
     // activity layer below, so it also holds for input run to completion in its own task.)
     let r = r.layer(axum::middleware::from_fn_with_state(bench.clone(), console_layer));
@@ -271,6 +273,8 @@ async fn index() -> Response {
     asset_named("index.html")
 }
 
+pub fn page(path: &str) -> Response { asset_named(path) }
+
 fn asset_named(path: &str) -> Response {
     match Web::get(path) {
         Some(f) => {
@@ -360,22 +364,49 @@ async fn screenshot(State(b): State<S>, h: HeaderMap, Query(q): Query<HashMap<St
          (header::HeaderName::from_static("x-frame-age-ms"), f.at.elapsed().as_millis().to_string())], data).into_response())
 }
 
-async fn stream(State(b): State<S>) -> Response {
+/// ?width=960&fps=24: a smaller, lighter picture (for a phone on Wi-Fi).
+async fn stream(State(b): State<S>, Query(q): Query<HashMap<String, String>>, phone: Option<axum::Extension<crate::phone::Phone>>) -> Response {
+    let width: Option<u32> = q.get("width").and_then(|v| v.parse().ok()).map(|w: u32| w.clamp(160, 3840));
+    let gap = Duration::from_secs_f64(1.0 / q.get("fps").and_then(|v| v.parse::<f64>().ok()).filter(|f| f.is_finite()).unwrap_or(240.0).clamp(1.0, 240.0));
     let c = match b.target() { Ok(c) => c, Err(e) => return (StatusCode::NOT_FOUND, e.to_string()).into_response() };
     let rx = (c.frames.latest.subscribe(), c.frames.watch());
-    let s = futures::stream::unfold(rx, |(mut rx, watching)| async move {
-        rx.changed().await.ok()?;
-        let f = rx.borrow_and_update().clone()?;
+    let s = futures::stream::unfold((rx, std::time::Instant::now()), move |((mut rx, watching), next)| {
+      let phone = phone.clone();
+      async move {
+        tokio::time::sleep_until(next.into()).await;
+        // (a phone view that is turned off ends within a second, also while no picture comes)
+        loop {
+            if !crate::phone::alive(&phone) { return None; }
+            match tokio::time::timeout(Duration::from_secs(1), rx.changed()).await { Ok(r) => { r.ok()?; break; } Err(_) => continue }
+        }
+        // (from now: a slow line gets fewer pictures, not old ones)
+        let next = std::time::Instant::now() + gap.mul_f64(0.9);
+        let mut f = rx.borrow_and_update().clone()?;
+        if let Some(w) = width {
+            let j = f.jpeg.clone();
+            if let Ok(Ok(small)) = tokio::task::spawn_blocking(move || lighter(&j, w)).await { f.jpeg = small.into(); }
+        }
         // Header, the shared frame (no copy per viewer) and the trailer as separate chunks.
         let head = Bytes::from(format!("--frame\r\nContent-Type: image/jpeg\r\nContent-Length: {}\r\n\r\n", f.jpeg.len()));
         let parts = [head, f.jpeg.clone(), Bytes::from_static(b"\r\n")].map(Ok::<Bytes, std::io::Error>);
-        Some((futures::stream::iter(parts), (rx, watching)))
+        Some((futures::stream::iter(parts), ((rx, watching), next)))
+      }
     }).flatten();
     Response::builder()
         .header(header::CONTENT_TYPE, "multipart/x-mixed-replace; boundary=frame")
         .header(header::CACHE_CONTROL, "no-store")
         .body(Body::from_stream(s))
         .unwrap()
+}
+
+/// A narrower copy of a picture, quickly: whole blocks of pixels averaged.
+fn lighter(jpeg: &[u8], width: u32) -> Result<Vec<u8>> {
+    let im = image::load_from_memory(jpeg)?.to_rgb8();
+    let k = (im.width() as f64 / width as f64).round().max(1.0) as u32;
+    let small = if k == 1 { im } else { image::imageops::thumbnail(&im, im.width() / k, im.height() / k) };
+    let mut out = vec![];
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 70).encode_image(&small)?;
+    Ok(out)
 }
 
 async fn control(State(b): State<S>, h: HeaderMap, Json(body): Json<Value>) -> R<Json<Value>> {
@@ -532,6 +563,11 @@ fn check_step(s: &Value, more: &[&str]) -> Result<()> {
             args::bits(&s["mouse"], "buttons")?;
         }
         ["screenshot"] => {}
+        ["expect_picture"] => {
+            crate::picture::small(&crate::picture::jpeg_of(text("expect_picture")?)?)?;
+            crate::ocr::parse_region(&s["region"])?;
+            if let Some(n) = args::num(s, "tolerance")? { anyhow::ensure!((1.0..=255.0).contains(&n), "tolerance is 1 to 255"); }
+        }
         ["wait_screen"] => anyhow::ensure!(["stable", "change"].contains(&text("wait_screen")?), "wait_screen is stable or change"),
         ["select"] => {
             anyhow::ensure!(!text("select")?.trim().is_empty(), "select needs the text to go to");
@@ -627,7 +663,8 @@ async fn post_video(State(b): State<S>, h: HeaderMap, Json(v): Json<Value>) -> R
 /// goes through for the console the controller is plugged into.
 const NOT_INPUT: &[&str] = &["/api/release", "/api/control", "/api/clip", "/api/wait_screen", "/api/wait_text", "/mcp",
     "/api/network/shared", "/api/power", "/api/power/settings", "/api/doctor", "/api/input", "/api/network", "/api/video", "/api/consoles", "/api/prefs",
-    "/api/tests", "/api/tests/delete", "/api/agent_run", "/api/crash_catcher", "/api/test/stop", "/api/record", "/api/reports/delete", "/api/clips/delete"];
+    "/api/tests", "/api/tests/delete", "/api/agent_run", "/api/crash_catcher", "/api/test/stop", "/api/record", "/api/reports/delete", "/api/clips/delete",
+    "/api/look", "/api/places", "/api/places/delete", "/api/smoothness", "/api/macros", "/api/macros/delete", "/api/schedule", "/api/phone"];
 
 async fn console_layer(State(b): State<S>, req: axum::extract::Request, next: axum::middleware::Next) -> Response {
     let sel = crate::console::requested(&req);
@@ -693,13 +730,13 @@ async fn post_consoles(State(b): State<S>, h: HeaderMap, Json(v): Json<Value>) -
     }
 }
 
-async fn ws_ui(State(b): State<S>, Query(q): Query<HashMap<String, String>>, ws: WebSocketUpgrade) -> Response {
+async fn ws_ui(State(b): State<S>, Query(q): Query<HashMap<String, String>>, phone: Option<axum::Extension<crate::phone::Phone>>, ws: WebSocketUpgrade) -> Response {
     // Without the app's UI key the socket still shows status and logs, but can't drive.
-    let drive = ui_key_ok(q.get("ui").map(String::as_str));
-    ws.on_upgrade(move |sock| ui_socket(b, sock, drive))
+    let drive = ui_key_ok(q.get("ui").map(String::as_str)) && phone.as_ref().is_none_or(|p| p.0.drive);
+    ws.on_upgrade(move |sock| ui_socket(b, sock, drive, phone))
 }
 
-async fn ui_socket(b: S, sock: WebSocket, drive: bool) {
+async fn ui_socket(b: S, sock: WebSocket, drive: bool, phone: Option<axum::Extension<crate::phone::Phone>>) {
     b.logs.debug("bench", "a NS2Bench page connected");
     struct Gone(S);
     impl Drop for Gone { fn drop(&mut self) { self.0.logs.debug("bench", "a NS2Bench page disconnected"); } }
@@ -708,6 +745,7 @@ async fn ui_socket(b: S, sock: WebSocket, drive: bool) {
     let mut pushes = b.hub.tx.subscribe();
     let mut logs = b.logs.tx.subscribe();
     let b2 = b.clone();
+    let on_phone = phone.is_some();
     let sender = tokio::spawn(async move {
         let mut tick = tokio::time::interval(Duration::from_secs(1));
         loop {
@@ -720,6 +758,8 @@ async fn ui_socket(b: S, sock: WebSocket, drive: bool) {
                 l = logs.recv() => match l { Ok(e) => json!({"t": "log", "entry": e}), Err(_) => continue },
                 _ = tick.tick() => json!({"t": "status", "status": b2.status(), "drive": drive}),
             };
+            // (a phone shows the console, not the logs or who did what)
+            if on_phone && (msg["t"] == "log" || msg["t"] == "event") { continue; }
             if tx.send(Message::Text(msg.to_string().into())).await.is_err() {
                 break;
             }
@@ -732,6 +772,7 @@ async fn ui_socket(b: S, sock: WebSocket, drive: bool) {
     let me = PAGES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let owner = |b: &S| b.hub.ui_owner.load(std::sync::atomic::Ordering::Relaxed) == me;
     loop {
+        if !crate::phone::alive(&phone) { break; }
         let m = match tokio::time::timeout(Duration::from_secs(1), rx.next()).await {
             Err(_) => {
                 if drive && owner(&b) && last.elapsed() > Duration::from_secs(4) && b.hub.ui_active() {

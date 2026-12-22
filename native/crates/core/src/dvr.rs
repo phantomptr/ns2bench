@@ -69,7 +69,7 @@ impl Dvr {
     }
 
     /// Write the last `seconds` (default: everything kept) to an MP4 (or zip). Returns (path, span).
-    pub async fn save(&self, seconds: Option<f64>, path: Option<PathBuf>, label: &str, audio: Option<&AudioHub>) -> Result<(PathBuf, f64)> {
+    pub async fn save(&self, seconds: Option<f64>, path: Option<PathBuf>, label: &str, audio: Option<&AudioHub>, pads: Option<Vec<(f64, crate::inputs::Pad)>>) -> Result<(PathBuf, f64)> {
         let mut frames: Vec<(f64, Bytes)> = self.buf.lock().unwrap().0.iter().cloned().collect();
         if let Some(s) = seconds.filter(|s| *s > 0.0) {
             let cutoff = crate::logs::steady() - s;
@@ -88,7 +88,21 @@ impl Dvr {
         let span_r = (span * 10.0).round() / 10.0;
 
         let ff = crate::video::ffmpeg();
-        if ff.is_file() || crate::ocr::which("ffmpeg") {
+        let has_ffmpeg = ff.is_file() || crate::ocr::which("ffmpeg");
+        // What was pressed, drawn under the picture (nothing pressed at all: no strip).
+        let mut strip: Option<Strip> = None;
+        if let Some(p) = pads.filter(|p| has_ffmpeg && p.iter().any(|x| x.0 >= t0 && x.1 != crate::inputs::NEUTRAL_PAD)) {
+            let dir = path.with_extension("pads");
+            let made = tokio::task::spawn_blocking(move || -> Result<Strip> {
+                std::fs::create_dir_all(&dir)?;
+                let mut s = Strip { dir, list: PathBuf::new() };
+                s.list = crate::strip::write(&s.dir, &p, t0, t1 + 1.0 / fps)?;
+                Ok(s)
+            }).await?;
+            strip = made.ok();
+        }
+        // (should the drawing fail, the clip is saved without it)
+        while has_ffmpeg {
             let wav = pcm.as_ref().map(|p| -> Result<PathBuf> {
                 let w = path.with_extension("tmp.wav");
                 if let Err(e) = std::fs::write(&w, wav_bytes(p)) { let _ = std::fs::remove_file(&w); return Err(e.into()); }
@@ -100,8 +114,18 @@ impl Dvr {
             if let Some(w) = &wav {
                 args.extend(["-i".into(), w.to_string_lossy().into(), "-c:a".into(), "aac".into(), "-b:a".into(), "160k".into(), "-shortest".into()]);
             }
-            args.extend(["-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2",
-                "-movflags", "+faststart"].iter().map(|s| s.to_string()));
+            const EVEN: &str = "scale=trunc(iw/2)*2:trunc(ih/2)*2";
+            if let Some(s) = &strip {
+                let n = if wav.is_some() { 2 } else { 1 };
+                // (as wide as the picture, whatever that is)
+                let w = image::ImageReader::with_format(std::io::Cursor::new(&frames[0].1), image::ImageFormat::Jpeg).into_dimensions().map_or(1280, |d| d.0) / 2 * 2;
+                let h = w * crate::strip::H / crate::strip::W / 2 * 2;
+                args.extend(["-f".into(), "concat".into(), "-safe".into(), "0".into(), "-i".into(), s.list.to_string_lossy().into(), "-filter_complex".into(),
+                    format!("[0:v]{EVEN},pad=iw:ih+{h}:0:0:0x141518[p];[{n}:v]scale={w}:{h}[s];[p][s]overlay=0:H-h:eof_action=repeat[v]"),
+                    "-map".into(), "[v]".into()]);
+                if wav.is_some() { args.extend(["-map".into(), "1:a".into()]); }
+            } else { args.extend(["-vf".into(), EVEN.into()]); }
+            args.extend(["-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-movflags", "+faststart"].iter().map(|s| s.to_string()));
             args.push(path.to_string_lossy().into());
             let mut child = crate::video::quiet(crate::video::ffmpeg()).args(&args).stdin(std::process::Stdio::piped())
                 .stderr(std::process::Stdio::piped()).kill_on_drop(true).spawn()
@@ -125,6 +149,7 @@ impl Dvr {
             }
             // a half-written video would show up in the clip list: keep only the zip below
             let _ = std::fs::remove_file(&path);
+            if strip.take().is_none() { break; }
         }
         let zpath = path.with_extension("zip");
         let zp = zpath.clone();
@@ -148,6 +173,10 @@ impl Dvr {
         Ok((zpath, span_r))
     }
 }
+
+/// The drawn buttons of one clip; gone with it.
+struct Strip { dir: PathBuf, list: PathBuf }
+impl Drop for Strip { fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.dir); } }
 
 /// PCM covering [from, to], each captured chunk at its own time, silence where nothing was captured.
 fn place_pcm(a: &AudioHub, from: f64, to: f64) -> Vec<u8> {
@@ -208,6 +237,34 @@ pub fn clip_file(name: &str) -> Option<PathBuf> {
 
 #[cfg(test)]
 mod tests {
+    #[tokio::test]
+    async fn a_clip_shows_the_buttons_under_the_picture() {
+        if !(crate::video::ffmpeg().is_file() || crate::ocr::which("ffmpeg")) { return; }
+        let d = super::Dvr::new(None);
+        let jpeg = bytes::Bytes::from(crate::picture::tests::screen(640, 360, [200, 200, 200], (0.4, 0.4), [0, 0, 0]));
+        let t0 = crate::logs::steady() - 3.0;
+        d.buf.lock().unwrap().0.extend((0..40).map(|i| (t0 + i as f64 * 0.05, jpeg.clone())));
+        let dir = std::env::temp_dir().join(format!("ns2bench-clip-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let pads = vec![(t0 + 0.5, [4, 8, 128, 128, 128, 128]), (t0 + 1.0, crate::inputs::NEUTRAL_PAD)];
+        let (p, _) = d.save(None, Some(dir.join("x.mp4")), "x", None, Some(pads)).await.unwrap();
+        // a frame while A was down, and one after
+        let mut seen = vec![];
+        for at in ["0.75", "1.5"] {
+            let out = dir.join(format!("{at}.png"));
+            let r = crate::video::quiet(crate::video::ffmpeg()).args(["-loglevel", "error", "-ss", at, "-i", p.to_str().unwrap(), "-frames:v", "1", out.to_str().unwrap()]).status().await.unwrap();
+            assert!(r.success());
+            let im = image::open(&out).unwrap().to_rgb8();
+            // (the A button, on a strip half as wide as it is drawn)
+            seen.push((im.dimensions(), im.get_pixel(1072 / 2, 360 + 58 / 2)[0]));
+        }
+        let left: Vec<_> = std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.file_name()).collect();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(p.extension().unwrap(), "mp4", "{left:?}");
+        assert_eq!(seen[0].0, (640, 360 + 58));
+        assert!(seen[0].1 > 180 && seen[1].1 < 100, "{seen:?}");
+        assert_eq!(left.len(), 3, "the drawn buttons are cleaned up: {left:?}");
+    }
     #[test]
     fn wav_header() {
         let w = super::wav_bytes(&[0u8; 8]);

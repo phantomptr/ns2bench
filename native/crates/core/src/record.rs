@@ -34,8 +34,8 @@ impl Default for Held {
 pub enum Item {
     Held(Held),
     Mouse { dx: i32, dy: i32, wheel: i32, buttons: u8 },
-    /// The person asked to check the screen here: the text that was on it.
-    Look(Vec<String>),
+    /// The person asked to check the screen here: the text that was on it, and a small picture.
+    Look(Vec<String>, String),
 }
 
 pub struct Recording {
@@ -82,10 +82,10 @@ impl Recording {
 
     /// `t`: when the person asked (reading the screen takes a moment, and they may play on).
     /// False: the recording had ended meanwhile, and the check is not in it.
-    pub fn look(&mut self, t: u64, lines: Vec<String>) -> bool {
+    pub fn look(&mut self, t: u64, lines: Vec<String>, picture: String) -> bool {
         if self.ended.is_some() { return false; }
         let at = self.items.iter().rposition(|(x, _)| *x <= t).map_or(0, |i| i + 1);
-        self.items.insert(at, (t, Item::Look(lines)));
+        self.items.insert(at, (t, Item::Look(lines, picture)));
         true
     }
 
@@ -93,7 +93,7 @@ impl Recording {
         self.open(generation);
         let ms = self.ended.map_or_else(|| self.ms(), |e| e.1);
         json!({"seconds": ms / 1000, "presses": self.presses, "ended": self.ended.map(|e| e.0),
-               "checks": self.items.iter().filter(|(_, i)| matches!(i, Item::Look(_))).count()})
+               "checks": self.items.iter().filter(|(_, i)| matches!(i, Item::Look(..))).count()})
     }
 
     /// {steps, checks: [{step, lines}], seconds, ended}: `checks` has, for every check, the lines
@@ -106,13 +106,13 @@ impl Recording {
     }
 }
 
-const NAMES: [&str; 17] = ["Y", "B", "A", "X", "L", "R", "ZL", "ZR", "MINUS", "PLUS", "LSTICK", "RSTICK", "HOME", "CAPTURE", "C", "GL", "GR"];
+pub(crate) const NAMES: [&str; 17] = ["Y", "B", "A", "X", "L", "R", "ZL", "ZR", "MINUS", "PLUS", "LSTICK", "RSTICK", "HOME", "CAPTURE", "C", "GL", "GR"];
 /// Modifiers in the USB numbering of keys: Ctrl is 0xE0, the right Meta key 0xE7.
 const MOD: u8 = 0xE0;
-const DPAD: [&str; 4] = ["UP", "RIGHT", "DOWN", "LEFT"];
+pub(crate) const DPAD: [&str; 4] = ["UP", "RIGHT", "DOWN", "LEFT"];
 const MODIFIERS: [&str; 8] = ["CTRL", "SHIFT", "ALT", "META", "RCTRL", "RSHIFT", "RALT", "RMETA"];
 
-fn picked(bits: u32, names: &[&'static str]) -> Vec<&'static str> {
+pub(crate) fn picked(bits: u32, names: &[&'static str]) -> Vec<&'static str> {
     names.iter().enumerate().filter(|(i, _)| bits >> i & 1 == 1).map(|(_, n)| *n).collect()
 }
 fn button_names(b: (u32, u8)) -> Vec<&'static str> {
@@ -135,7 +135,7 @@ enum Ev {
     /// A key (or, 0xE0 up, a modifier) goes down or up.
     Key { code: u8, down: bool },
     Mouse { dx: i32, dy: i32, wheel: i32, buttons: u8 },
-    Look(Vec<String>),
+    Look(Vec<String>, String),
 }
 
 /// One stick's positions, thinned: at once when it leaves or returns to its centre, else at most
@@ -184,7 +184,7 @@ fn events(items: &[(u64, Item)], end: u64) -> Vec<(u64, Ev)> {
                 was = h.clone();
             }
             Item::Mouse { dx, dy, wheel, buttons } => out.push((*t, Ev::Mouse { dx: *dx, dy: *dy, wheel: *wheel, buttons: *buttons })),
-            Item::Look(lines) => out.push((*t, Ev::Look(lines.clone()))),
+            Item::Look(lines, picture) => out.push((*t, Ev::Look(lines.clone(), picture.clone()))),
         }
     }
     for (i, s) in sticks.iter().enumerate() { out.extend(thin(s).into_iter().map(|(t, p)| (t.min(end), Ev::Stick(i, p)))); }
@@ -197,6 +197,11 @@ pub fn best_line(lines: &[String]) -> String {
     let letters = |s: &str| s.chars().filter(|c| c.is_alphabetic()).count();
     lines.iter().filter(|l| l.chars().count() <= 60 && letters(l) * 2 > l.chars().count())
         .max_by_key(|l| letters(l)).or(lines.first()).cloned().unwrap_or_default()
+}
+
+/// The check of a screen: its most telling line, or its picture when it has no text.
+pub fn check_of(lines: &[String], picture: &str) -> Value {
+    if lines.is_empty() { json!({"expect_picture": picture, "timeout_ms": 10_000}) } else { json!({"expect_text": best_line(lines), "timeout_ms": 10_000}) }
 }
 
 fn steps(items: &[(u64, Item)], end: u64) -> (Vec<Value>, Vec<Value>) {
@@ -244,9 +249,9 @@ fn steps(items: &[(u64, Item)], end: u64) -> (Vec<Value>, Vec<Value>) {
                 }
             }
             Ev::Mouse { dx, dy, wheel, buttons } => out.push(json!({"mouse": {"dx": dx, "dy": dy, "wheel": wheel, "buttons": buttons}})),
-            Ev::Look(lines) => {
-                out.push(json!({"expect_text": best_line(lines), "timeout_ms": 10_000}));
-                checks.push(json!({"step": out.len() - 1, "lines": lines}));
+            Ev::Look(lines, picture) => {
+                out.push(check_of(lines, picture));
+                checks.push(json!({"step": out.len() - 1, "lines": lines, "picture": picture}));
             }
         }
     }
@@ -320,9 +325,9 @@ mod tests {
     #[test]
     fn a_check_looks_for_words_not_the_clock() {
         let lines = vec!["12:45".to_string(), "System Settings".into(), "87%".into()];
-        let (s, c) = steps(&[(0, held(A, 0)), (100, held(0, 0)), (1000, Item::Look(lines.clone())), (4000, held(A, 0)), (4100, held(0, 0))], 4100);
+        let (s, c) = steps(&[(0, held(A, 0)), (100, held(0, 0)), (1000, Item::Look(lines.clone(), "pic".into())), (4000, held(A, 0)), (4100, held(0, 0))], 4100);
         assert_eq!(s[1], json!({"expect_text": "System Settings", "timeout_ms": 10000, "wait_ms": 3000}));
-        assert_eq!(c, vec![json!({"step": 1, "lines": lines})]);
+        assert_eq!(c, vec![json!({"step": 1, "lines": lines, "picture": "pic"})]);
     }
 
     #[test]
@@ -333,7 +338,7 @@ mod tests {
         r.mouse(3, -4, 0, 0, 1);
         r.mouse(3, -4, 1, 0, 1);
         r.mouse(0, 0, 0, 1, 1);
-        r.look(0, vec!["Hello there".into()]);
+        r.look(0, vec!["Hello there".into()], "pic".into());
         let v = r.finish();
         let s = v["steps"].as_array().unwrap();
         crate::server::check_steps(s, crate::testrun::ACTIONS).unwrap();

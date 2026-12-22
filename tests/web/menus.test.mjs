@@ -37,6 +37,9 @@ const MENUS = {
   grid: { items: ['Copy', 'Paste', 'Rename', 'Delete', 'Extract', 'Details', 'Refresh', 'Upload', 'Settings', 'About', 'Reboot', 'Exit'],
     move(m, d) { const c = m.sel % 4, r = m.sel >> 2; m.sel = Math.max(0, Math.min(2, r + (d === 'DOWN') - (d === 'UP'))) * 4 + Math.max(0, Math.min(3, c + (d === 'RIGHT') - (d === 'LEFT'))); },
     html(m) { return `<h1>File Browser</h1><div class=grid>${this.items.map((t, i) => `<div class="cell ${i === m.sel ? 'fill' : ''}">${t}</div>`).join('')}</div>`; } },
+  // a start screen: HOME leads here, and A on its second item opens the file browser
+  start: { items: ['Forest Quest', 'File Tools', 'Show More'], move(m, d) { m.sel = Math.max(0, Math.min(2, m.sel + (d === 'RIGHT') - (d === 'LEFT'))); },
+    html(m) { return `<h1>12:45 PM</h1><div class=two>${this.items.map((t, i) => `<div class="row ${i === m.sel ? 'on' : ''}" style="width:300px;margin-left:40px">${t}</div>`).join('')}</div>`; } },
   error: { move() {}, html: () => '<div style="margin:200px 300px;font-size:34px">Error Code: 2168-0002<br><br>An error has occurred.<br><br>OK</div>' },
 };
 const CSS = `body{margin:0;width:1280px;height:720px;background:#2d2d2d;color:#fff;font:30px Helvetica,Arial,sans-serif;overflow:hidden}h1{font-size:34px;margin:24px 60px 18px;font-weight:500}
@@ -68,7 +71,8 @@ before(async () => {
         if (!m.pad) continue;
         const dir = { 0: 'UP', 2: 'RIGHT', 4: 'DOWN', 6: 'LEFT' }[m.pad[1]];
         if (m.pad[1] !== hat && dir) { presses.push(dir); MENUS[state.menu].move(state, dir); setTimeout(draw, 60); }
-        if (m.pad[0] & ~buttons & 4) presses.push('A');
+        if (m.pad[0] & ~buttons & 4) { presses.push('A'); if (state.menu === 'start' && state.sel === 1) { state = { menu: 'grid', sel: 0 }; setTimeout(draw, 60); } }
+        if (m.pad[0] & ~buttons & 4096) { presses.push('HOME'); state = { menu: 'start', sel: 0 }; setTimeout(draw, 60); }
         hat = m.pad[1]; buttons = m.pad[0];
       }
     });
@@ -131,6 +135,30 @@ test('what an agent did becomes a test that plays without it', async (t) => {
   assert.equal(r.passed, true, JSON.stringify(r.steps));
   await drawing;
   assert.equal(chosen(), 'Settings');
+});
+
+test('a place is remembered with the way to it, and found again', async (t) => {
+  if (!ocr) return t.skip('no text recognition');
+  await show('list', 3);
+  const lost = await fetch(`${BASE}/api/places`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"name": "Nowhere"}' });
+  assert.equal(lost.status, 400, 'the way from HOME is not known');
+  for (const b of ['HOME', 'RIGHT', 'A']) { await post('/api/press', { buttons: [b] }); await sleep(500); await drawing; }
+  const r = await post('/api/places', { name: 'File browser' });
+  assert.equal(r.presses, 2);
+  await show('list', 3);
+  const go = await post('/api/navigate', { route: 'file BROWSER' });
+  assert.equal(go.arrived, true, JSON.stringify(go));
+  assert.deepEqual([state.menu, presses], ['grid', ['HOME', 'RIGHT', 'A']]);
+  // already there: nothing is pressed
+  await sleep(500);
+  presses = [];
+  assert.equal((await post('/api/navigate', { route: 'File browser' })).already, true);
+  assert.deepEqual(presses, []);
+  assert.deepEqual((await (await fetch(`${BASE}/api/routes`)).json()).places.map((p) => p.name), ['File browser']);
+  // not under a stick, and deleting is for the page
+  await post('/api/stick', { stick: 'left', x: 1, y: 0, hold_ms: 100 });
+  assert.match(await (await fetch(`${BASE}/api/places`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"name": "x"}' })).text(), /stick/);
+  await post('/api/places/delete', { name: 'File browser' }, true);
 });
 
 test('going to a text is refused where reading is not steady', async (t) => {

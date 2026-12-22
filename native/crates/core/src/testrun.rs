@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 /// What a test step can do besides the steps of a sequence.
-pub const ACTIONS: &[&str] = &["navigate", "ensure", "expect_screen", "expect_text", "wait_text", "expect_gone", "screenshot", "probe", "select", "wait_screen"];
+pub const ACTIONS: &[&str] = &["navigate", "ensure", "expect_screen", "expect_text", "wait_text", "expect_gone", "screenshot", "probe", "select", "wait_screen", "expect_picture"];
 
 pub fn reports_dir() -> PathBuf {
     crate::config::state_dir().join("reports")
@@ -74,6 +74,34 @@ async fn run_step(b: &Bench, step: &Value, dir: &Path, shots: &mut Vec<String>, 
         let r = crate::select::go_to(b, &text, step["regex"] == true, step["direction"].as_str(), crate::args::whole(step, "max")?.unwrap_or(40), step["then"].as_str(), source).await?;
         let ok = r["found"] == true;
         return Ok((ok, if ok { format!("{:?} in {} moves", r["text"].as_str().unwrap_or(""), r["moves"]) } else { r["message"].as_str().unwrap_or("not found").to_string() }));
+    }
+    if let Some(text) = s("expect_picture") {
+        let jpeg = crate::picture::jpeg_of(&text)?;
+        let want = crate::picture::small(&jpeg)?;
+        let region = ocr::parse_region(&step["region"])?;
+        let most = crate::args::num(step, "tolerance")?.unwrap_or(crate::picture::TOLERANCE);
+        let c = b.target()?;
+        c.frames.fresh(crate::server::LOOK_LIMIT).await;
+        let deadline = Instant::now() + Duration::from_millis(t.unwrap_or(4000).min(300_000));
+        let (mut best, mut seq, mut seen) = (f64::MAX, 0, false);
+        loop {
+            // (a picture that is there already counts too)
+            if let Ok(f) = crate::calib::next_frame(&c.frames, seq, Duration::from_millis(500)).await {
+                seq = f.seq;
+                let now = tokio::task::spawn_blocking(move || crate::picture::small(&f.jpeg)).await??;
+                best = best.min(crate::picture::difference(&want, &now, region));
+                seen = true;
+            }
+            if best <= most || Instant::now() > deadline { break; }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        if !seen { return Ok((false, "no video".into())); }
+        let ok = best <= most;
+        if !ok {
+            let name = format!("{:02}-expected.jpg", shots.len() + 1);
+            if keep(b, &dir.join(&name), &jpeg) { shots.push(name); }
+        }
+        return Ok((ok, format!("the picture {} (difference {best}, allowed {most})", if ok { "matches" } else { "is different" })));
     }
     if let Some(until) = s("wait_screen") {
         let r = crate::calib::wait_screen(&b.target()?.frames, &until, Duration::from_millis(t.unwrap_or(5000)), 500, None).await?;
@@ -152,6 +180,62 @@ pub fn prune_reports(root: &Path, most: usize, most_bytes: u64) -> usize {
     gone
 }
 
+/// What the page shows of the run (and that there is one); dropped, it is over.
+pub struct Running<'a> { b: &'a Bench, _one: tokio::sync::MutexGuard<'a, ()> }
+impl Drop for Running<'_> {
+    fn drop(&mut self) { *self.b.test_now.lock().unwrap() = None; self.b.hub.person_test.store(false, std::sync::atomic::Ordering::SeqCst); }
+}
+
+/// Take the controller for a test or a macro: one at a time.
+pub fn begin<'a>(b: &'a Bench, name: &str, id: &Value, steps: usize, source: &str, is_macro: bool) -> Result<Running<'a>> {
+    let _one = b.testing.try_lock().map_err(|_| crate::inputs::Conflict("Another test is running: wait for it to finish, or stop it.".into()))?;
+    // (one that has ended by itself, in a page that was closed, is in nobody's way)
+    if b.hub.record_status().is_some_and(|r| r["ended"].is_null()) { bail!(crate::inputs::Conflict("A test is being recorded: finish the recording first.".into())); }
+    b.test_stop.store(false, std::sync::atomic::Ordering::SeqCst);
+    *b.test_now.lock().unwrap() = Some(json!({"name": name, "id": id, "step": 0, "steps": steps, "macro": is_macro, "by": source}));
+    let run = Running { b, _one };
+    if source == "test" {
+        b.hub.person_test.store(true, std::sync::atomic::Ordering::SeqCst);
+        // (what an agent still held would be played into the test)
+        b.hub.clear_agent();
+    }
+    Ok(run)
+}
+
+pub fn progress(b: &Bench, step: usize, round: u64) {
+    if let Some(n) = b.test_now.lock().unwrap().as_mut() { n["step"] = step.into(); n["round"] = round.into(); }
+}
+
+/// One step and the wait after it. `due`: when the next step is due; waits count from there, so that
+/// thousands of short steps don't each add their little delay. (someone stopped it, ok, detail)
+pub async fn timed_step(b: &Bench, step: &Value, dir: &Path, shots: &mut Vec<String>, source: &str, due: &mut Instant) -> (bool, bool, String) {
+    // (dropped mid-press, a step lets go of what it holds: see OnDrop in crate::inputs)
+    let plan = planned_ms(step, b.hub.min_press());
+    let mut bare = step.clone();
+    let wait = crate::args::whole(step, "wait_ms").ok().flatten().unwrap_or(0).min(crate::server::MAX_WAIT_MS);
+    // (the wait is made below; a step that only waits needs nothing else)
+    if let Some(o) = bare.as_object_mut() { o.remove("wait_ms"); }
+    let only_wait = step.get("wait_ms").is_some() && plan.is_some() && !crate::server::ACTIONS.iter().any(|k| step.get(*k).is_some());
+    let (ok, detail) = if only_wait { (true, "ok".to_string()) } else {
+        tokio::select! {
+            biased;
+            _ = stopped(b) => return (true, false, "stopped".to_string()),
+            r = run_step(b, &bare, dir, shots, source) => r.unwrap_or_else(|e| (false, format!("error: {e}"))),
+        }
+    };
+    let mut stop = false;
+    if ok || step["optional"] == true {
+        let now = Instant::now();
+        *due = match plan {
+            // (far behind, as after a computer that slept: from now on, not a burst to catch up)
+            Some(ms) if now < *due + Duration::from_millis(ms + 500) => *due + Duration::from_millis(ms),
+            _ => now + Duration::from_millis(wait),
+        };
+        if *due > now { tokio::select! { biased; _ = stopped(b) => { stop = true; } _ = tokio::time::sleep_until((*due).into()) => {} } }
+    }
+    (stop, ok, detail)
+}
+
 /// Until someone asks for the running test to stop.
 async fn stopped(b: &Bench) {
     while !b.test_stop.load(std::sync::atomic::Ordering::SeqCst) { tokio::time::sleep(Duration::from_millis(50)).await; }
@@ -175,22 +259,7 @@ pub async fn run_test(b: &Bench, test: &Value, source: &str, stop_on_fail: bool)
     let steps = steps_of(test)?;
     // all of it before anything is pressed: a typo is told now, not halfway through
     crate::server::check_steps(&steps, ACTIONS)?;
-    let _one = b.testing.try_lock().map_err(|_| crate::inputs::Conflict("Another test is running: wait for it to finish, or stop it.".into()))?;
-    // (one that has ended by itself, in a page that was closed, is in nobody's way)
-    if b.hub.record_status().is_some_and(|r| r["ended"].is_null()) { bail!(crate::inputs::Conflict("A test is being recorded: finish the recording first.".into())); }
-    b.test_stop.store(false, std::sync::atomic::Ordering::SeqCst);
-    let now = |n: usize| *b.test_now.lock().unwrap() = Some(json!({"name": name, "id": test["id"], "step": n, "steps": steps.len()}));
-    now(0);
-    struct Over<'a>(&'a Bench);
-    impl Drop for Over<'_> {
-        fn drop(&mut self) { *self.0.test_now.lock().unwrap() = None; self.0.hub.person_test.store(false, std::sync::atomic::Ordering::SeqCst); }
-    }
-    let _over = Over(b);
-    if source == "test" {
-        b.hub.person_test.store(true, std::sync::atomic::Ordering::SeqCst);
-        // (what an agent still held would be played into the test)
-        b.hub.clear_agent();
-    }
+    let _run = begin(b, &name, &test["id"], steps.len(), source, false)?;
     let dir = new_dir(&reports_dir(), &format!("{}-{}", chrono::Local::now().format("%Y%m%d-%H%M%S"), slug(&name)))?;
     let at = chrono::Local::now().format("%Y-%m-%dT%H:%M:%S").to_string();
     // (there from the start: a run cut off by a quit or a crash is still listed, as not finished)
@@ -201,9 +270,7 @@ pub async fn run_test(b: &Bench, test: &Value, source: &str, stop_on_fail: bool)
     let (mut shots, mut results, t0) = (vec![], vec![], Instant::now());
     let mut passed = true;
     let (mut clip_saved, mut stop) = (false, false);
-    let (mut failures, mut unsent) = (0, 0);
-    // When the next step is due: waits count from here, so that thousands of short steps don't
-    // each add their little delay to a recorded test.
+    let (mut failures, mut unsent, mut checks_seen) = (0, 0, 0);
     let mut due = Instant::now();
     for (i, step) in steps.iter().enumerate() {
         let n = i + 1;
@@ -214,30 +281,10 @@ pub async fn run_test(b: &Bench, test: &Value, source: &str, stop_on_fail: bool)
             break;
         }
         let s0 = Instant::now();
-        now(n);
-        // (dropped mid-press, a step lets go of what it holds: see OnDrop in crate::inputs)
+        progress(b, n, 1);
         let plan = planned_ms(step, b.hub.min_press());
-        let mut bare = step.clone();
-        let wait = crate::args::whole(step, "wait_ms").ok().flatten().unwrap_or(0).min(crate::server::MAX_WAIT_MS);
-        // (the wait is made below; a step that only waits needs nothing else)
-        if let Some(o) = bare.as_object_mut() { o.remove("wait_ms"); }
-        let only_wait = step.get("wait_ms").is_some() && plan.is_some() && !crate::server::ACTIONS.iter().any(|k| step.get(*k).is_some());
-        let (ok, detail) = if only_wait { (true, "ok".to_string()) } else {
-            tokio::select! {
-                biased;
-                _ = stopped(b) => { stop = true; (false, "stopped".to_string()) }
-                r = run_step(b, &bare, &dir, &mut shots, source) => r.unwrap_or_else(|e| (false, format!("error: {e}"))),
-            }
-        };
-        if !stop && (ok || step["optional"] == true) {
-            let now = Instant::now();
-            due = match plan {
-                // (far behind, as after a computer that slept: from now on, not a burst to catch up)
-                Some(ms) if now < due + Duration::from_millis(ms + 500) => due + Duration::from_millis(ms),
-                _ => now + Duration::from_millis(wait),
-            };
-            if due > now { tokio::select! { biased; _ = stopped(b) => { stop = true; } _ = tokio::time::sleep_until(due.into()) => {} } }
-        }
+        let (stopped, ok, detail) = timed_step(b, step, &dir, &mut shots, source, &mut due).await;
+        stop |= stopped;
         let optional = step["optional"] == true;
         // typed text stays out of the report (it can be a password), key by key as well
         let shown = match step["type"].as_str() {
@@ -245,6 +292,7 @@ pub async fn run_test(b: &Bench, test: &Value, source: &str, stop_on_fail: bool)
             None => {
                 let mut s = step.clone();
                 for k in ["key", "key_down", "key_up"] { if let Some(n) = step[k].as_str() { s[k] = crate::inputs::shown_key(n).into(); } }
+                if step["expect_picture"].is_string() { s["expect_picture"] = "(picture)".into(); }
                 s
             }
         };
@@ -252,6 +300,14 @@ pub async fn run_test(b: &Bench, test: &Value, source: &str, stop_on_fail: bool)
         if optional { results.last_mut().unwrap()["optional"] = true.into(); }
         if stop { passed = false; break; }
         if ok { unsent = 0; }
+        // (what each check saw, to compare with another run: see crate::compare)
+        if ok && checks_seen < 40 && ["expect_text", "wait_text", "expect_screen", "expect_picture", "navigate"].iter().any(|k| step.get(*k).is_some()) {
+            checks_seen += 1;
+            if let Some(f) = b.target().ok().and_then(|c| c.frames.latest()) {
+                let name = format!("{:02}-check-{n}.jpg", shots.len() + 1);
+                if keep(b, &dir.join(&name), &f.jpeg) { shots.push(name); }
+            }
+        }
         // (an optional step may fail: the test goes on, and can still pass)
         if !ok && !optional {
             passed = false;
@@ -270,7 +326,7 @@ pub async fn run_test(b: &Bench, test: &Value, source: &str, stop_on_fail: bool)
                 if keep(b, &dir.join(&fname), &f.jpeg) { shots.push(fname); }
             }
             // One clip per run (the first failure): each one is a video encode.
-            if !std::mem::replace(&mut clip_saved, true) { if let Ok(c) = b.target() { if let Ok((clip, _)) = c.dvr.save(Some(20.0), Some(dir.join(format!("failed-step-{n}.mp4"))), "failure", Some(&c.audio)).await {
+            if !std::mem::replace(&mut clip_saved, true) { if let Ok(c) = b.target() { if let Ok((clip, _)) = c.dvr.save(Some(20.0), Some(dir.join(format!("failed-step-{n}.mp4"))), "failure", Some(&c.audio), Some(b.hub.pads())).await {
                 shots.push(clip.file_name().unwrap().to_string_lossy().into());
             } } }
             if failures > 3 { if stop_on_fail { break; } continue; }
@@ -284,6 +340,12 @@ pub async fn run_test(b: &Bench, test: &Value, source: &str, stop_on_fail: bool)
     }
     // a test that stopped early (a failed step, Block agents) leaves nothing held
     b.hub.release_source(source);
+    if passed {
+        if let Some(f) = b.target().ok().and_then(|c| c.frames.latest()) {
+            let name = format!("{:02}-end.jpg", shots.len() + 1);
+            if keep(b, &dir.join(&name), &f.jpeg) { shots.push(name); }
+        }
+    }
     let logs = b.logs.query(None, log_from, 2000, None);
     let fmt_t = |t: f64| chrono::DateTime::from_timestamp(t as i64, 0).map(|d| d.with_timezone(&chrono::Local).format("%H:%M:%S").to_string()).unwrap_or_default();
     let duration = (t0.elapsed().as_secs_f64() * 10.0).round() / 10.0;

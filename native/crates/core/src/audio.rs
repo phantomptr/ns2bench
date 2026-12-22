@@ -249,25 +249,26 @@ pub fn pair(video_id: &str, devs: &[Dev]) -> Option<String> {
 }
 
 /// Console audio for the browser: a JSON header, then binary 20 ms chunks of s16le PCM.
-pub async fn ws_audio(State(b): State<S>, ws: WebSocketUpgrade) -> Response {
+pub async fn ws_audio(State(b): State<S>, phone: Option<axum::Extension<crate::phone::Phone>>, ws: WebSocketUpgrade) -> Response {
     // which console: decided now, while the request still names it
     match b.target() {
-        Ok(c) => ws.on_upgrade(move |sock| audio_socket(c, sock)),
+        Ok(c) => ws.on_upgrade(move |sock| audio_socket(c, sock, phone)),
         Err(e) => axum::response::IntoResponse::into_response((axum::http::StatusCode::NOT_FOUND, e.to_string())),
     }
 }
 
-async fn audio_socket(c: std::sync::Arc<crate::console::Console>, sock: WebSocket) {
+async fn audio_socket(c: std::sync::Arc<crate::console::Console>, sock: WebSocket, phone: Option<axum::Extension<crate::phone::Phone>>) {
     let (mut tx, mut rx) = sock.split();
     let mut chunks = c.audio.tx.subscribe();
     let mut reader = tokio::spawn(async move { while let Some(Ok(_)) = rx.next().await {} });
     let hello = json!({"rate": RATE, "channels": CHANNELS, "format": "s16le"});
     if tx.send(Message::Text(hello.to_string().into())).await.is_ok() {
-        loop {
+        while crate::phone::alive(&phone) {
             // (the page left: stop here too, even while no sound is coming to notice it by)
             let got = tokio::select! {
                 c = chunks.recv() => c,
                 _ = &mut reader => break,
+                _ = tokio::time::sleep(Duration::from_secs(1)) => continue,
             };
             match got {
                 Ok(c) => {

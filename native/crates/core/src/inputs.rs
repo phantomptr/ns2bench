@@ -607,6 +607,10 @@ pub struct InputHub {
     /// When an agent last asked for anything: what it holds is let go when it stays away.
     agent_at: Mutex<Instant>,
     logs: LogHub,
+    /// What was pressed since the HOME Menu, to remember the way to a screen (crate::places).
+    pub trail: Mutex<crate::places::Trail>,
+    /// What the console was sent in the last two minutes, and when: to show in clips.
+    pads: Mutex<std::collections::VecDeque<(f64, Pad)>>,
     /// What the person plays, while a test is being recorded (crate::record).
     recording: Mutex<Option<crate::record::Recording>>,
     /// The page (socket number) that last left something held: only that page going silent or
@@ -668,6 +672,7 @@ impl InputHub {
             agent_lock: tokio::sync::Mutex::new(()),
             agent_at: Mutex::new(Instant::now()),
             logs,
+            trail: Mutex::default(), pads: Mutex::default(),
             recording: Mutex::new(None),
             ui_owner: 0.into(),
             paused: Mutex::new(None),
@@ -734,12 +739,26 @@ impl InputHub {
             let _ = self.tx.send(Push::Pad { pad, agent });
         }
         let r = self.backend.send(Msg::State(pad, kbd));
+        if r.is_ok() {
+            self.trail.lock().unwrap().sent(&pad, &kbd, Instant::now());
+            if changed { self.shown(pad); }
+        }
         // (what never reached the console was not played; letting go always counts)
         if r.is_ok() || ui == Default::default() {
             if let Some(rec) = self.recording.lock().unwrap().as_mut() { rec.held(ui, self.generation()); }
         }
         r
     }
+
+    fn shown(&self, pad: Pad) {
+        let now = crate::logs::steady();
+        let mut p = self.pads.lock().unwrap();
+        p.push_back((now, pad));
+        // (one from before the two minutes stays: it says what was held when they began)
+        while p.len() > 20_000 || p.get(1).is_some_and(|x| now - x.0 > 120.0) { p.pop_front(); }
+    }
+    /// What the console was sent, oldest first: (when, on the steady clock; the pad).
+    pub fn pads(&self) -> Vec<(f64, Pad)> { self.pads.lock().unwrap().iter().copied().collect() }
 
     fn generation(&self) -> u64 { self.generation.load(std::sync::atomic::Ordering::SeqCst) }
 
@@ -752,8 +771,8 @@ impl InputHub {
     }
     pub fn record_stop(&self) -> Option<crate::record::Recording> { self.recording.lock().unwrap().take() }
     pub fn record_ms(&self) -> Option<u64> { self.recording.lock().unwrap().as_ref().map(|r| r.ms()) }
-    pub fn record_look(&self, at: u64, lines: Vec<String>) -> bool {
-        self.recording.lock().unwrap().as_mut().is_some_and(|r| r.look(at, lines))
+    pub fn record_look(&self, at: u64, lines: Vec<String>, picture: String) -> bool {
+        self.recording.lock().unwrap().as_mut().is_some_and(|r| r.look(at, lines, picture))
     }
     pub fn record_status(&self) -> Option<Value> {
         let g = self.generation();
@@ -1076,6 +1095,7 @@ impl InputHub {
             if let Some((mask, v)) = buttons { *mine = (*mine & !mask) | (v & mask & 0x1F); }
             (st.ui_mouse | st.run_mouse | st.agent_mouse, before)
         };
+        if dx != 0 || dy != 0 || b != 0 { self.trail.lock().unwrap().spoil("the mouse was used"); }
         let (dx, dy, wheel) = (dx.clamp(-4096, 4096), dy.clamp(-4096, 4096), wheel.clamp(-64, 64));
         self.backend.send(Msg::Mouse([b as i32, dx, dy, wheel]))
             .inspect(|_| if source == "ui" {

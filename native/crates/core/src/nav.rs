@@ -101,15 +101,18 @@ impl Bench {
         let routes: serde_json::Map<String, Value> = p["routes"].as_object().map(|m| m.iter()
             .map(|(k, v)| (k.clone(), json!({"expect": v["expect"], "note": v["note"]}))).collect()).unwrap_or_default();
         let screens: Vec<&String> = p["screens"].as_object().map(|m| m.keys().collect()).unwrap_or_default();
-        json!({"profile": p["name"], "screens": screens, "routes": routes})
+        let places: Vec<Value> = crate::places::all().iter().map(|p| json!({"name": p["name"], "presses": p["steps"].as_array().map(Vec::len), "at": p["at"], "model": p["model"]})).collect();
+        json!({"profile": p["name"], "screens": screens, "routes": routes, "places": places})
     }
 
     pub async fn navigate(&self, route: &str, source: &str) -> Result<Value> {
         let profile = self.target()?.profile.lock().unwrap().clone();
-        let r = profile["routes"].get(route).cloned().ok_or_else(|| {
+        let Some(r) = profile["routes"].get(route).cloned() else {
+            let model = self.target()?.model.lock().unwrap().clone();
+            if let Some(place) = crate::places::find(route, &model) { return crate::places::go(self, &place, source).await; }
             let known: Vec<String> = profile["routes"].as_object().map(|m| m.keys().cloned().collect()).unwrap_or_default();
-            anyhow!("unknown route {route:?}; known: {}", known.join(", "))
-        })?;
+            return Err(crate::places::unknown(route, &known));
+        };
         self.logs.add("bench", format!("{source}: navigate {route}"));
         let mut steps: Vec<Value> = r["steps"].as_array().cloned().unwrap_or_default();
         while steps.first().is_some_and(|s| s.get("ensure").is_some()) {

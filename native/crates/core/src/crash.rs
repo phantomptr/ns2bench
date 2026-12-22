@@ -102,7 +102,7 @@ async fn keep(b: &Bench, c: &Console, what: &str, jpeg: &[u8], lines: &[Line]) {
     let mut shots = vec![];
     if std::fs::write(dir.join("01-error-screen.jpg"), jpeg).is_ok() { shots.push("01-error-screen.jpg".to_string()); }
     let _ = std::fs::write(dir.join("screen.txt"), ocr::join(lines, "\n"));
-    if let Ok((clip, _)) = c.dvr.save(Some(30.0), Some(dir.join("before-the-error.mp4")), "crash", Some(&c.audio)).await {
+    if let Ok((clip, _)) = c.dvr.save(Some(30.0), Some(dir.join("before-the-error.mp4")), "crash", Some(&c.audio), Some(b.hub.pads())).await {
         shots.extend(clip.file_name().map(|n| n.to_string_lossy().into_owned()));
     }
     let log: Vec<String> = b.logs.all().iter().rev().take(200).rev().map(|e| format!("[{}] {}", e.source, e.text)).collect();

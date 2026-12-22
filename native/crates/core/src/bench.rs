@@ -38,6 +38,8 @@ pub struct Bench {
     /// Watch for error screens (crate::crash).
     pub crash_catcher: AtomicBool,
     pub calibration: Mutex<Value>,
+    /// The phone view, when it is on (crate::phone).
+    pub phone: Mutex<crate::phone::Access>,
     pub ext: crate::features::Ext,
     started: Instant,
 }
@@ -95,7 +97,7 @@ impl Bench {
             ext: crate::features::Ext::new(&cfg),
             consoles: RwLock::new(consoles), controller_on: Mutex::new(controller_on), changes: Mutex::new(()), detecting: false.into(),
             cfg, logs, hub,
-            active_operations: 0.into(), testing: Default::default(), test_now: Mutex::new(None), test_stop: false.into(), agent_run: Mutex::default(), crash_catcher: crate::crash::load().into(), screen_log: screen_log.into(), calibration: Mutex::new(calibration), started: Instant::now(),
+            active_operations: 0.into(), testing: Default::default(), test_now: Mutex::new(None), test_stop: false.into(), agent_run: Mutex::default(), phone: Mutex::default(), crash_catcher: crate::crash::load().into(), screen_log: screen_log.into(), calibration: Mutex::new(calibration), started: Instant::now(),
         });
         let h = bench.hub.clone();
         // After every connect and every finished mode switch: what is held is sent again, and
@@ -212,7 +214,7 @@ impl Bench {
         let moved = *self.controller_on.lock().unwrap() != new;
         *self.controller_on.lock().unwrap() = new;
         // anything still running for the old place (a sequence, a test) stops pressing
-        if moved { self.hub.generation.fetch_add(1, std::sync::atomic::Ordering::SeqCst); }
+        if moved { self.hub.generation.fetch_add(1, std::sync::atomic::Ordering::SeqCst); self.hub.trail.lock().unwrap().lost(); }
         self.apply_pause();
         self.save_consoles()?;
         match &target {

@@ -403,6 +403,16 @@ pub async fn wake(b: &S, source: &str, full: bool) -> Value {
     json!({"ok": awake, "picture": awake, "was_awake": before == Seen::Picture, "message": msg, "steps": steps})
 }
 
+/// Put the console to sleep over HDMI-CEC.
+pub async fn sleep(b: &S) -> anyhow::Result<String> {
+    let s = settings(b);
+    anyhow::ensure!(s["cec"] == true, "putting the console to sleep needs HDMI-CEC (Settings → Devices → Power and wake)");
+    let _one = BUSY.lock().await;
+    let (ok, out) = cec(&s, false).await;
+    anyhow::ensure!(ok, "{out}");
+    Ok(out)
+}
+
 pub async fn get_power(State(b): State<S>, h: HeaderMap) -> Json<Value> {
     let mut s = settings(&b);
     let set = !s["button_command"].as_str().unwrap_or("").is_empty();

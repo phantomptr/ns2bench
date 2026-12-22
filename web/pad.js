@@ -53,7 +53,8 @@ const cluster = (cls, keys) => { const c = make('div', `cluster ${cls}`); c.appe
 
 /** hints: {A: ['L'], ..., left: ['W','A','S','D'], LSTICK: ['V']}.
  *  Returns {state(), highlight(pad, agent), release(), onPress(fn)}. */
-export function mountPad(leftRoot, rightRoot, { hints = {} } = {}) {
+export function mountPad(leftRoot, rightRoot, { hints: first = {} } = {}) {
+  let hints = first;
   const held = new Set();
   const taps = new Set();
   const vstick = { left: [0, 0], right: [0, 0] };
@@ -88,15 +89,18 @@ export function mountPad(leftRoot, rightRoot, { hints = {} } = {}) {
   const swallow = (e) => e.stopPropagation();
 
   // keyboard key printed inside each button; stick keys under the stick
-  for (const b of all('.key')) {
-    const k = hints[b.dataset.b];
-    if (k) b.querySelector('.kl').textContent = k.join(' ');
-  }
-  for (const s of all('.stick')) {
-    const k = hints[s.dataset.stick];
-    const click = hints[s.dataset.stick === 'left' ? 'LSTICK' : 'RSTICK'];
-    if (k) s.querySelector('.sl').innerHTML = `<b>${k.join('')}</b>${click ? `<span><span>${t('press')}</span> ${click.join('')}</span>` : ''}`;
-  }
+  const label = () => {
+    for (const b of all('.key')) b.querySelector('.kl').textContent = (hints[b.dataset.b] ?? []).join(' ');
+    for (const s of all('.stick')) {
+      const k = hints[s.dataset.stick], click = hints[s.dataset.stick === 'left' ? 'LSTICK' : 'RSTICK'], sl = s.querySelector('.sl');
+      sl.replaceChildren();
+      if (!k) continue;
+      // (long names, like Shift, get a space between them)
+      sl.append(Object.assign(document.createElement('b'), { textContent: k.join(k.some((x) => x.length > 1) ? ' ' : '') }));
+      if (click) { const c = document.createElement('span'); c.append(Object.assign(document.createElement('span'), { textContent: t('press') }), ` ${click.join('')}`); sl.append(c); }
+    }
+  };
+  label();
 
   // hover tip (for unavailable keys, and for anyone with keys hidden)
   const tip = make('div', 'kbdtip');
@@ -109,7 +113,8 @@ export function mountPad(leftRoot, rightRoot, { hints = {} } = {}) {
       : el.classList.contains('grip') && !pro ? 'Only in Pro Controller mode' : '';
     const k = hints[el.dataset.stick || el.dataset.b];
     tip.innerHTML = `<b>${el.dataset.label}</b>` + (why ? `<span class="none">${why}</span>`
-      : k ? `<span>${k.map((x) => `<kbd>${x}</kbd>`).join('')}</span>` : '');
+      : k ? '<span class="keys"></span>' : '');
+    tip.querySelector('.keys')?.append(...k.map((x) => Object.assign(document.createElement('kbd'), { textContent: x })));
     const r = el.getBoundingClientRect();
     // Text size zooms the page. Where the browser measures in zoomed pixels, convert back to the
     // page's own (the ratio is 1 where it doesn't).
@@ -223,6 +228,8 @@ export function mountPad(leftRoot, rightRoot, { hints = {} } = {}) {
       place('left', lx, ly, BIT.LSTICK);
       place('right', rx, ry, BIT.RSTICK);
     },
+    /** Other keys were picked: what is printed on the buttons. */
+    setHints(h) { hints = h; label(); },
     onPress(fn) { pressListener = fn; },
     onMacro(fn) { macroListener = fn; },
     release() { held.clear(); for (const p of keyPointers) p.clear(); taps.clear(); vstick.left = [0, 0]; vstick.right = [0, 0]; },

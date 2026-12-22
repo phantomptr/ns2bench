@@ -658,3 +658,37 @@ dialog.library { width: min(800px, calc(var(--vw) - 24px)); max-height: calc(var
 .library .lib-wait input { width: 74px; padding: 3px 6px; }
 .vol { display: flex; align-items: center; gap: 10px; }
 .vol input { flex: 1; min-width: 0; accent-color: var(--accent); }
+
+/* ---------------------------------------------------------------- pictures to compare, places, the plan (tests.js) */
+.lib-pic { position: relative; flex: 0 0 auto; width: min(256px, 100%); aspect-ratio: 16 / 9; border-radius: 6px; overflow: hidden; background: #000; cursor: crosshair; touch-action: none; }
+.lib-pic img { display: block; width: 100%; height: 100%; object-fit: fill; pointer-events: none; }
+.lib-pic i { position: absolute; box-sizing: border-box; border: 2px solid var(--accent); box-shadow: 0 0 0 999px rgb(0 0 0 / .5); pointer-events: none; }
+.lib-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; align-items: start; }
+.lib-pair > div { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
+.lib-pair img, .lib-pair .lib-none { display: grid; place-items: center; width: 100%; aspect-ratio: 16 / 9; object-fit: contain; border-radius: 8px; background: var(--field); color: var(--muted); font-size: 12px; }
+#lib-compare figure { margin: 14px 0; }
+#lib-compare figure.changed img { outline: 2px solid var(--bad); }
+#lib-compare figure.changed figcaption { color: var(--bad); }
+.days { display: flex; flex-wrap: wrap; gap: 4px; align-self: end; margin-bottom: 8px; }
+.days button { padding: 6px 10px; font-size: 13px; }
+.days button[aria-pressed=true] { background: var(--accent-strong); color: var(--on-accent); border-color: transparent; }
+#plan .field { flex: none; } #plan input[type=time] { font: inherit; color: var(--text); background: var(--field); border: 1px solid var(--line); border-radius: var(--r-field); padding: 7px 10px; }
+#place-form input { flex: 1; }
+#macro-fields .field { flex: 0 1 220px; }
+.smooth { margin-top: 10px; font-size: 13px; } .smooth .kv { margin: 0; } .smooth .kv dd { text-align: right; font-variant-numeric: tabular-nums; }
+
+/* ---------------------------------------------------------------- Settings: Buttons and Phone (controls.js, phonesettings.js) */
+.bind-row, .bind-head { display: grid; grid-template-columns: minmax(90px, 1.3fr) minmax(0, 1.2fr) minmax(0, 1.2fr) minmax(96px, 1fr); gap: 6px 10px; align-items: center; padding: 4px 0; }
+.bind-head { font-size: 12px; color: var(--muted); margin-top: 10px; }
+.binds .bind-row, .macro { border-top: 1px solid var(--line); }
+.macro { padding: 4px 0 8px; }
+.bind-row b { font-weight: 600; overflow-wrap: anywhere; }
+.bind-cell { display: flex; align-items: center; gap: 2px; min-width: 0; }
+.bind { flex: 1; min-width: 0; padding: 5px 8px; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bind.waiting { background: var(--accent-soft); border-color: var(--accent); }
+.bind-row select { min-width: 0; width: 100%; }
+.macro .lib-actions { align-items: center; } .macro .hint { margin: 0 6px 0 0; }
+.qr { width: 220px; margin: 12px 0 0; border-radius: 10px; overflow: hidden; background: #fff; } .qr img { display: block; width: 100%; }
+.phone-url { overflow-wrap: anywhere; user-select: all; -webkit-user-select: all; }
+.hint.bad { color: var(--bad); }
+@media (max-width: 620px) { .bind-row, .bind-head { grid-template-columns: 1fr 1fr 1fr; } .bind-row select { grid-column: 2 / -1; } .bind-head span:last-child { display: none; } }

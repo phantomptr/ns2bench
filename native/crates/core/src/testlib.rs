@@ -2,7 +2,6 @@
 //! the files of reports and clips. Changing or deleting any of it is for the person at the page.
 
 use crate::server::{bad, from_browser, ApiError, R, S};
-use anyhow::Result;
 use axum::extract::{Path, State};
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -23,18 +22,19 @@ const EXAMPLES: &[(&str, &str)] = &[
 pub fn tests_dir() -> PathBuf { crate::config::state_dir().join("tests") }
 
 /// Only the name of something directly in its folder: no path, nothing hidden.
-fn plain(name: &str) -> bool {
+pub(crate) fn plain(name: &str) -> bool {
     !name.is_empty() && name.len() <= 200 && !name.starts_with('.') && !name.contains(['/', '\\', ':', '\0'])
 }
 
-fn file_of(id: &str) -> Result<PathBuf, ApiError> {
-    if !plain(id) { return Err(bad("not the id of a saved test")); }
-    Ok(tests_dir().join(format!("{id}.json")))
+pub(crate) fn file_in(dir: &std::path::Path, id: &str) -> R<PathBuf> {
+    if !plain(id) { return Err(bad("not the id of something saved here")); }
+    Ok(dir.join(format!("{id}.json")))
 }
+fn file_of(id: &str) -> R<PathBuf> { file_in(&tests_dir(), id) }
 
-fn missing(what: &str) -> ApiError { ApiError(StatusCode::NOT_FOUND, format!("{what} not found")) }
+pub(crate) fn missing(what: &str) -> ApiError { ApiError(StatusCode::NOT_FOUND, format!("{what} not found")) }
 
-fn page_only(h: &HeaderMap) -> R<()> {
+pub(crate) fn page_only(h: &HeaderMap) -> R<()> {
     if from_browser(h) { return Ok(()); }
     Err(ApiError(StatusCode::FORBIDDEN, "only the person at the NS2Bench page can do this".into()))
 }
@@ -49,7 +49,8 @@ pub fn load(id: &str) -> R<Value> {
 }
 
 pub fn routes(r: Router<S>) -> Router<S> {
-    r.route("/api/tests", get(list).post(save))
+    // (a test can hold pictures: more than the usual 2 MB of a request)
+    r.route("/api/tests", get(list).post(save).layer(axum::extract::DefaultBodyLimit::max(32 << 20)))
         .route("/api/tests/{id}", get(one))
         .route("/api/tests/delete", post(delete_test))
         .route("/api/test/stop", post(stop))
@@ -58,23 +59,19 @@ pub fn routes(r: Router<S>) -> Router<S> {
         .route("/api/crash_catcher", post(crash_catcher))
         .route("/api/reports/{name}", get(report))
         .route("/api/reports/delete", post(delete_report))
+        .route("/api/compare", get(compare))
+        .route("/api/look", post(look))
+        .route("/api/places", post(remember))
+        .route("/api/places/delete", post(forget))
+        .route("/api/smoothness", post(smoothness))
         .route("/reports/{name}/{file}", get(report_file))
         .route("/api/clips/delete", post(delete_clip))
 }
 
 async fn list() -> Json<Value> {
     let mut tests: Vec<Value> = tokio::task::spawn_blocking(|| {
-        let mut v: Vec<Value> = std::fs::read_dir(tests_dir()).into_iter().flatten().flatten().filter_map(|e| {
-            let p = e.path();
-            if p.extension()?.to_str()? != "json" { return None; }
-            let id = p.file_stem()?.to_str()?.to_string();
-            if !plain(&id) { return None; }
-            let t: Value = std::fs::read(&p).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or(Value::Null);
-            // (a file that is no test is listed too, or nobody would find out why it is missing)
-            Some(json!({"id": id, "name": t["name"].as_str().unwrap_or(&id), "steps": t["steps"].as_array().map(Vec::len), "path": p}))
-        }).collect();
-        v.sort_by_key(|t| t["name"].as_str().unwrap_or("").to_lowercase());
-        v
+        // (a file that is no test is listed too, or nobody would find out why it is missing)
+        read_all(&tests_dir()).into_iter().map(|(id, p, t)| json!({"id": id, "name": t["name"].as_str().unwrap_or(&id), "steps": t["steps"].as_array().map(Vec::len), "path": p})).collect::<Vec<_>>()
     }).await.unwrap_or_default();
     tests.extend(EXAMPLES.iter().map(|(id, text)| {
         let t: Value = serde_json::from_str(text).unwrap_or_default();
@@ -86,40 +83,58 @@ async fn list() -> Json<Value> {
 /// One test. What the person typed while recording is for the page only: it can be a password.
 async fn one(h: HeaderMap, Path(id): Path<String>) -> R<Json<Value>> {
     let mut test = load(&id)?;
-    if !crate::server::is_page(&h) {
-        for s in test["steps"].as_array_mut().into_iter().flatten() {
-            if s["type"].is_string() { s["type"] = "(hidden)".into(); }
-            for k in ["key", "key_down", "key_up"] { if let Some(n) = s[k].as_str().map(|n| crate::inputs::shown_key(n).to_string()) { s[k] = n.into(); } }
-        }
-    }
+    if !crate::server::is_page(&h) { hide_typed(&mut test); }
     Ok(Json(json!({"id": id, "test": test})))
+}
+
+pub(crate) fn hide_typed(test: &mut Value) {
+    for s in test["steps"].as_array_mut().into_iter().flatten() {
+        if s["type"].is_string() { s["type"] = "(hidden)".into(); }
+        if s["expect_picture"].is_string() { s["expect_picture"] = "(picture)".into(); }
+        for k in ["key", "key_down", "key_up"] { if let Some(n) = s[k].as_str().map(|n| crate::inputs::shown_key(n).to_string()) { s[k] = n.into(); } }
+    }
+}
+
+/// Every JSON file of a folder, by name: (id, path, content; Null when it can't be read).
+pub(crate) fn read_all(dir: &std::path::Path) -> Vec<(String, PathBuf, Value)> {
+    let mut v: Vec<(String, PathBuf, Value)> = std::fs::read_dir(dir).into_iter().flatten().flatten().filter_map(|e| {
+        let p = e.path();
+        if p.extension()?.to_str()? != "json" { return None; }
+        let id = p.file_stem()?.to_str()?.to_string();
+        if !plain(&id) { return None; }
+        let t: Value = std::fs::read(&p).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or(Value::Null);
+        Some((id, p, t))
+    }).collect();
+    v.sort_by_key(|(id, _, t)| t["name"].as_str().unwrap_or(id).to_lowercase());
+    v
+}
+
+/// Write a new one (its id made from its name), or `id`'s new content. `taken`: other names in use.
+pub(crate) fn put(dir: &std::path::Path, id: Option<&str>, doc: &mut Value, taken: &dyn Fn(&str) -> bool) -> R<(String, PathBuf)> {
+    let name = doc["name"].as_str().unwrap_or("").trim().chars().take(100).collect::<String>();
+    if name.is_empty() { return Err(bad("it needs a name")); }
+    doc["name"] = name.clone().into();
+    std::fs::create_dir_all(dir).map_err(|e| bad(e.to_string()))?;
+    let id = match id {
+        Some(id) => { if !file_in(dir, id)?.is_file() { return Err(missing("what you changed")); } id.to_string() }
+        None => {
+            let base = crate::testrun::slug(&name);
+            (1..1000).map(|n| if n == 1 { base.clone() } else { format!("{base}-{n}") })
+                .find(|id| !dir.join(format!("{id}.json")).exists() && !taken(id)).ok_or_else(|| bad("too many of this name"))?
+        }
+    };
+    let path = file_in(dir, &id)?;
+    crate::config::write_json(&path, doc).map_err(|e| bad(e.to_string()))?;
+    Ok((id, path))
 }
 
 /// {"test": {...}} a new test; with "id", that test's new content.
 async fn save(h: HeaderMap, Json(v): Json<Value>) -> R<Json<Value>> {
     page_only(&h)?;
     let mut test = v["test"].clone();
-    let name = test["name"].as_str().unwrap_or("").trim().chars().take(100).collect::<String>();
-    if name.is_empty() { return Err(bad("the test needs a name")); }
-    test["name"] = name.clone().into();
     let steps = crate::testrun::steps_of(&test)?;
     crate::server::check_steps(&steps, crate::testrun::ACTIONS)?;
-    std::fs::create_dir_all(tests_dir()).map_err(|e| bad(e.to_string()))?;
-    let (id, path) = match v["id"].as_str() {
-        Some(id) => {
-            let p = file_of(id)?;
-            if !p.is_file() { return Err(missing("this test")); }
-            (id.to_string(), p)
-        }
-        None => {
-            let base = crate::testrun::slug(&name);
-            let id = (1..1000).map(|n| if n == 1 { base.clone() } else { format!("{base}-{n}") })
-                .find(|id| !tests_dir().join(format!("{id}.json")).exists() && !EXAMPLES.iter().any(|e| e.0 == id)).ok_or_else(|| bad("too many tests of this name"))?;
-            let p = file_of(&id)?;
-            (id, p)
-        }
-    };
-    crate::config::write_json(&path, &test).map_err(|e| bad(e.to_string()))?;
+    let (id, path) = put(&tests_dir(), v["id"].as_str(), &mut test, &|id| EXAMPLES.iter().any(|e| e.0 == id))?;
     Ok(Json(json!({"id": id, "path": path})))
 }
 
@@ -137,6 +152,24 @@ async fn stop(State(b): State<S>, h: HeaderMap, body: Option<Json<Value>>) -> R<
     Ok(Json(json!({"ok": true, "running": running})))
 }
 
+/// The screen now, as a check keeps it: its lines of text (none is fine) and a small picture.
+async fn seen(b: &S) -> R<(Vec<String>, String)> {
+    let c = b.target()?;
+    c.frames.fresh(crate::server::LOOK_LIMIT).await;
+    let f = c.frames.latest().filter(|f| f.at.elapsed() < std::time::Duration::from_secs(5)).ok_or_else(|| ApiError(StatusCode::SERVICE_UNAVAILABLE, "no live video".into()))?;
+    let j = f.jpeg.clone();
+    let picture = tokio::task::spawn_blocking(move || crate::picture::to_text(&j)).await.map_err(|e| bad(e.to_string()))??;
+    let lines = crate::ocr::read(b.ext.ocr, &f.jpeg, None, false).await.unwrap_or_default();
+    Ok((lines.into_iter().map(|l| l.text.trim().to_string()).filter(|t| t.chars().count() > 1).take(60).collect(), picture))
+}
+
+/// The screen now, for a check added in the editor.
+async fn look(State(b): State<S>, h: HeaderMap) -> R<Json<Value>> {
+    page_only(&h)?;
+    let (lines, picture) = seen(&b).await?;
+    Ok(Json(json!({"lines": lines, "picture": picture})))
+}
+
 /// {"action": "start" | "check" | "stop" | "cancel"}
 async fn record(State(b): State<S>, h: HeaderMap, Json(v): Json<Value>) -> R<Json<Value>> {
     page_only(&h)?;
@@ -152,10 +185,8 @@ async fn record(State(b): State<S>, h: HeaderMap, Json(v): Json<Value>) -> R<Jso
         }
         Some("check") => {
             let at = b.hub.record_ms().ok_or_else(none)?;
-            let lines = b.read_screen(None, false).await.map_err(|e| ApiError(StatusCode::SERVICE_UNAVAILABLE, e.to_string()))?;
-            let lines: Vec<String> = lines.into_iter().map(|l| l.text.trim().to_string()).filter(|t| t.chars().count() > 1).take(60).collect();
-            if lines.is_empty() { return Err(ApiError(StatusCode::UNPROCESSABLE_ENTITY, "No text was found on the screen, so there is nothing to check here.".into())); }
-            if !b.hub.record_look(at, lines.clone()) { return Err(ApiError(StatusCode::CONFLICT, "The recording had already ended, so this screen is not in it.".into())); }
+            let (lines, picture) = seen(&b).await?;
+            if !b.hub.record_look(at, lines.clone(), picture) { return Err(ApiError(StatusCode::CONFLICT, "The recording had already ended, so this screen is not in it.".into())); }
             Ok(Json(json!({"lines": lines})))
         }
         Some(a @ ("stop" | "cancel")) => {
@@ -176,12 +207,9 @@ async fn agent_run(State(b): State<S>, h: HeaderMap, Json(v): Json<Value>) -> R<
     if steps.is_empty() { return Err(ApiError(StatusCode::CONFLICT, "No agent has done anything on the console yet.".into())); }
     // what is on the screen now is probably what the agent was after: offered as the last check
     let mut checks = vec![];
-    if let Ok(lines) = b.read_screen(None, false).await {
-        let lines: Vec<String> = lines.into_iter().map(|l| l.text.trim().to_string()).filter(|t| t.chars().count() > 1).take(60).collect();
-        if !lines.is_empty() {
-            steps.push(json!({"expect_text": crate::record::best_line(&lines), "timeout_ms": 10_000}));
-            checks.push(json!({"step": steps.len() - 1, "lines": lines}));
-        }
+    if let Ok((lines, picture)) = seen(&b).await {
+        steps.push(crate::record::check_of(&lines, &picture));
+        checks.push(json!({"step": steps.len() - 1, "lines": lines, "picture": picture}));
     }
     Ok(Json(json!({"steps": steps, "checks": checks})))
 }
@@ -204,6 +232,37 @@ fn report_dir(name: &str) -> R<PathBuf> {
 async fn report(Path(name): Path<String>) -> R<Json<Value>> {
     let text = tokio::fs::read(report_dir(&name)?.join("report.json")).await.map_err(|_| missing("this result"))?;
     Ok(Json(serde_json::from_slice(&text).map_err(|e| bad(e.to_string()))?))
+}
+
+/// ?a=<result>&b=<result>: what is different in the second one.
+async fn compare(axum::extract::Query(q): axum::extract::Query<std::collections::HashMap<String, String>>) -> R<Json<Value>> {
+    let open = |k: &str| -> R<(PathBuf, Value)> {
+        let d = report_dir(q.get(k).ok_or_else(|| bad("a and b are the names of two results"))?)?;
+        let r = std::fs::read(d.join("report.json")).ok().and_then(|t| serde_json::from_slice(&t).ok()).ok_or_else(|| missing("this result"))?;
+        Ok((d, r))
+    };
+    let (a, b) = (open("a")?, open("b")?);
+    Ok(Json(tokio::task::spawn_blocking(move || crate::compare::compare((&a.0, &a.1), (&b.0, &b.1))).await.map_err(|e| bad(e.to_string()))?))
+}
+
+/// {"name": "…"}: remember the screen that is showing, and the way to it from the HOME Menu.
+async fn remember(State(b): State<S>, h: HeaderMap, Json(v): Json<Value>) -> R<Json<Value>> {
+    crate::settings::agents_blocked(&b, &h, &v)?;
+    Ok(Json(crate::places::remember(&b, v["name"].as_str().unwrap_or("")).await?))
+}
+
+async fn forget(h: HeaderMap, Json(v): Json<Value>) -> R<Json<Value>> {
+    page_only(&h)?;
+    crate::places::forget(v["name"].as_str().unwrap_or(""))?;
+    Ok(Json(json!({"ok": true})))
+}
+
+/// {"seconds": 10}: how smoothly the picture moves.
+async fn smoothness(State(b): State<S>, Json(v): Json<Value>) -> R<Json<Value>> {
+    let seconds = crate::args::whole(&v, "seconds")?.unwrap_or(10).clamp(3, 60);
+    let r = crate::smooth::measure(&b, seconds).await.map_err(|e| ApiError(StatusCode::SERVICE_UNAVAILABLE, e.to_string()))?;
+    b.logs.add("bench", format!("smoothness over {seconds} s: {}", if r["ok"] == true { format!("{} fps, slowest 1% {} fps, longest {} ms", r["fps"], r["low_fps"], r["longest_ms"]) } else { "the picture hardly moved".into() }));
+    Ok(Json(r))
 }
 
 async fn report_file(Path((name, file)): Path<(String, String)>, h: HeaderMap) -> R<Response> {

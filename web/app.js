@@ -1,7 +1,7 @@
 import { apiFetch as fetch, authURL } from './client.js';
 import { retryPrefs } from './prefs.js';
 import './settings.js';
-import { t } from './i18n.js';
+import { language, t } from './i18n.js';
 import { fromLog } from './notify.js';
 // NS2Bench browser client: video, Joy-Con, keyboard/mouse/gamepad driving, live activity.
 import { BIT, DPAD, mountPad } from './pad.js';
@@ -10,21 +10,13 @@ import { toast } from './ui.js';
 import { inputBlock, mountConsoles, updateConsoles, viewed } from './consoles.js';
 import { updatePanel } from './panel.js';
 import { unsaved, updateTests } from './tests.js';
+import { actionOfKey, actionOfPad, bound, BUTTONS, capOf, hints, isMacro, letGo, onKeysChanged, played, STICKS, tiltOf } from './keys.js';
+import { actionName, nowPlaying, startMacro } from './controls.js';
+import './phonesettings.js';
 
 const $ = (s) => document.querySelector(s);
-const KEYMAP = { // KeyboardEvent.code -> controller input (keyboard → controller mode)
-  ArrowUp: 'UP', ArrowDown: 'DOWN', ArrowLeft: 'LEFT', ArrowRight: 'RIGHT',
-  KeyI: 'X', KeyJ: 'Y', KeyK: 'B', KeyL: 'A', KeyQ: 'L', KeyE: 'R', Digit1: 'ZL', Digit3: 'ZR',
-  Enter: 'PLUS', Backspace: 'MINUS', Backquote: 'HOME', KeyP: 'CAPTURE', KeyV: 'LSTICK', KeyN: 'RSTICK',
-  KeyC: 'C', KeyZ: 'GL', KeyX: 'GR',      // reach the console in Pro Controller mode
-};
-const STICKKEYS = { KeyW: [0, 1, -1], KeyS: [0, 1, 1], KeyA: [0, 0, -1], KeyD: [0, 0, 1],
-  KeyT: [1, 1, -1], KeyG: [1, 1, 1], KeyF: [1, 0, -1], KeyH: [1, 0, 1] };
 const MODBITS = { ControlLeft: 1, ShiftLeft: 2, AltLeft: 4, MetaLeft: 8,
   ControlRight: 16, ShiftRight: 32, AltRight: 64, MetaRight: 128 };
-// Standard Gamepad API layout -> Switch, by physical position (bottom face = B).
-const PADMAP = ['B', 'A', 'Y', 'X', 'L', 'R', 'ZL', 'ZR', 'MINUS', 'PLUS', 'LSTICK', 'RSTICK',
-  'UP', 'DOWN', 'LEFT', 'RIGHT', 'HOME', 'CAPTURE'];
 const DEADZONE = 0.12;
 const MOUSE_BATCH_MS = 8;
 const AIM_GAIN = 0.035, AIM_DECAY = 0.82;      // mouse → right stick in controller mode
@@ -34,15 +26,7 @@ const store = {
   set(k, v) { try { localStorage.setItem(`ns2bench.${k}`, JSON.stringify(v)); } catch { /* private mode */ } },
 };
 
-// keyboard shortcuts shown on the Joy-Con (hover tip or keycap badges)
-const KEYCAP = { ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→', Enter: 'Enter', Backspace: 'Bksp',
-  Backquote: '` ~' };
-const capOf = (code) => KEYCAP[code] ?? code.replace(/^Key|^Digit/, '');
-const HINTS = {};
-for (const [code, name] of Object.entries(KEYMAP)) (HINTS[name] ??= []).push(capOf(code));
-HINTS.left = ['W', 'A', 'S', 'D'];    // up, left, down, right
-HINTS.right = ['T', 'F', 'G', 'H'];   // up, left, down, right
-const pad = mountPad($('#joy-left'), $('#joy-right'), { hints: HINTS });
+const pad = mountPad($('#joy-left'), $('#joy-right'), { hints: hints() });
 
 // press trail: the last few inputs, yours in cyan, agents' in purple
 const TRAIL_NAME = { UP: '↑', DOWN: '↓', LEFT: '←', RIGHT: '→', MINUS: '−', PLUS: '+', LSTICK: 'L3', RSTICK: 'R3' };
@@ -182,7 +166,7 @@ function connect() {
     if (sock !== ws) return;
     const m = JSON.parse(e.data);
     if (m.t === 'pad') { serverPad = m.pad; serverAgent = m.agent ?? [0, 0]; }
-    else if (m.t === 'status') { engineBack(); showStatus(m.status); updateTests(m.status, m.drive !== false); serverPad = m.status.input.pad; canDrive = m.drive !== false; }
+    else if (m.t === 'status') { engineBack(); showStatus(m.status); updateTests(m.status, m.drive !== false); nowPlaying(m.status.test); serverPad = m.status.input.pad; canDrive = m.drive !== false; }
     else if (m.t === 'event') addEvent(m.event);
     else if (m.t === 'log') { addLog(m.entry); fromLog(m.entry); }
     else if (m.t === 'error') addEvent({ source: 'error', action: m.error, t: Date.now() / 1000 });
@@ -201,13 +185,20 @@ const send = (obj) => {
 // ------------------------------------------------------------ compose the human state
 const axis = (v) => Math.max(0, Math.min(255, Math.round(128 + Math.max(-1, Math.min(1, v)) * 127.5)));
 
+let macrosDown = new Set();
 function compose() {
   let buttons = 0, dpad = 0;
   const sticks = [[0, 0], [0, 0]];
-  const press = (n) => { if (n in BIT) buttons |= 1 << BIT[n]; else if (n in DPAD) dpad |= DPAD[n]; };
+  const down = new Set();                       // buttons that are held, by whatever means
+  const macros = new Set();
+  const act = (a) => {
+    if (!a) return;
+    if (isMacro(a)) macros.add(a);
+    else { const tilt = tiltOf(a); if (tilt) sticks[tilt[0]][tilt[1]] += tilt[2]; else down.add(a); }
+  };
 
   const screen = pad.state();
-  screen.held.forEach(press);
+  screen.held.forEach((n) => down.add(n));
   sticks[0][0] += screen.sticks[0]; sticks[0][1] += screen.sticks[1];
   sticks[1][0] += screen.sticks[2]; sticks[1][1] += screen.sticks[3];
 
@@ -215,8 +206,7 @@ function compose() {
   let mods = 0;
   for (const code of held) {
     if (kbMode === 'pad') {
-      if (KEYMAP[code]) press(KEYMAP[code]);
-      if (STICKKEYS[code]) { const [s, a, v] = STICKKEYS[code]; sticks[s][a] += v; }
+      act(actionOfKey(code));
     } else if (MODBITS[code]) mods |= MODBITS[code];
     else keynames.push(code);
   }
@@ -226,7 +216,7 @@ function compose() {
   for (const gp of navigator.getGamepads?.() ?? []) {
     if (!gp) continue;
     pads++;
-    gp.buttons.forEach((b, i) => { if (b.pressed && PADMAP[i]) press(PADMAP[i]); });
+    gp.buttons.forEach((b, i) => { if (b.pressed) act(actionOfPad(i)); });
     gp.axes.slice(0, 4).forEach((v, i) => { if (Math.abs(v) > DEADZONE) sticks[i >> 1][i & 1] += v; });
   }
   if (pads !== lastPads) {
@@ -234,6 +224,10 @@ function compose() {
     $('#pill-pad').textContent = pads ? (pads > 1 ? t('%1 gamepads').replace('%1', () => pads) : t('1 gamepad')) : t('no gamepad');
     $('#pill-pad').className = pads ? 'pill ok' : 'pill';
   }
+  // a macro starts when its key goes down, and again only after it was let go
+  for (const m of macros) if (!macrosDown.has(m)) { if (inputUnavailable()) warnInput(); else startMacro(m.slice(6)); }
+  macrosDown = macros;
+  for (const n of played(down, performance.now())) { if (n in BIT) buttons |= 1 << BIT[n]; else if (n in DPAD) dpad |= DPAD[n]; }
   return { t: 'state', buttons, dpad, sticks: sticks.flat().map(axis), mods, keynames: keynames.slice(0, 6) };
 }
 
@@ -246,7 +240,7 @@ function tick(now) {
   const key = JSON.stringify(state);
   if (key !== lastSent) {
     const ok = send(state);
-    if (!ok && activeInput(state)) { held.clear(); pad.release(); aim[0] = aim[1] = 0; }
+    if (!ok && activeInput(state)) { held.clear(); pad.release(); letGo(); aim[0] = aim[1] = 0; }
     lastSent = key;
     lastOk = ok ? key : '';
     refused = !ok;
@@ -270,7 +264,7 @@ function tick(now) {
 }
 
 function releaseAll() {
-  held.clear(); pad.release(); aim[0] = aim[1] = 0;
+  held.clear(); pad.release(); letGo(); aim[0] = aim[1] = 0;
   Object.assign(mouse, { dx: 0, dy: 0, wheel: 0, buttons: 0, dirty: false });
   send({ t: 'state', buttons: 0, dpad: 0, sticks: [128, 128, 128, 128], mods: 0, keynames: [] });
   send({ t: 'mouse', dx: 0, dy: 0, wheel: 0, buttons: 0 });
@@ -298,7 +292,7 @@ screenEl.addEventListener('keyup', (e) => {
   // macOS sends no keyup for a key let go while Command is down: release them with Command.
   if (e.code === 'MetaLeft' || e.code === 'MetaRight') for (const c of [...held]) if (!/^(Shift|Control|Alt|Meta)/.test(c)) held.delete(c);
 });
-screenEl.addEventListener('blur', () => { held.clear(); releaseMouse(); });
+screenEl.addEventListener('blur', () => { held.clear(); letGo(); releaseMouse(); });
 document.addEventListener('keydown', (e) => { if (e.code === 'Escape' && grabbed) { e.preventDefault(); releaseMouse(); } }, true);
 window.addEventListener('blur', releaseAll);
 document.addEventListener('visibilitychange', () => { if (document.hidden) releaseAll(); });
@@ -670,7 +664,7 @@ $('#btn-clip').addEventListener('click', async (e) => {
   let r;
   try {
     r = await fetch('/api/clip', { method: 'POST', headers: shown({ 'Content-Type': 'application/json' }),
-      body: JSON.stringify({ label: 'manual' }) });
+      body: JSON.stringify({ label: 'manual', buttons: store.get('clipbuttons', false) }) });
   } catch (err) {
     label.textContent = 'Save clip';
     addEvent({ source: 'error', action: String(err.message || err), t: Date.now() / 1000 });
@@ -682,7 +676,9 @@ $('#btn-clip').addEventListener('click', async (e) => {
     if (r.ok) { try { d = await r.json(); } catch { /* not the engine's answer */ } }
     if (d?.url) {
       label.textContent = `${t('Saved')} ${d.seconds} s`;
-      toast(`${t('Clip saved:')} ${d.seconds} s. ${t('It is in your Downloads folder.')}`, 'ok');
+      const name = d.url.split('/').pop();
+      toast(`${t('Clip saved:')} ${d.seconds} s. ${t('It is in your Downloads folder.')}`, 'ok',
+        name.endsWith('.mp4') ? { label: t('Watch'), run: () => document.dispatchEvent(new CustomEvent('ns2bench:clip', { detail: name })) } : null);
       // Download through the engine (the desktop app saves it to Downloads).
       Object.assign(document.createElement('a'), { href: authURL(d.url), download: d.url.split('/').pop() }).click();
     } else {
@@ -1079,6 +1075,14 @@ $('#screen').addEventListener('focus', () => { if (!drove) { drove = true; store
 // ------------------------------------------------------------ shortcuts and the action search
 // Outside the picture and text fields: ? this list, Ctrl/⌘K search, "," settings, F fullscreen,
 // S screenshot, M sound. Inside the picture every key goes to the console.
+function drawKeyMap() {
+  const list = [...BUTTONS, ...STICKS].map((a) => [bound('key', a), actionName(a)]).filter(([c]) => c);
+  $('#keymap').replaceChildren(...list.flatMap(([c, name]) => [Object.assign(document.createElement('dt'), { textContent: capOf(c) }), Object.assign(document.createElement('dd'), { textContent: name })]));
+}
+onKeysChanged(() => { pad.setHints(hints()); drawKeyMap(); });
+document.addEventListener('ns2bench:language', drawKeyMap);
+drawKeyMap();
+$('#keymap-change').addEventListener('click', () => settingsTab('controls')());
 function showKeyMap() {
   const keys = $('details.keys');
   keys.open = true;
@@ -1108,6 +1112,11 @@ const ACTIONS = [
   ['API', 'http api token curl', settingsTab('integrations')],
   ['Block agents (on or off)', 'manual only stop agent', () => $('#manual-only').click()],
   ['Install command line tool', 'cli terminal path pico board helper install', settingsTab('install')],
+  ['Change keys and buttons', 'remap keyboard gamepad controls turbo bind', settingsTab('controls')],
+  ['Macros', 'macro sequence hotkey repeat turbo', settingsTab('controls')],
+  ['Use a phone', 'phone tablet view qr remote mobile', settingsTab('phone')],
+  ['Places', 'remember screen go menu way', () => document.dispatchEvent(new CustomEvent('ns2bench:tests', { detail: 'places' }))],
+  ['Measure smoothness', 'fps frame rate stutter performance', () => $('#p-smooth').click()],
   ['Appearance', 'theme text size language accessibility font', settingsTab('appearance')],
   ['Notifications', 'alerts bell', settingsTab('notifications')],
   ['Check for updates', 'update version upgrade', settingsTab('updates')],
@@ -1151,6 +1160,32 @@ document.addEventListener('keydown', (e) => {
     s: () => $('#btn-shot').click(), m: () => $('#btn-sound').click() }[e.key.length === 1 ? e.key.toLowerCase() : e.key];
   if (act) { e.preventDefault(); act(); }
 });
+
+// ------------------------------------------------------------ smoothness
+$('#p-smooth').addEventListener('click', async (e) => {
+  const b = e.currentTarget, out = $('#smooth');
+  if (b.disabled) return;
+  b.disabled = true;
+  out.hidden = false;
+  out.textContent = t('Measuring for 10 seconds. Play on: something has to move.');
+  try {
+    const r = await fetch('/api/smoothness', { method: 'POST', headers: shown({ 'Content-Type': 'application/json' }), body: '{"seconds": 10}' });
+    if (!r.ok) throw new Error(await r.text());
+    const d = await r.json();
+    if (!d.ok) { out.textContent = t(d.message); return; }
+    const num = (n) => n.toLocaleString(language(), { maximumFractionDigits: 1 });
+    const line = (name, value) => [Object.assign(document.createElement('dt'), { textContent: name }), Object.assign(document.createElement('dd'), { textContent: value })];
+    const dl = Object.assign(document.createElement('dl'), { className: 'kv' });
+    dl.append(...line(t('Pictures a second'), num(d.fps)), ...line(t('In the slowest moments'), num(d.low_fps)), ...line(t('Longest standstill'), `${num(d.longest_ms)} ms`),
+      ...line(t('Stutters'), num(d.stutters)), ...line(t('Evenly spaced'), `${d.even_percent}%`));
+    const notes = [];
+    if (d.capture_fps < 55) notes.push(t('The capture runs below 60 FPS, so a faster game can’t be told. Pick 60 under Resolution, FPS, quality.'));
+    if (d.note) notes.push(t(d.note));
+    out.replaceChildren(dl, ...notes.map((x) => Object.assign(document.createElement('p'), { className: 'hint', textContent: x })));
+  } catch (err) { out.hidden = true; toast(t(err.message || String(err)), 'error'); } finally { b.disabled = false; }
+});
+// What the engine answers there, for the translations.
+void [t('The picture hardly moved. Measure while something moves: turn the camera or walk around.'), t('This computer was too busy to look at every picture, so the result is rough.')];
 
 // ------------------------------------------------------------ fullscreen toolbar
 // Everything you need without leaving fullscreen: status, Joy-Con and key labels,

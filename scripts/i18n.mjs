@@ -1,5 +1,5 @@
 // Interface strings for web/i18n.js (English text is the key).
-//   node scripts/i18n.mjs            write web/i18n/en.json from web/index.html + web/*.js
+//   node scripts/i18n.mjs            write web/i18n/en.json from web/*.html + web/*.js
 //   node scripts/i18n.mjs --check    fail if en.json is stale or a locale misses/has extra keys
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -20,7 +20,7 @@ const wanted = (s) => /\p{L}{2}/u.test(s) && !/^[A-Za-z0-9]{25,}$/.test(s) && !/
 export function extract() {
   const keys = new Set();
   const add = (s) => { s = decode(s).replace(/\s+/g, ' ').trim(); if (s && wanted(s)) keys.add(s); };
-  const html = readFileSync(join(web, 'index.html'), 'utf8')
+  const html = ['index.html', 'phone.html'].map((f) => readFileSync(join(web, f), 'utf8')).join('\n')
     .replace(/<script[\s\S]*?<\/script>/g, '').replace(/<style[\s\S]*?<\/style>/g, '')
     .replace(/<pre[^>]*>[\s\S]*?<\/pre>/g, '').replace(/<svg[\s\S]*?<\/svg>/g, '');
   for (const m of html.matchAll(/>([^<>]+)</g)) add(m[1]);

@@ -44,9 +44,9 @@ fn tool(name: &str, desc: &str, props: Value, required: &[&str]) -> Value {
 
 /// Tools that only look.
 const LOOKS: &[&str] = &["screenshot", "wait", "logs", "read_screen", "wait_for_text", "wait_for_screen", "find_text", "where_am_i", "list_routes",
-    "status", "health", "events", "list_clips", "list_reports", "list_tests", "read_report", "list_consoles", "video_info", "diagnostics"];
+    "status", "health", "events", "list_clips", "list_reports", "list_tests", "read_report", "list_consoles", "video_info", "diagnostics", "list_macros", "compare_results", "measure_smoothness"];
 /// Tools that do something, but nothing that could be lost by it on the console.
-const HARMLESS: &[&str] = &["release", "stop_test", "save_clip", "block_agents", "screen_log", "doctor"];
+const HARMLESS: &[&str] = &["remember_place", "release", "stop_test", "save_clip", "block_agents", "screen_log", "doctor"];
 
 /// The protocol versions this server speaks, newest first.
 const PROTOCOLS: &[&str] = &["2025-06-18", "2025-03-26", "2024-11-05"];
@@ -97,11 +97,11 @@ fn base_tools() -> Vec<Value> {
         tool("wait_for_text", "Wait until text appears on screen (or disappears with gone=true). Case-insensitive; regex=true treats text as a regular expression. Returns what was found and how long it took.",
             json!({"text": st("text or regex"), "timeout_ms": int("default 10000"), "regex": boolean("treat text as a regex"), "gone": boolean("wait for it to disappear"), "region": region(), "fast": boolean("default true; false is slower but reads small text better")}), &["text"]),
         tool("where_am_i", "Which known screen the console shows (from the console profile), plus the screen text.", json!({}), &[]),
-        tool("list_routes", "Known navigation routes and screens for this console profile.", json!({}), &[]),
-        tool("navigate", "Go to a known place (e.g. \"home\", \"system_settings\", \"test_buttons\") and verify arrival.", json!({"route": st("route name")}), &["route"]),
+        tool("list_routes", "Known navigation routes and screens for this console profile, and the places remembered with remember_place.", json!({}), &[]),
+        tool("navigate", "Go to a known place (e.g. \"home\", \"system_settings\", \"test_buttons\") or a remembered place, and verify arrival.", json!({"route": st("route or place name")}), &["route"]),
         tool("go_to_text", "Move the highlight to the menu item that says this text, by reading the screen, and optionally press a button on it (then=\"A\"). Works in any menu and language, scrolls to items that are not in view, and saves you the single presses and screenshots. macOS only for now. Says whether it got there.",
             json!({"text": st("what the item says"), "regex": boolean("treat text as a regex"), "then": st("button to press once there, e.g. A"), "direction": st("where to look first when it is not on the screen: DOWN (default), UP, LEFT or RIGHT"), "max": int("most moves, default 40")}), &["text"]),
-        tool("run_test", "Run a test (steps inline or a JSON file path) and get a pass/fail report with per-step detail; screenshots and logs are saved to the report folder. Step types: press/hold/release/stick/key/type/mouse/click/wait_ms, navigate, ensure, expect_screen, expect_text, wait_text, expect_gone, wait_screen, select, screenshot, probe, note. Add \"optional\": true to a step that may fail. One test runs at a time.",
+        tool("run_test", "Run a test (steps inline or a JSON file path) and get a pass/fail report with per-step detail; screenshots and logs are saved to the report folder. Step types: press/hold/release/stick/key/type/mouse/click/wait_ms, navigate, ensure, expect_screen, expect_text, wait_text, expect_gone, expect_picture, wait_screen, select, screenshot, probe, note. Add \"optional\": true to a step that may fail. One test runs at a time.",
             json!({"steps": {"type": "array", "items": {"type": "object"}}, "id": st("a saved test, from list_tests"), "path": st("test JSON file on the bench machine"), "name": st("test name"), "stop_on_fail": boolean("default true")}), &[]),
         tool("save_clip", "Save the last N seconds of video and console audio (the bench always keeps the most recent ~30 s) to an MP4 on the bench machine, e.g. right after something went wrong.",
             json!({"seconds": num("default 20"), "label": st("file label")}), &[]),
@@ -124,6 +124,15 @@ fn base_tools() -> Vec<Value> {
         tool("stop_test", "Stop the running test (it lets go of everything it holds).", json!({}), &[]),
         tool("read_report", "One test result in full: every failed step and check with its detail, and the paths of its screenshots and clip.", json!({"name": st("from list_reports")}), &["name"]),
         tool("list_reports", "Saved test reports (newest first): folder, test name and whether it passed.", json!({}), &[]),
+        tool("list_macros", "Saved macros (named button sequences): id, name, number of steps and how often each repeats. Play one with play_macro.", json!({}), &[]),
+        tool("play_macro", "Play a saved macro: a row of presses with exact timing. Returns when it is over.",
+            json!({"id": st("from list_macros"), "repeat": int("how many times (default: as saved; at most 1000)")}), &["id"]),
+        tool("remember_place", "Give the screen that is showing a name, so that navigate can go there again. Works when you came from the HOME Menu with single button presses (press HOME, then buttons; go_to_text counts; no sticks, keyboard or long holds).",
+            json!({"name": st("name of the place")}), &["name"]),
+        tool("compare_results", "Compare two results of a test, e.g. before and after an update: which steps turned out differently and which screenshots look different.",
+            json!({"before": st("a result's name, from list_reports"), "after": st("the other result's name")}), &["before", "after"]),
+        tool("measure_smoothness", "Count how many new pictures the game shows a second (frame rate), its slowest moments and stutters. Something on the screen has to move meanwhile.",
+            json!({"seconds": int("3 to 60, default 10")}), &[]),
         tool("video_info", "Capture settings (device, resolution, fps, codec) and the capture devices this computer sees.", json!({}), &[]),
         tool("diagnostics", "A short Markdown summary of versions, devices, settings and recent errors (for bug reports).", json!({"lines": int("log lines to include, default 40")}), &[]),
         tool("block_agents", "Turn on Block agents (manual-only): stop all agent input, including your own, and let only the person at the bench drive. Only that person can turn it off.", json!({}), &[]),
@@ -393,6 +402,23 @@ impl Mcp {
                 Out::Text(report_lines(&self.json("GET", &format!("/api/reports/{name}"), None).await?))
             }
             "list_reports" => Out::Text(serde_json::to_string_pretty(&self.json("GET", "/api/reports", None).await?)?),
+            "list_macros" => Out::Text(serde_json::to_string_pretty(&self.json("GET", "/api/macros", None).await?)?),
+            "play_macro" => {
+                let mut v = json!({"id": a["id"], "source": "mcp"});
+                if let Some(n) = args::whole(a, "repeat")? { v["repeat"] = n.max(1).into(); }
+                anyhow::ensure!(a["id"].is_string(), "id comes from list_macros");
+                let d = self.json("POST", "/api/macros/play", Some(v)).await?;
+                Out::Text(format!("{} after {} s ({} times)", if d["stopped"] == true { "stopped by someone" } else { "played" }, d["seconds"], d["rounds"]))
+            }
+            "remember_place" => {
+                let d = self.json("POST", "/api/places", Some(json!({"name": a["name"], "source": "mcp"}))).await?;
+                Out::Text(format!("remembered {}: {} presses from the HOME Menu. Go there with navigate.", d["name"], d["presses"]))
+            }
+            "compare_results" => {
+                let q = query(&[("a", a["before"].as_str().unwrap_or("").into()), ("b", a["after"].as_str().unwrap_or("").into())]);
+                Out::Text(crate::compare::lines(&self.json("GET", &format!("/api/compare{q}"), None).await?))
+            }
+            "measure_smoothness" => Out::Text(crate::smooth::lines(&self.json("POST", "/api/smoothness", Some(json!({"seconds": u("seconds", 10)?}))).await?)),
             "video_info" => Out::Text(serde_json::to_string_pretty(&self.json("GET", "/api/video", None).await?)?),
             "diagnostics" => Out::Text(self.c.call("GET", &format!("/api/diagnostics?lines={}", u("lines", 40)?.min(500)), None).await?.text()),
             "block_agents" => {
@@ -575,11 +601,11 @@ mod tests {
     #[test]
     fn tool_schemas_are_valid() {
         let t = super::tools();
-        assert_eq!(t.len(), 40);
+        assert_eq!(t.len(), 45);
         let mut names: Vec<&str> = t.iter().map(|x| x["name"].as_str().unwrap()).collect();
         names.sort();
         names.dedup();
-        assert_eq!(names.len(), 40);
+        assert_eq!(names.len(), 45);
         assert!(t.iter().all(|x| x["inputSchema"]["type"] == "object"));
         // the lists name real tools, and nothing that presses is called read-only
         assert!(super::LOOKS.iter().chain(super::HARMLESS).all(|n| names.contains(n)));

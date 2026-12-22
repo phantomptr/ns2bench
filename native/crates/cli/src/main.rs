@@ -2,6 +2,7 @@
 //! API and MCP tools can do (see, drive, navigate, test, record, configure, debug).
 //! Commands other than `serve`, `mcp`, `devices` and `board-install` talk to a running
 //! engine (the app or `ns2bench serve`), so whoever watches the UI sees every action.
+mod dev;
 mod sd;
 use clap::{Parser, Subcommand, ValueEnum};
 use ns2bench_core::client::{query, Client};
@@ -217,8 +218,17 @@ enum Cmd {
         #[arg(long)]
         regex: bool,
     },
-    /// List known routes and screens
+    /// List known routes, screens and remembered places
     Routes,
+    /// Remember the screen that is showing (and the way to it from HOME) under a name; `navigate NAME` goes there
+    Remember { name: String },
+    /// List macros, or play one: `macro ID`
+    Macro {
+        id: Option<String>,
+        /// how many times
+        #[arg(long)]
+        repeat: Option<u64>,
+    },
 
     // ------------------------------------------------------------ test and record
     /// Run test files; reports go to ~/.ns2bench/reports
@@ -258,6 +268,15 @@ enum Cmd {
     },
     /// List saved test reports
     Reports,
+    /// Compare two results of a test: which steps and which pictures are different
+    Compare { before: String, after: String },
+    /// Measure the game's frame rate and stutters from the picture (something has to move)
+    Smoothness {
+        #[arg(long, default_value_t = 10)]
+        seconds: u64,
+    },
+    /// Homebrew loop: whenever FILE changes, send it with your command, then run a test and watch for crashes
+    Dev(dev::Args),
 
     // ------------------------------------------------------------ configure
     /// Console-facing USB device of a Linux board: standard (controller + keyboard + mouse) or pro (Pro Controller)
@@ -414,6 +433,20 @@ async fn run(cli: Cli) -> Res<ExitCode> {
     let raw = cli.json;
     let ok = |v: &Value| if raw { pretty(v) } else { println!("ok") };
     match cli.cmd {
+        Cmd::Dev(a) => return dev::run(&c, a).await,
+        Cmd::Remember { name } => { let v = post(&c, "/api/places", json!({"name": name})).await?; if raw { pretty(&v) } else { println!("remembered {}: {} presses from HOME", v["name"], v["presses"]) } }
+        Cmd::Macro { id: None, .. } => {
+            let v = get(&c, "/api/macros").await?;
+            if raw { pretty(&v) } else { for m in v["macros"].as_array().into_iter().flatten() { println!("{}  {} ({} steps)", m["id"].as_str().unwrap_or(""), m["name"].as_str().unwrap_or(""), m["steps"]); } }
+        }
+        Cmd::Macro { id: Some(id), repeat } => { let v = post(&c, "/api/macros/play", json!({"id": id, "repeat": repeat.map(|n| n.max(1))})).await?; if raw { pretty(&v) } else { println!("{} after {} s", if v["stopped"] == true { "stopped" } else { "played" }, v["seconds"]) } }
+        Cmd::Compare { before, after } => {
+            let v = get(&c, &format!("/api/compare{}", query(&[("a", before), ("b", after)]))).await?;
+            if raw { pretty(&v) } else { println!("{}", ns2bench_core::compare::lines(&v)) }
+            // (for scripts: like diff, 1 means different)
+            return Ok(ExitCode::from(u8::from(v["same"] != true)));
+        }
+        Cmd::Smoothness { seconds } => { let v = post(&c, "/api/smoothness", json!({"seconds": seconds})).await?; if raw { pretty(&v) } else { println!("{}", ns2bench_core::smooth::lines(&v)) } }
         Cmd::Sd(action) => sd::run(action, raw).map_err(|e| format!("{e:#}"))?,
         Cmd::Serve { host, port, safe } => {
             if safe {

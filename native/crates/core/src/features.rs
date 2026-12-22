@@ -35,6 +35,7 @@ pub fn start(b: Arc<crate::Bench>) {
     tokio::spawn(crate::shared_net::watch(b.clone()));
     tokio::spawn(keep_awake(b.clone()));
     tokio::spawn(agent_holds(b.clone()));
+    tokio::spawn(crate::schedule::watch(b.clone()));
     tokio::spawn(watch_controller(b));
 }
 
@@ -197,7 +198,11 @@ async fn watch_power(b: Arc<crate::Bench>, c: Arc<crate::console::Console>) {
             *c.power.lock().unwrap() = (state, now);
             match (current, state) {
                 (_, "asleep") => b.logs.add("bench", format!("{}: asleep (no picture from the console)", c.name())),
-                ("asleep", "on") => b.logs.add("bench", format!("{}: awake", c.name())),
+                ("asleep", "on") => {
+                    b.logs.add("bench", format!("{}: awake", c.name()));
+                    // (it can wake on another screen than the one it slept on)
+                    if b.controller_console().is_some_and(|x| x.id == c.id) { b.hub.trail.lock().unwrap().lost(); }
+                }
                 _ => {}
             }
         }
@@ -661,7 +666,7 @@ async fn post_prefs(h: HeaderMap, Json(v): Json<Value>) -> R<Json<Value>> {
     // Changes only, merged into what is saved: {"ns2bench.key": "value" | null (remove)}.
     // Two open windows then don't undo each other's choices.
     let change = v.as_object().ok_or_else(|| bad("preferences must be an object"))?;
-    let ok = change.iter().all(|(k, x)| k.starts_with("ns2bench.") && k.len() <= 80 && (x.is_null() || x.as_str().is_some_and(|x| x.len() <= 2000)));
+    let ok = change.iter().all(|(k, x)| k.starts_with("ns2bench.") && k.len() <= 80 && (x.is_null() || x.as_str().is_some_and(|x| x.len() <= 8000)));
     if !ok {
         return Err(bad("preferences are short \"ns2bench.*\" text values (null removes one)"));
     }
@@ -683,7 +688,7 @@ static PREFS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 /// Who presses for this request. The person's own tests and probes have a place of their own
 /// ("test"): the page keeps sending what the person holds, which would undo their presses, and
 /// neither Block agents nor an agent letting go is about them.
-fn person_or_agent(b: &S, source: String) -> R<String> {
+pub(crate) fn person_or_agent(b: &S, source: String) -> R<String> {
     if source == "ui" { return Ok("test".into()); }
     not_manual_only(b)?;
     Ok(source)
@@ -742,7 +747,8 @@ async fn get_routes(State(b): State<S>) -> Json<Value> {
 
 async fn post_navigate(State(b): State<S>, h: HeaderMap, Json(v): Json<Value>) -> R<Json<Value>> {
     let who = source_of(&h, &v);
-    let r = b.navigate(v["route"].as_str().unwrap_or(""), &who).await?;
+    let press_as = person_or_agent(&b, who.clone())?;
+    let r = b.navigate(v["route"].as_str().unwrap_or(""), &press_as).await?;
     if r["arrived"] == true { b.agent_did(&who, json!({"navigate": v["route"]})); }
     Ok(Json(r))
 }
@@ -816,7 +822,9 @@ async fn post_clip(State(b): State<S>, h: HeaderMap, Json(v): Json<Value>) -> R<
     let label = crate::testrun::slug(v["label"].as_str().unwrap_or("clip"));
     let c = b.target()?;
     let label = if b.list().len() > 1 { format!("{}-{label}", c.id) } else { label };
-    let (path, span) = c.dvr.save(args::num(&v, "seconds")?, None, &label, Some(&c.audio)).await.map_err(unavailable)?;
+    // {"buttons": true}: with what was pressed drawn under the picture
+    let pads = (v["buttons"] == true).then(|| b.hub.pads());
+    let (path, span) = c.dvr.save(args::num(&v, "seconds")?, None, &label, Some(&c.audio), pads).await.map_err(unavailable)?;
     b.logs.notify("bench", "info", "Clip saved", format!("clip saved ({span} s): {}", path.display()));
     let name = path.file_name().unwrap().to_string_lossy().to_string();
     Ok(Json(json!({"path": path, "seconds": span, "url": format!("/clips/{name}")})))

@@ -30,6 +30,7 @@ dialog.addEventListener('keydown', (e) => e.stopPropagation());
 async function showTab(tab) {
   dialog.querySelectorAll('[data-tab]').forEach((t) => t.setAttribute('aria-pressed', String(t.dataset.tab === tab)));
   dialog.querySelectorAll('[data-pane]').forEach((p) => { p.hidden = p.dataset.pane !== tab; });
+  document.dispatchEvent(new CustomEvent('ns2bench:pane', { detail: tab }));
   if (tab === 'network') await network();
   if (tab === 'consoles') await consolesPaneRetrying();
   // Opening Updates looks again (at most every 10 minutes), instead of showing an old answer.

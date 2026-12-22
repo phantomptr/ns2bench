@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en" data-theme="oled">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="color-scheme" content="dark">
+<meta name="mobile-web-app-capable" content="yes">
+<title>NS2Bench</title>
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/joycon.css">
+<link rel="stylesheet" href="/static/phone.css">
+</head>
+<body class="phone">
+<div class="ph-bar" id="ph-bar">
+  <span class="ph-state" id="ph-state" role="status">Connecting…</span>
+  <button type="button" id="ph-sound" aria-pressed="false">Sound</button>
+  <select id="ph-macros" aria-label="Macros" hidden></select>
+  <button type="button" id="ph-stop" hidden>Stop</button>
+  <button type="button" id="ph-wake" hidden>Wake</button>
+</div>
+<div class="console" id="console">
+  <div class="joycon left" id="joy-left" aria-label="Left Joy-Con"></div>
+  <div class="screen" id="screen"><img id="video" alt="Live console video" draggable="false"></div>
+  <div class="joycon right" id="joy-right" aria-label="Right Joy-Con"></div>
+</div>
+<div class="toasts" id="toasts" popover="manual" aria-live="polite"></div>
+<script type="module" src="/static/phone.js"></script>
+</body>
+</html>
