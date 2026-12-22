@@ -19,7 +19,7 @@ zune-jpeg = "0.5"
 mime_guess.workspace = true
 rand.workspace = true
 # the link to the phone view, as a code to scan
-qrcode = { version = "0.14", default-features = false, features = ["svg"] }
+qrcode = { version = "0.15", default-features = false, features = ["svg"] }
 regex.workspace = true
 rust-embed.workspace = true
 serde.workspace = true
