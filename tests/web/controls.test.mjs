@@ -1,6 +1,6 @@
 // Keys and buttons of one's own, turbo, macros, the phone view, picture checks, comparing results,
 // the plan and places: the real engine and page with a make-believe Bridge that notes every press.
-import { test, before, after } from 'node:test';
+import { test, before, after, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, execFile } from 'node:child_process';
 import { createServer } from 'node:net';
@@ -44,6 +44,8 @@ before(async () => {
   await until(async () => { const h = await (await fetch(`${BASE}/api/health`)).json(); return h.video && h.input; }, 40000, 'the engine');
   browser = await chromium.launch();
 }, { timeout: 90000 });
+// (a page a failed test left open would go on holding what it held)
+afterEach(async () => { await post('/api/test/stop', {}).catch(() => {}); for (const c of browser?.contexts() ?? []) await c.close(); });
 after(async () => { await browser?.close(); engine?.kill(); bridge?.close(); if (home) rmSync(home, { recursive: true, force: true, maxRetries: 5 }); setTimeout(() => process.exit(), 500).unref(); });
 
 async function open(opts = {}) {
@@ -189,7 +191,7 @@ test('a macro: recorded, given a key, played, repeated until stopped, deleted', 
   await drive(p);
   await p.keyboard.press('F6', { delay: 60 });
   await until(() => downs.length >= 5, 8000, 'three rounds');
-  assert.match(await p.textContent('#run-text'), /Playing: Jump twice/);
+  await p.waitForFunction(() => /Playing: Jump twice/.test(document.querySelector('#run-text').textContent), null, { timeout: 5000 });
   await sleep(300);
   await p.focus('#screen');
   await p.keyboard.press('F6', { delay: 60 });

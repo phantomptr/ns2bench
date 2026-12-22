@@ -118,9 +118,10 @@ export function nowPlaying(test) { playing = test?.macro ? test : null; }
 async function playMacro(id) {
   if (playing) {
     const same = playing.id === id;
-    await api('/api/test/stop', {});
-    if (same) return;
-    await new Promise((r) => setTimeout(r, 250));
+    // (what the page knows can be a second old: when nothing played any more, this press starts it)
+    const { running } = await api('/api/test/stop', {});
+    if (same && running) return;
+    if (running) await new Promise((r) => setTimeout(r, 250));
   }
   playing = { id };
   try { await api('/api/macros/play', { id }); } finally { playing = null; }

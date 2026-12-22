@@ -167,7 +167,8 @@ function modePick(s, target) {
     : [`${t('%1 needs “%2”.').replace('%1', () => target.name).replace('%2', () => wantName)} `,
       button(t('Use %1').replace('%1', () => wantName), () => $(`#seg-usb [data-v="${want}"]`)?.click(), 'link')]));
 }
-$('#btn-letgo').onclick = () => post('/api/release', {}).then(() => toast(t('Let go of everything.'), 'ok')).catch(failed);
+// (the page first: what stays down here would be pressed again a second later)
+$('#btn-letgo').onclick = () => { document.dispatchEvent(new CustomEvent('ns2bench:letgo')); return post('/api/release', {}).then(() => toast(t('Let go of everything.'), 'ok')).catch(failed); };
 $('#btn-check').onclick = () => {
   document.dispatchEvent(new CustomEvent('ns2bench:settings', { detail: 'help' }));
   setTimeout(() => $('#help-doctor')?.click(), 300);

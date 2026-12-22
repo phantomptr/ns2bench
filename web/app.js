@@ -295,6 +295,7 @@ screenEl.addEventListener('keyup', (e) => {
 screenEl.addEventListener('blur', () => { held.clear(); letGo(); releaseMouse(); });
 document.addEventListener('keydown', (e) => { if (e.code === 'Escape' && grabbed) { e.preventDefault(); releaseMouse(); } }, true);
 window.addEventListener('blur', releaseAll);
+document.addEventListener('ns2bench:letgo', releaseAll);
 document.addEventListener('visibilitychange', () => { if (document.hidden) releaseAll(); });
 
 // Capturing the mouse for play: the browser's pointer lock, or in the desktop app (whose macOS web
