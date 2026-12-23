@@ -197,6 +197,7 @@ ns2bench test examples/tests/settings-smoke.json
 ns2bench clip --seconds 20                   # also: screenshot, bundle, diagnostics
 ns2bench macro jump-twice                    # play a macro; without a name: list them
 ns2bench dev app.nro --send "nxlink {}"      # homebrew: send it after each build, watch for errors
+                                             # --netloader: open NetLoader in hbmenu first
 ns2bench sd snapshot /Volumes/SD ~/Backups   # an SD card in the computer; also: sd copy, sd clean
 ns2bench logs --follow --level warn          # problems only; also: events, doctor --probe
 ns2bench input --backend serial --serial-port /dev/ttyACM0 --baud 921600

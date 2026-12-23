@@ -114,6 +114,17 @@ impl Bench {
             return Err(crate::places::unknown(route, &known));
         };
         self.logs.add("bench", format!("{source}: navigate {route}"));
+        // A route with "from" starts on that screen only: anywhere else its buttons would do something else.
+        if let Some(from) = r["from"].as_str() {
+            let w = self.where_().await?;
+            let screens = Self::screens_of(&w);
+            if r["expect"].as_str().is_some_and(|e| screens.iter().any(|s| s == e)) {
+                return Ok(json!({"route": route, "arrived": true, "screens": screens, "text": w["text"], "note": r["note"]}));
+            }
+            if !screens.iter().any(|s| s == from) {
+                bail!("{route} starts from {from}, which isn't on screen, so nothing was pressed. {}", r["note"].as_str().unwrap_or(""));
+            }
+        }
         let mut steps: Vec<Value> = r["steps"].as_array().cloned().unwrap_or_default();
         while steps.first().is_some_and(|s| s.get("ensure").is_some()) {
             let s = steps.remove(0);
@@ -146,6 +157,38 @@ impl Bench {
                 return Ok(json!({"route": route, "arrived": ok, "screens": screens, "text": w["text"], "note": r["note"]}));
             }
             tokio::time::sleep(Duration::from_millis(500)).await;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn bench() -> std::sync::Arc<Bench> {
+        Bench::new(crate::Config::from_raw(None, json!({"input": {"backend": "none"}, "video": {"backend": "none"}})))
+    }
+    fn lines(text: &[&str]) -> Vec<Line> {
+        text.iter().map(|t| serde_json::from_value(json!({"text": t, "box": [0.0, 0.0, 0.1, 0.1]})).unwrap()).collect()
+    }
+    /// What tesseract really read on a Switch 2 with hbmenu 3.6.1 (2026-12-23), mistakes included.
+    #[tokio::test]
+    async fn knows_hbmenu_from_netloader() {
+        let b = bench();
+        *b.target().unwrap().profile.lock().unwrap() = serde_json::from_str(BUILTIN_PROFILES[0].1).unwrap();
+        let list = lines(&["hbmenu v3.", "SF 84% BF 42°C", "ounce-hbloader", "% OunceShell", "@upnstar", "Orheme Menu", "@)NetLoader", "®)Back", "@aunch", "sdmc:/switch"]);
+        assert_eq!(b.classify(&list), ["hbmenu"]);
+        let waiting = lines(&["hbmenu v3.", "12:43:04", "84% BF 41°C", "ounce-hbloader", "NetLoader", "Waiting for nxlink to connect...", "IP Addr: 192.168.86.251, Port: 28280", "sdmc:/switch"]);
+        assert_eq!(b.classify(&waiting), ["netloader"]);
+        // a file being received: neither, so nothing is pressed
+        assert!(b.classify(&lines(&["hbmenu v3.", "ounce-hbloader", "NetLoader", "Transferring...", "sdmc:/switch"])).is_empty());
+    }
+    #[test]
+    fn routes_name_screens_that_exist() {
+        for (name, text) in BUILTIN_PROFILES {
+            let p: Value = serde_json::from_str(text).unwrap();
+            for (route, r) in p["routes"].as_object().unwrap() {
+                for s in [&r["expect"], &r["from"]].into_iter().filter_map(|v| v.as_str()) { assert!(p["screens"].get(s).is_some(), "{name}: {route}: {s}"); }
+            }
         }
     }
 }

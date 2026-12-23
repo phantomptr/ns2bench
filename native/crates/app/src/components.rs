@@ -406,7 +406,10 @@ async fn netd_install() -> Result<Value> {
             let (ok, err) = output(Command::new("pkexec").args(["/bin/sh", "-c", script, "sh"]).arg(&dl).arg(&unit_file).arg(&bin_sha).arg(&unit_sha));
             ensure!(ok, "Could not install the service (an administrator password is needed): {err}");
         }
-        Ok(json!({ "message": format!("Network helper {VERSION} installed and started.{note}"), "status": netd_status() }))
+        let firewall = std::fs::read(&config).ok().and_then(|d| serde_json::from_slice::<Value>(&d).ok())
+            .and_then(|v| ns2bench_core::shared_net::firewall_commands(&v["network"]))
+            .map(|c| format!(" This computer's firewall (ufw) is on. To let the consoles reach the helper, run in a terminal: {c}")).unwrap_or_default();
+        Ok(json!({ "message": format!("Network helper {VERSION} installed and started.{note}{firewall}"), "status": netd_status() }))
     }).await?
 }
 

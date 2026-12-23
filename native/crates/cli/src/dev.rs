@@ -18,6 +18,9 @@ pub struct Args {
     /// the command stays open after sending (like nxlink -s, which prints what the app says)
     #[arg(long)]
     stays: bool,
+    /// open NetLoader in hbmenu before each send (hbmenu has to be on screen)
+    #[arg(long)]
+    netloader: bool,
     /// test to run after sending: a JSON file or the id of a saved test
     #[arg(long)]
     test: Option<String>,
@@ -69,6 +72,10 @@ impl Drop for Sender {
 /// One round; Ok(false): something failed, and it was said.
 async fn round(c: &Client, a: &Args, file: &Path) -> Res<bool> {
     let before = crashes(c).await?;
+    if a.netloader {
+        let r = post(c, "/api/navigate", json!({"route": "netloader", "source": "cli"})).await?;
+        if r["arrived"] != true { println!("FAIL NetLoader didn't open; nothing was sent"); return Ok(false); }
+    }
     let line = a.send.replace("{}", &quoted(file));
     println!("sending: {line}");
     #[cfg(windows)]

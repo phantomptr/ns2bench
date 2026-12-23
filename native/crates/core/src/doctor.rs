@@ -168,7 +168,8 @@ pub async fn run(b: &Bench, probe: Option<&str>) -> Value {
             let missing: Vec<String> = consoles.iter().filter(|(n, ip)| ip.is_some() && !seen.contains(&format!("{n} ({})", ip.as_deref().unwrap_or("")))).map(|(n, _)| n.clone()).collect();
             let no_ip: Vec<String> = consoles.iter().filter(|(_, ip)| ip.is_none()).map(|(n, _)| n.clone()).collect();
             let (state, detail, fix) = if !missing.is_empty() {
-                ("warn", format!("not seen on the network yet: {}", missing.join(", ")), "Check that console's network settings: its DNS must be this computer's address (Settings → Network shows it). It shows up once it looks a name up.".to_string())
+                ("warn", format!("not seen on the network yet: {}", missing.join(", ")), "Check that console's network settings: its DNS must be this computer's address (Settings → Network shows it). It shows up once it looks a name up.".to_string()
+                    + &crate::shared_net::firewall_commands(&crate::shared_net::network_settings(b)).map(|c| format!(" This computer's firewall (ufw) is on; if it blocks the console, this lets it in: {c}")).unwrap_or_default())
             } else if seen.is_empty() {
                 ("warn", "no console address set".to_string(), "Give each console its network address in Settings → Consoles.".to_string())
             } else {

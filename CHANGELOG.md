@@ -6,6 +6,14 @@ What's new in NS2Bench, written for humans.
 
 ## Unreleased
 
+**Homebrew**
+
+- **NetLoader opens by itself.** With hbmenu on screen, `ns2bench navigate netloader` opens NetLoader and checks that it is waiting. `ns2bench dev --netloader` does it before each send. If hbmenu isn't on screen, nothing is pressed or sent. Switch 2 only for now.
+
+**Network helper on Linux**
+
+- **Ubuntu's firewall can block the consoles** from the network helper on a shared home network. Installing the helper and `ns2bench doctor` now say so, with the commands that let only your consoles in.
+
 ## 0.0.43
 
 This release is about Linux: NS2Bench was gone through on Ubuntu 26.04, and what didn't work there was fixed.

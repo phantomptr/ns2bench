@@ -70,6 +70,7 @@ Install the app from the [latest release](https://github.com/phantomptr/ns2bench
 - Optional: `sudo apt install tesseract-ocr` for on-screen text reading. NS2Bench finds it by itself.
 - **OBS:** on Linux only one program can have a capture card open. Close OBS before you start NS2Bench, and the other way round.
 - **The offline console network** needs IP forwarding off, and Docker, virtual machines and VPNs turn it on. On such a computer run the network helper on a Linux board or another PC. Picture, sound and controller work either way.
+- **Firewall:** with Ubuntu's firewall (`ufw`) on, the consoles can't reach the network helper until you allow them. For a console on your home network, `ns2bench doctor` shows the commands.
 - Serial ports show up as `/dev/ttyACM0` (Pico) or `/dev/ttyUSB0` (most adapters).
 
 ## The capture card (every setup)

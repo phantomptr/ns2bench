@@ -45,6 +45,18 @@
     "Executing payload"
    ]
   },
+  "hbmenu": {
+   "all": [
+    "hbmenu v",
+    "hbloader",
+    "heme Menu"
+   ]
+  },
+  "netloader": {
+   "any": [
+    "Waiting for nxlink"
+   ]
+  },
   "no_signal": {
    "any": [
     "No Signal"
@@ -420,6 +432,29 @@
    ],
    "expect": null,
    "note": "Stands in for the C button, which the emulated USB controller does not have."
+  },
+  "netloader": {
+   "from": "hbmenu",
+   "steps": [
+    {
+     "press": [
+      "LSTICK"
+     ]
+    },
+    {
+     "wait_ms": 1000
+    },
+    {
+     "press": [
+      "Y"
+     ]
+    },
+    {
+     "wait_ms": 1500
+    }
+   ],
+   "expect": "netloader",
+   "note": "Homebrew: from hbmenu's list of apps to NetLoader, waiting for nxlink. Open hbmenu yourself first."
   }
  }
 }

@@ -240,7 +240,7 @@ Steps: `press/hold/release/stick/key/type/mouse/click/wait_ms`, `navigate`, `ens
 ns2bench dev build/app.nro --send "nxlink {}" --test boots.json
 ```
 
-Watches the file. Each time your build has finished writing it, NS2Bench runs your `--send` command (`{}` is the file) and lets it finish, waits `--settle` seconds (8), runs the test, and says whether it passed and whether the console showed an error screen. Without `--test` it only watches for errors. A sender that stays open, like `nxlink -s`, needs `--stays`. `--once` does one round and exits with 1 if something failed, for scripts. NS2Bench itself never connects to the console's loader; only your command does.
+Watches the file. Each time your build has finished writing it, NS2Bench runs your `--send` command (`{}` is the file) and lets it finish, waits `--settle` seconds (8), runs the test, and says whether it passed and whether the console showed an error screen. Without `--test` it only watches for errors. A sender that stays open, like `nxlink -s`, needs `--stays`. `--once` does one round and exits with 1 if something failed, for scripts. With `--netloader`, NS2Bench opens hbmenu's NetLoader before each send. hbmenu's list of apps has to be on screen (NetLoader already waiting is fine too); anywhere else it presses nothing, sends nothing and says so, so close your app before the next build. `ns2bench navigate netloader` does the same step alone. Switch 2 profile only for now, and it reads hbmenu in English. NS2Bench itself never connects to the console's loader; only your command does.
 
 ## Recorder and doctor
 

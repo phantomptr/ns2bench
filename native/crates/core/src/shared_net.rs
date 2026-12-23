@@ -58,6 +58,24 @@ pub fn network_settings(b: &crate::Bench) -> Value {
     config_doc(b).map(|v| v["network"].clone()).filter(|v| !v.is_null()).unwrap_or_else(|| b.cfg.raw["network"].clone())
 }
 
+/// Ubuntu's firewall (ufw) is on: the commands that let the consoles, and only them, reach the
+/// helper. Whether they were run can't be seen without root; running them again changes nothing.
+pub fn firewall_commands(net: &Value) -> Option<String> {
+    let conf = std::fs::read_to_string("/etc/ufw/ufw.conf").ok().filter(|_| cfg!(target_os = "linux"))?;
+    ufw_on(&conf).then(|| ufw_commands(net)).flatten()
+}
+
+fn ufw_on(conf: &str) -> bool { conf.lines().any(|l| l.trim().eq_ignore_ascii_case("ENABLED=yes")) }
+
+fn ufw_commands(net: &Value) -> Option<String> {
+    // (only real addresses: this is text for someone's root shell)
+    let ip = |v: &Value| v.as_str()?.parse::<Ipv4Addr>().ok();
+    let here = ip(&net["address"])?;
+    let all: Vec<String> = net["consoles"].as_array()?.iter().filter_map(ip).flat_map(|c| [("udp", 53), ("tcp", 80)]
+        .map(|(proto, port)| format!("sudo ufw allow proto {proto} from {c} to {here} port {port}"))).collect();
+    (!all.is_empty()).then(|| all.join(" && "))
+}
+
 /// macOS: "en10" -> "Belkin USB-C LAN" (networksetup's hardware port names).
 #[cfg(unix)]
 fn friendly_names() -> std::collections::HashMap<String, String> {
@@ -364,6 +382,13 @@ mod tests {
         let m = parse_hardware_ports("\nHardware Port: Wi-Fi\nDevice: en0\nEthernet Address: f4:d4\n\nHardware Port: Belkin USB-C LAN\nDevice: en10\nEthernet Address: 58:ef\n");
         assert_eq!(m.get("en10").map(String::as_str), Some("Belkin USB-C LAN"));
         assert_eq!(m.get("en0").map(String::as_str), Some("Wi-Fi"));
+    }
+    #[test]
+    fn firewall_lets_only_the_consoles_in() {
+        let net = json!({"address": "192.168.1.5", "consoles": ["192.168.1.61", "x; reboot"]});
+        assert_eq!(ufw_commands(&net).unwrap(), "sudo ufw allow proto udp from 192.168.1.61 to 192.168.1.5 port 53 && sudo ufw allow proto tcp from 192.168.1.61 to 192.168.1.5 port 80");
+        assert_eq!(ufw_commands(&json!({"address": "192.168.1.5"})), None);
+        assert!(ufw_on("# comment\nENABLED=yes\n") && !ufw_on("#ENABLED=yes\nENABLED=no\n"));
     }
     #[test]
     fn leak_watch_states() {
