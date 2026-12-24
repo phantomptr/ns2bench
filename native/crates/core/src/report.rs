@@ -126,6 +126,13 @@ pub fn trace(step: impl AsRef<str>) {
     }
 }
 
+/// Being asked to end counts as closing normally from that moment on (Linux AppImage; call it
+/// just before listening for the request with `asked_to_end`).
+#[cfg(target_os = "linux")]
+pub fn end_quietly_when_asked() {
+    if let Some(t) = TRACE.lock().unwrap().as_ref() { crate::sysenv::end_quietly_when_asked(&t.marker); }
+}
+
 /// The program is closing normally.
 pub fn clean_exit() {
     if let Some(t) = TRACE.lock().unwrap().take() {

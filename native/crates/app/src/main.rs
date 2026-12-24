@@ -291,6 +291,8 @@ fn main() {
             // does, letting go of the console first, instead of being cut off mid-way.
             #[cfg(unix)]
             {
+                #[cfg(target_os = "linux")]
+                ns2bench_core::report::end_quietly_when_asked();
                 let handle = app.handle().clone();
                 tauri::async_runtime::spawn(async move {
                     ns2bench_core::sysenv::asked_to_end().await;

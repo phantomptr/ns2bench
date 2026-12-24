@@ -14,6 +14,10 @@ What's new in NS2Bench, written for humans.
 
 - **Ubuntu's firewall can block the consoles** from the network helper on a shared home network. Installing the helper and `ns2bench doctor` now say so, with the commands that let only your consoles in.
 
+**The app on Linux**
+
+- **Logging out while NS2Bench is open is no longer taken for a crash.** The AppImage said "ended unexpectedly" at its next start.
+
 ## 0.0.43
 
 This release is about Linux: NS2Bench was gone through on Ubuntu 26.04, and what didn't work there was fixed.
