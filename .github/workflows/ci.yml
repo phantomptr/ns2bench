@@ -148,5 +148,5 @@ jobs:
           npx playwright install --with-deps chromium
       - name: UI tests
         shell: bash
-        # (reading text keeps a Linux machine busy: one file at a time there)
-        run: node --test ${{ runner.os == 'Linux' && '--test-concurrency=1' || '' }} tests/web/*.test.mjs
+        # (reading text keeps a Linux or Mac machine busy: one file at a time there)
+        run: node --test ${{ runner.os != 'Windows' && '--test-concurrency=1' || '' }} tests/web/*.test.mjs

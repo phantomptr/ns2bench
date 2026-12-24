@@ -63,6 +63,18 @@ async function page(opts = {}) {
   return { p, errors, ctx };
 }
 
+/** Drag one console tile onto another. Now and then the browser the tests drive starts a drag and never ends
+ *  it (1 in about 1300, and no mouse event reaches the page after that): only then, reload and drag again. */
+async function dragTile(p, from, to) {
+  for (let i = 0; i < 3; i++) {
+    if (i) { await p.reload(); await p.waitForSelector('.console-tile >> nth=1'); }
+    await p.evaluate(() => { window.dropped = false; document.addEventListener('drop', () => { window.dropped = true; }, { capture: true, once: true }); });
+    await p.dragAndDrop(`.console-tile >> nth=${from}`, `.console-tile >> nth=${to}`);
+    if (await p.waitForFunction(() => window.dropped, null, { timeout: 3000 }).then(() => true, () => false)) return;
+  }
+  throw new Error('no drop reached the page');
+}
+
 test('page loads without errors and video goes live', async () => {
   const { p, errors, ctx } = await page();
   await p.waitForFunction(() => document.querySelector('#pill-video')?.classList.contains('ok'), null, { timeout: 20000 });
@@ -487,11 +499,11 @@ test('several consoles: add one, switch the view, input only goes where the cont
   await p.waitForSelector('.console-thumb[data-console]');
   // drag the first console onto the second: it lands after it; and back again
   const order = async () => (await (await fetch(`${BASE}/api/consoles`)).json()).consoles.map((c) => c.id);
-  await p.dragAndDrop('.console-tile >> nth=0', '.console-tile >> nth=1');
+  await dragTile(p, 0, 1);
   await waitFor(async () => (await order()).join() === [second.id, first.id].join());
   // (the page too, before the tiles are taken by their place again)
   await p.waitForFunction((id) => document.querySelector('.console-tile').dataset.console === id, second.id);
-  await p.dragAndDrop('.console-tile >> nth=1', '.console-tile >> nth=0');
+  await dragTile(p, 1, 0);
   await waitFor(async () => (await order()).join() === [first.id, second.id].join());
   // back to one console
   await p.click('.console-thumb[data-console] >> nth=0');
