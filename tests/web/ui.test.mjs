@@ -843,6 +843,8 @@ test('the test editor loses nothing: typos, Esc, pauses, waits; large text fits 
   await p.fill('#test-steps li >> nth=1 >> .lib-wait input', '0.4');
   // Esc again and again: the browser gives up asking, the editor does not
   for (let i = 0; i < 9; i++) { await p.keyboard.press('Escape'); await p.waitForTimeout(60); }
+  // (closed by the browser, the editor comes straight back and takes the question with it: let that end first)
+  await p.waitForTimeout(400);
   if (await p.isVisible('#confirm')) await p.click('#confirm-cancel');
   assert.equal(await p.isVisible('[data-view="edit"]'), true, 'the editor is still there');
   await p.click('#test-save');
