@@ -27,6 +27,23 @@ fn strings(v: &Value) -> Vec<String> {
 /// Said when a menu wasn't recognised: the likeliest reason nobody thinks of.
 const ENGLISH: &str = "(Menu routes read the screen: they need the console's language set to English)";
 
+/// The real words of a reading: icons are read as a few letters that differ from one time to the next.
+fn words(lines: &[Line]) -> String {
+    let text = ocr::join(lines, " ").to_lowercase();
+    text.split(|c: char| !c.is_alphanumeric()).filter(|w| w.chars().count() > 3).collect::<Vec<_>>().join(" ")
+}
+
+/// The direction that undoes one step of `way`.
+fn opposite(way: &str) -> &str {
+    match way {
+        "LEFT" => "RIGHT",
+        "RIGHT" => "LEFT",
+        "UP" => "DOWN",
+        "DOWN" => "UP",
+        other => other,
+    }
+}
+
 impl Bench {
     pub async fn read_screen(&self, region: Option<[f64; 4]>, fast: bool) -> Result<Vec<Line>> {
         let c = self.target()?;
@@ -81,17 +98,35 @@ impl Bench {
         bail!("could not reach {screen}: it was not recognised on screen. {ENGLISH}")
     }
 
-    /// Press `move` until OCR in `region` shows the `select` label.
+    /// Press `move` until OCR in `region` shows the `select` label. The picture can come late, so a
+    /// label only counts if it is still there a moment later; if it was passed already, go back.
     async fn select(&self, step: &Value, source: &str) -> Result<()> {
         let target = step["select"].as_str().unwrap_or("");
         let region = ocr::parse_region(&step["region"])?;
-        let mv = step["move"].as_str().unwrap_or("RIGHT").to_string();
+        let mut mv = step["move"].as_str().unwrap_or("RIGHT").to_string();
+        let (mut pace, mut before) = (450, String::new());
         for _ in 0..=crate::args::whole(step, "max")?.unwrap_or(12) {
-            if ocr::matches(&self.read_screen(region, false).await?, target, false).is_some() {
-                return Ok(());
+            let mut lines = self.read_screen(region, false).await?;
+            // (nothing changed since the last press: that picture may still be on its way)
+            for _ in 0..3 {
+                if before.is_empty() || before != words(&lines) {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(400)).await;
+                lines = self.read_screen(region, false).await?;
             }
+            if ocr::matches(&lines, target, false).is_some() {
+                tokio::time::sleep(Duration::from_millis(700)).await;
+                lines = self.read_screen(region, false).await?;
+                if ocr::matches(&lines, target, false).is_some() {
+                    return Ok(());
+                }
+                self.logs.add("bench", format!("{source}: the picture comes late: {target:?} was passed, going back"));
+                (mv, pace) = (opposite(&mv).to_string(), pace + 900);
+            }
+            before = words(&lines);
             self.hub.press(std::slice::from_ref(&mv), 100, source, false).await?;
-            tokio::time::sleep(Duration::from_millis(450)).await;
+            tokio::time::sleep(Duration::from_millis(pace)).await;
         }
         bail!("could not find {target:?} on screen. {ENGLISH}")
     }
@@ -169,6 +204,12 @@ mod tests {
     }
     fn lines(text: &[&str]) -> Vec<Line> {
         text.iter().map(|t| serde_json::from_value(json!({"text": t, "box": [0.0, 0.0, 0.1, 0.1]})).unwrap()).collect()
+    }
+    /// Two readings of one unchanged picture: only the icons were read differently.
+    #[test]
+    fn icons_read_as_letters_are_no_change() {
+        assert_eq!(words(&lines(&["eee ES ee ee eee", "Controllers"])), words(&lines(&["Eee ES ee ee eee", "Controllers"])));
+        assert_ne!(words(&lines(&["Controllers"])), words(&lines(&["System Settings"])));
     }
     /// What tesseract really read on a Switch 2 with hbmenu 3.6.1 (2026-12-23), mistakes included.
     #[tokio::test]
