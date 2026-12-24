@@ -14,6 +14,10 @@ What's new in NS2Bench, written for humans.
 
 - **Ubuntu's firewall can block the consoles** from the network helper on a shared home network. Installing the helper and `ns2bench doctor` now say so, with the commands that let only your consoles in.
 
+**Picture**
+
+- **Less delay with capture cards that only send raw video,** where NS2Bench makes the pictures itself: about 50 ms less on a computer with many cores.
+
 **The app on Linux**
 
 - **Logging out while NS2Bench is open is no longer taken for a crash.** The AppImage said "ended unexpectedly" at its next start.

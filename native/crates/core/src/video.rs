@@ -552,7 +552,11 @@ async fn run_ffmpeg(cfg: &Value, hub: &Arc<FrameHub>) -> Result<()> {
     let mut args: Vec<String> = vec!["-hide_banner".into(), "-loglevel".into(), "error".into(), "-nostdin".into()];
     args.extend(ffmpeg_input_args(cfg));
     args.push("-an".into());
-    if passthrough { args.extend(["-c:v".into(), "copy".into()]); } else { args.extend(["-q:v".into(), q.to_string()]); }
+    if passthrough { args.extend(["-c:v".into(), "copy".into()]); } else {
+        // (several threads on one picture: by default ffmpeg gives each thread a picture of its own
+        // and holds that many back, 50 ms at 60 fps on 20 cores)
+        args.extend(["-q:v".into(), q.to_string(), "-thread_type".into(), "slice".into()]);
+    }
     args.extend(["-f".into(), "mjpeg".into(), "pipe:1".into()]);
     let h264 = match cfg["h264_encoder"].as_str() {
         Some(enc) => {
