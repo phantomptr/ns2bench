@@ -98,6 +98,21 @@ impl Bench {
         bail!("could not reach {screen}: it was not recognised on screen. {ENGLISH}")
     }
 
+    /// Wait until the words in `region` have stood still for a moment. The press before may not be in the
+    /// picture yet: taken for the answer to the next one, it would leave every reading one press behind.
+    async fn settled(&self, region: Option<[f64; 4]>) -> Result<()> {
+        let began = Instant::now();
+        let (mut seen, mut since) = (words(&self.read_screen(region, false).await?), Instant::now());
+        while since.elapsed() < Duration::from_millis(1200) && began.elapsed() < Duration::from_secs(5) {
+            tokio::time::sleep(Duration::from_millis(250)).await;
+            let now = words(&self.read_screen(region, false).await?);
+            if now != seen {
+                (seen, since) = (now, Instant::now());
+            }
+        }
+        Ok(())
+    }
+
     /// Press `move` until OCR in `region` shows the `select` label. The picture can come late, so a
     /// label only counts if it is still there a moment later; if it was passed already, go back.
     async fn select(&self, step: &Value, source: &str) -> Result<()> {
@@ -105,6 +120,7 @@ impl Bench {
         let region = ocr::parse_region(&step["region"])?;
         let mut mv = step["move"].as_str().unwrap_or("RIGHT").to_string();
         let (mut pace, mut before) = (450, String::new());
+        self.settled(region).await?;
         for _ in 0..=crate::args::whole(step, "max")?.unwrap_or(12) {
             let mut lines = self.read_screen(region, false).await?;
             // (nothing changed since the last press: that picture may still be on its way)

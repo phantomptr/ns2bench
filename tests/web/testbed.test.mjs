@@ -42,6 +42,8 @@ if (DIR) {
     const s = await state();
     if (s.picture !== 'live') await testbed('picture', 'live');
     if (s.power !== 'on') await testbed('on');
+    await testbed('picture-late', '0.09');
+    await testbed('dims', '0');
     await until('all is well before the test', healthy);
     await testbed('press', 'home');
     await until('HOME', async () => (await screen()).startsWith('home'));
@@ -136,4 +138,19 @@ test('no picture: a route is refused instead of pressed blindly', { skip, timeou
   await testbed('picture', 'live');
   await until('the picture is back', healthy, 60000);
   await go('controllers', 'controllers');
+});
+
+test('a late picture: the routes still open the right item', { skip, timeout: 200000 }, async () => {
+  await testbed('picture-late', '1');
+  await go('controllers', 'controllers');
+  await go('system_settings', 'settings');
+  await go('home', 'home');
+});
+
+test('a dimmed screen: a route wakes it first and still arrives', { skip, timeout: 200000 }, async () => {
+  for (const [route, where] of [['controllers', 'controllers'], ['system_settings', 'settings'], ['home', 'home']]) {
+    await testbed('dims', '5');
+    await sleep(6000);
+    await go(route, where);
+  }
 });

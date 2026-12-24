@@ -33,8 +33,8 @@ node --test scripts/*.test.mjs
 node --test tests/web/*.test.mjs        # UI end to end (needs: cargo build -p ns2bench, ffmpeg, playwright)
 ```
 
-`tests/web/testbed.test.mjs` runs NS2Bench on a pretend Switch 2 that sleeps, crashes, hangs and loses its
-controller board. It needs the console testbed, a separate project, and is skipped without it, on GitHub too:
+`tests/web/testbed.test.mjs` runs NS2Bench on a pretend Switch 2 that sleeps, crashes, hangs, loses its
+controller board, shows its picture late and dims its screen. It needs the console testbed, a separate project, and is skipped without it, on GitHub too:
 run it on a computer that has it before each release, with `TESTBED_DIR=/path/to/console-testbed` set.
 
 ## Guidelines
