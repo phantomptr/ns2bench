@@ -739,6 +739,7 @@ test('tests & clips: record what is played, save it, run it, stop one, see resul
     await p.click('#test-save');
     await p.waitForSelector('[data-view="tests"]:not([hidden])');
     const mine = p.locator('#lib-tests > li', { hasText: 'My <b>run</b>' });
+    await mine.first().waitFor(); // (the list is shown first, then loaded)
     assert.equal(await mine.count(), 1);
 
     // run it: the console gets the same presses again, with their timing
