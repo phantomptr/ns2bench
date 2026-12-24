@@ -6,6 +6,8 @@ What's new in NS2Bench, written for humans.
 
 ## Unreleased
 
+## 0.0.44
+
 **Homebrew**
 
 - **NetLoader opens by itself.** With hbmenu on screen, `ns2bench navigate netloader` opens NetLoader and checks that it is waiting. `ns2bench dev --netloader` does it before each send. If hbmenu isn't on screen, nothing is pressed or sent. Switch 2 only for now.
