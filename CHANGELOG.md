@@ -6,6 +6,8 @@ What's new in NS2Bench, written for humans.
 
 ## Unreleased
 
+## 0.0.45
+
 **Menus**
 
 - **Routes no longer open the wrong item when the picture comes late,** for example on a busy computer. Before NS2Bench presses A, it now checks that the item is still the chosen one, and goes back if it was passed. It also waits for the picture to stand still before it starts, which makes a route about a second slower.
