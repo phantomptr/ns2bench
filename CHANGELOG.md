@@ -18,6 +18,10 @@ What's new in NS2Bench, written for humans.
 
 - **Less delay with capture cards that only send raw video,** where NS2Bench makes the pictures itself: about 50 ms less on a computer with many cores.
 
+**Keyboard**
+
+- **A quick key press is no longer lost** when the computer is too busy to draw the page at that moment.
+
 **The app on Linux**
 
 - **Logging out while NS2Bench is open is no longer taken for a crash.** The AppImage said "ended unexpectedly" at its next start.

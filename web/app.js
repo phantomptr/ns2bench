@@ -232,7 +232,8 @@ function compose() {
 }
 
 let refused = false;
-function tick(now) {
+/** Send what is held now, if it is not what was sent last: every frame, and at once for each key. */
+function passOn() {
   // (a state that was refused is offered again once input is allowed: a button still held on a
   // gamepad can't be "pressed again" the way a key can)
   if (refused && !inputUnavailable()) { refused = false; lastSent = ''; }
@@ -245,6 +246,10 @@ function tick(now) {
     lastOk = ok ? key : '';
     refused = !ok;
   }
+  return state;
+}
+function tick(now) {
+  const state = passOn();
   if (mouse.dirty && now - mouse.last >= MOUSE_BATCH_MS) {
     if (!send({ t: 'mouse', dx: Math.round(mouse.dx), dy: Math.round(mouse.dy), wheel: mouse.wheel, buttons: mouse.buttons })) {
       mouse.dx = mouse.dy = mouse.wheel = mouse.buttons = 0;
@@ -285,12 +290,14 @@ screenEl.addEventListener('keydown', (e) => {
   e.preventDefault();
   if (inputUnavailable()) { warnInput(); return; }
   held.add(e.code);
+  passOn();                                      // (a short press can be over before the next frame)
 });
 screenEl.addEventListener('keyup', (e) => {
   if (onCard(e)) return;
   e.preventDefault(); held.delete(e.code);
   // macOS sends no keyup for a key let go while Command is down: release them with Command.
   if (e.code === 'MetaLeft' || e.code === 'MetaRight') for (const c of [...held]) if (!/^(Shift|Control|Alt|Meta)/.test(c)) held.delete(c);
+  passOn();
 });
 screenEl.addEventListener('blur', () => { held.clear(); letGo(); releaseMouse(); });
 document.addEventListener('keydown', (e) => { if (e.code === 'Escape' && grabbed) { e.preventDefault(); releaseMouse(); } }, true);

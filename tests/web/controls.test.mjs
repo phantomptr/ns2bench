@@ -127,6 +127,27 @@ test('turbo presses again and again; a button that stays down is let go by the n
   await ctx.close();
 });
 
+test('a short press counts even while the page is too busy to draw', async () => {
+  const { p, ctx } = await open();
+  await settings(p, 'controls');
+  await p.locator('#bind-buttons .bind-row').filter({ has: p.locator('[data-bind="key B"]') }).locator('select').selectOption('toggle');
+  await drive(p);
+  // (a frame only every 700 ms: the key is down and up again in between)
+  await p.evaluate(() => { const raf = window.requestAnimationFrame.bind(window); window.requestAnimationFrame = (f) => setTimeout(() => raf(f), 700); });
+  await sleep(200);
+  await p.keyboard.press('KeyL', { delay: 40 });
+  await until(() => downs.length === 1 && pads.at(-1)[0] === 0, 3000, 'A pressed and let go');
+  assert.deepEqual(downs, [A]);
+  await p.keyboard.press('KeyK', { delay: 40 });
+  await until(() => pads.at(-1)[0] === B, 3000, 'B stays down');
+  await p.keyboard.press('KeyK', { delay: 40 });
+  await until(() => pads.at(-1)[0] === 0, 3000, 'B let go');
+  await settings(p, 'controls');
+  await p.click('#bind-reset'); await p.click('#confirm-ok');
+  await kept((x) => !x['ns2bench.buttonways']);
+  await ctx.close();
+});
+
 test('a gamepad button can be picked without pressing it on the console; what stays down does not come back by itself', async () => {
   const { p, ctx, errors } = await open();
   await p.evaluate(() => { const buttons = Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })); window.pad = (i, on) => { buttons[i].pressed = on; }; navigator.getGamepads = () => [{ buttons, axes: [0, 0, 0, 0] }]; });
