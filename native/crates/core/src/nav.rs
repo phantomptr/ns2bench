@@ -33,6 +33,12 @@ fn words(lines: &[Line]) -> String {
     text.split(|c: char| !c.is_alphanumeric()).filter(|w| w.chars().count() > 3).collect::<Vec<_>>().join(" ")
 }
 
+/// Whether two readings show the same item: one word in common is enough, because a row of icons is read as
+/// other nonsense each time. (Two readings without any word are the same too.)
+fn same(a: &str, b: &str) -> bool {
+    (a.is_empty() && b.is_empty()) || a.split(' ').any(|w| !w.is_empty() && b.split(' ').any(|x| x == w))
+}
+
 /// The direction that undoes one step of `way`.
 fn opposite(way: &str) -> &str {
     match way {
@@ -106,9 +112,10 @@ impl Bench {
         while since.elapsed() < Duration::from_millis(1200) && began.elapsed() < Duration::from_secs(5) {
             tokio::time::sleep(Duration::from_millis(250)).await;
             let now = words(&self.read_screen(region, false).await?);
-            if now != seen {
-                (seen, since) = (now, Instant::now());
+            if !same(&seen, &now) {
+                since = Instant::now();
             }
+            seen = now;
         }
         Ok(())
     }
@@ -125,7 +132,7 @@ impl Bench {
             let mut lines = self.read_screen(region, false).await?;
             // (nothing changed since the last press: that picture may still be on its way)
             for _ in 0..3 {
-                if before.is_empty() || before != words(&lines) {
+                if before.is_empty() || !same(&before, &words(&lines)) {
                     break;
                 }
                 tokio::time::sleep(Duration::from_millis(400)).await;
@@ -226,6 +233,17 @@ mod tests {
     fn icons_read_as_letters_are_no_change() {
         assert_eq!(words(&lines(&["eee ES ee ee eee", "Controllers"])), words(&lines(&["Eee ES ee ee eee", "Controllers"])));
         assert_ne!(words(&lines(&["Controllers"])), words(&lines(&["System Settings"])));
+    }
+    /// Read one after the other from a real Switch 2's resting HOME menu (2026-12-24): only the icons differ.
+    #[test]
+    fn a_row_of_icons_is_no_change() {
+        let online: Vec<String> = ["(Qj) 3d Omagh & Oo", "Bed omogi & oO", "Sued Omega & oO", "SPudd Omega & oO", "Spd did om@ogh & Oo", "jog dd OoOm@ogh & oO", "Budd om ogi & oO"]
+            .iter().map(|icons| words(&lines(&[icons, "Nintendo Switch Online", "Mm OK"]))).collect();
+        assert!(online.windows(2).all(|w| same(&w[0], &w[1])));
+        let chat = words(&lines(&["2 CAE PM HR O", "GameChat", "Mm OK"]));
+        assert!(same(&chat, &words(&lines(&["SOI CME PH RO", "GameChat", "Mm OK"]))));
+        assert!(online.iter().all(|o| !same(o, &chat)), "the next item is a change");
+        assert!(same("", "") && !same("", &chat));
     }
     /// What tesseract really read on a Switch 2 with hbmenu 3.6.1 (2026-12-23), mistakes included.
     #[tokio::test]

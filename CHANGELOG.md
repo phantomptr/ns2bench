@@ -6,6 +6,10 @@ What's new in NS2Bench, written for humans.
 
 ## Unreleased
 
+**Menus**
+
+- **Routes start sooner on a real console.** 0.0.45 could wait about 5 seconds before the first press: it reads a row of icons differently each time, and took that for a moving picture. For the same reason it now notices a late picture better.
+
 ## 0.0.45
 
 **Menus**
