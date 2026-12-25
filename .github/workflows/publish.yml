@@ -57,9 +57,11 @@ jobs:
           node scripts/changelog.mjs notes "$version" > /dev/null
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
+  # The app, and the command line tool and network helper of the same machine: the app holds the tool
+  # anyway. No build cache: one saved by a tag can't be read by any other run, so it never helped.
   app:
     needs: check
-    name: app (${{ matrix.platform }}-${{ matrix.arch }})
+    name: app + CLI (${{ matrix.platform }}-${{ matrix.arch }})
     timeout-minutes: 75
     strategy:
       fail-fast: false
@@ -79,20 +81,16 @@ jobs:
         with: { node-version-file: .node-version }
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with: { targets: "${{ matrix.target }}" }
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            native/target
-          key: app-${{ matrix.target }}-${{ hashFiles('native/Cargo.lock') }}
-          restore-keys: app-${{ matrix.target }}-
       - name: Linux webview packages
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf file
       - name: Build the command line tool for the app bundle
         shell: bash
         run: scripts/app-cli.sh "${{ matrix.target }}"
+      - name: Build the network helper
+        if: runner.os != 'Windows'
+        working-directory: native
+        run: cargo build --locked --release --target "${{ matrix.target }}" -p ns2bench-netd
       - name: Build the desktop app
         shell: bash
         working-directory: native/crates/app
@@ -148,61 +146,19 @@ jobs:
             win)
               f="$(one "$b/nsis" "*_${V}_*-setup.exe")"; cp "$f" "out/$n-setup.exe" ;;
           esac
+          # the tool the app holds (as built, before the app was packed) and the network helper
+          case "${{ matrix.platform }}" in mac) os=macos ;; win) os=windows ;; *) os=linux ;; esac
+          s="$V-$os-${{ matrix.arch }}"; t="${{ matrix.target }}"
+          if [ "$os" = windows ]; then
+            cp "native/crates/app/bin/ns2bench-$t.exe" "out/ns2bench-cli-$s.exe"
+          else
+            cp "native/crates/app/bin/ns2bench-$t" "out/ns2bench-cli-$s"
+            cp "native/target/$t/release/ns2bench-netd" "out/ns2bench-netd-$s"
+          fi
           ls -la out
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: app-${{ matrix.platform }}-${{ matrix.arch }}
-          path: out/*
-          if-no-files-found: error
-
-  cli:
-    needs: check
-    name: CLI + netd (${{ matrix.os_name }}-${{ matrix.arch }})
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { os: macos-26, os_name: macos, arch: arm64, target: aarch64-apple-darwin }
-          - { os: macos-26, os_name: macos, arch: x64, target: x86_64-apple-darwin }
-          - { os: ubuntu-22.04, os_name: linux, arch: x64, target: x86_64-unknown-linux-gnu }
-          - { os: ubuntu-22.04-arm, os_name: linux, arch: arm64, target: aarch64-unknown-linux-gnu }
-          - { os: windows-2025, os_name: windows, arch: x64, target: x86_64-pc-windows-msvc }
-          - { os: windows-11-arm, os_name: windows, arch: arm64, target: aarch64-pc-windows-msvc }
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with: { ref: "${{ env.REF }}" }
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
-        with: { targets: "${{ matrix.target }}" }
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            native/target
-          key: cli-${{ matrix.target }}-${{ hashFiles('native/Cargo.lock') }}
-          restore-keys: cli-${{ matrix.target }}-
-      - name: Build
-        shell: bash
-        working-directory: native
-        run: |
-          cargo build --locked --release --target ${{ matrix.target }} -p ns2bench
-          if [ "$RUNNER_OS" != Windows ]; then cargo build --locked --release --target ${{ matrix.target }} -p ns2bench-netd; fi
-      - name: Collect
-        shell: bash
-        env:
-          V: ${{ needs.check.outputs.version }}
-        run: |
-          set -euo pipefail
-          mkdir -p out
-          r="native/target/${{ matrix.target }}/release"
-          s="$V-${{ matrix.os_name }}-${{ matrix.arch }}"
-          if [ -f "$r/ns2bench.exe" ]; then cp "$r/ns2bench.exe" "out/ns2bench-cli-$s.exe"; else cp "$r/ns2bench" "out/ns2bench-cli-$s"; fi
-          if [ -f "$r/ns2bench-netd" ]; then cp "$r/ns2bench-netd" "out/ns2bench-netd-$s"; fi
-          ls -la out
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: cli-${{ matrix.os_name }}-${{ matrix.arch }}
           path: out/*
           if-no-files-found: error
 
@@ -236,7 +192,7 @@ jobs:
           if-no-files-found: error
 
   release:
-    needs: [check, app, cli, board]
+    needs: [check, app, board]
     if: ${{ github.event.inputs.dry_run != 'true' }}
     runs-on: ubuntu-26.04
     permissions:
@@ -267,7 +223,10 @@ jobs:
           for name in "NS2Bench-$V-mac-arm64.dmg" "NS2Bench-$V-mac-x64.dmg" "NS2Bench-$V-win-x64-setup.exe" "NS2Bench-$V-win-arm64-setup.exe" \
                       "NS2Bench-$V-linux-x64.AppImage" "NS2Bench-$V-linux-arm64.AppImage" \
                       "NS2Bench-$V-linux-x64.deb" "NS2Bench-$V-linux-arm64.deb" \
-                      "ns2bench-board-$V-linux-armv7" "ns2bench-board-$V-linux-arm64" "ns2bench-pico-$V.uf2"; do
+                      "ns2bench-board-$V-linux-armv7" "ns2bench-board-$V-linux-arm64" "ns2bench-pico-$V.uf2" \
+                      "ns2bench-cli-$V-macos-arm64" "ns2bench-cli-$V-macos-x64" "ns2bench-cli-$V-linux-x64" "ns2bench-cli-$V-linux-arm64" \
+                      "ns2bench-cli-$V-windows-x64.exe" "ns2bench-cli-$V-windows-arm64.exe" \
+                      "ns2bench-netd-$V-macos-arm64" "ns2bench-netd-$V-macos-x64" "ns2bench-netd-$V-linux-x64" "ns2bench-netd-$V-linux-arm64"; do
             [ -s "release/$name" ] || { echo "::error::missing $name"; exit 1; }
           done
           node scripts/changelog.mjs notes "$V" > RELEASE_NOTES.md

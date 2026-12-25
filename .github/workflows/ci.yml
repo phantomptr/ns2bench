@@ -46,7 +46,7 @@ jobs:
           if [ -n "$bad" ]; then echo "::error::tracked local files: $bad"; exit 1; fi
 
   rust:
-    name: engine (${{ matrix.os }})
+    name: engine${{ matrix.os == 'macos-26' && ' + UI' || '' }} (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
@@ -56,7 +56,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with: { components: clippy }
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        if: runner.os == 'macOS'
+        with: { node-version-file: .node-version }
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        id: cache
         with:
           path: |
             ~/.cargo/registry
@@ -85,6 +89,30 @@ jobs:
           else
             cargo test --locked --workspace
           fi
+      # A Mac is waited for once: its UI tests run here, not in a job of their own.
+      - name: Mac - ffmpeg and Playwright for the UI tests
+        if: runner.os == 'macOS'
+        run: |
+          brew install ffmpeg
+          npm i --no-save --no-package-lock playwright@1.66.1
+          npx playwright install --with-deps chromium
+      - name: Mac - build the engine for the UI tests
+        if: runner.os == 'macOS'
+        working-directory: native
+        run: cargo build --locked -p ns2bench
+      - name: Mac - UI tests
+        if: runner.os == 'macOS'
+        # (reading text keeps the machine busy: one file at a time)
+        run: node --test --test-concurrency=1 tests/web/*.test.mjs
+      - name: Keep the build for the next run (only main, what a branch or tag saves no other run can read)
+        if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            native/target
+          key: ${{ steps.cache.outputs.cache-primary-key }}
 
   board:
     name: Bridge daemon + Pico firmware
@@ -93,7 +121,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with: { targets: "armv7-unknown-linux-musleabihf,aarch64-unknown-linux-musl,thumbv6m-none-eabi" }
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        id: cache
         with:
           path: |
             ~/.cargo/registry
@@ -110,20 +139,31 @@ jobs:
           file native/target/armv7-unknown-linux-musleabihf/release/ns2bench-board | grep -q 'statically linked'
           file native/target/aarch64-unknown-linux-musl/release/ns2bench-board | grep -q 'statically linked'
           test -s firmware/pico/ns2bench-pico.uf2
+      - name: Keep the build for the next run (only main, what a branch or tag saves no other run can read)
+        if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            native/target
+            firmware/pico/target
+          key: ${{ steps.cache.outputs.cache-primary-key }}
 
   ui:
     name: UI end to end (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-26.04, windows-2025, macos-26]
+        os: [ubuntu-26.04, windows-2025]   # the Mac runs them in its engine job
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with: { node-version-file: .node-version }
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        id: cache
         with:
           path: |
             ~/.cargo/registry
@@ -136,7 +176,6 @@ jobs:
         run: |
           case "$RUNNER_OS" in
             Linux) sudo apt-get update && sudo apt-get install -y ffmpeg tesseract-ocr ;;
-            macOS) brew install ffmpeg ;;
             Windows) choco install ffmpeg -y --no-progress && printf '%s\n' 'C:/ProgramData/chocolatey/bin' >> "$GITHUB_PATH" ;;
           esac
       - name: Build the engine
@@ -148,5 +187,14 @@ jobs:
           npx playwright install --with-deps chromium
       - name: UI tests
         shell: bash
-        # (reading text keeps a Linux or Mac machine busy: one file at a time there)
+        # (reading text keeps a Linux machine busy: one file at a time there)
         run: node --test ${{ runner.os != 'Windows' && '--test-concurrency=1' || '' }} tests/web/*.test.mjs
+      - name: Keep the build for the next run (only main, what a branch or tag saves no other run can read)
+        if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            native/target
+          key: ${{ steps.cache.outputs.cache-primary-key }}

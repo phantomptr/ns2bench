@@ -2,20 +2,23 @@ version: 2
 updates:
   - package-ecosystem: cargo
     directory: /native
-    schedule: { interval: weekly }
+    schedule: { interval: weekly, day: monday, time: "03:00", timezone: America/Los_Angeles }   # at night, in this project's hour: machines are free
+    rebase-strategy: disabled   # or every push to main rebuilds every open update
     cooldown: { default-days: 3 }   # let hijacked releases get yanked first; security updates aren't delayed
     groups:
       minor-and-patch: { update-types: [minor, patch] }
   - package-ecosystem: cargo
     directory: /firmware/pico
-    schedule: { interval: weekly }
+    schedule: { interval: weekly, day: monday, time: "03:00", timezone: America/Los_Angeles }   # at night, in this project's hour: machines are free
+    rebase-strategy: disabled   # or every push to main rebuilds every open update
     cooldown: { default-days: 3 }
     groups:
       embassy: { patterns: ["embassy-*"] }   # they share a USB driver interface: only new versions of all of them build
       minor-and-patch: { update-types: [minor, patch] }
   - package-ecosystem: github-actions
     directory: /
-    schedule: { interval: weekly }
+    schedule: { interval: weekly, day: monday, time: "03:00", timezone: America/Los_Angeles }   # at night, in this project's hour: machines are free
+    rebase-strategy: disabled   # or every push to main rebuilds every open update
     cooldown: { default-days: 3 }
     groups:
-      codeql: { patterns: ["github/codeql-action/*"] }   # its steps must all be the same version
+      actions: { patterns: ["*"] }   # one update for all (CodeQL's steps must be the same version anyway)
