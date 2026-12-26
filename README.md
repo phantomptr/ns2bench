@@ -1,29 +1,94 @@
 # NS2Bench
 
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="branding/png/lockup-horizontal-white.png" />
-    <img src="logo.png" alt="NS2Bench" width="440" />
-  </picture>
+  <a href="https://ns2bench.phantomptr.com/"><img src="site/assets/og.jpg" alt="Your Switch 2, on your computer: NS2Bench on a computer and on a phone." width="100%" /></a>
+</p>
+
+<h3 align="center">See, hear and play your Nintendo Switch 2 from your computer, by hand or with AI agents.</h3>
+
+<p align="center">
+  Free and open source, on macOS, Windows and Linux. Works with any Switch 2, stock or jailbroken. In 11 languages.
 </p>
 
 <p align="center">
-  <a href="https://github.com/phantomptr/ns2bench/releases"><img src="https://img.shields.io/github/v/release/phantomptr/ns2bench?display_name=tag&sort=semver&color=blue" alt="Latest release" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3-green" alt="GPL-3.0 license" /></a>
-  <img src="https://img.shields.io/badge/platforms-macOS%20%7C%20Windows%20%7C%20Linux-lightgrey" alt="macOS, Windows, Linux" />
-  <img src="https://img.shields.io/badge/console-Nintendo%20Switch%202-brightgreen" alt="Nintendo Switch 2" />
-  <a href="https://discord.gg/fzK3xddtrM"><img src="https://img.shields.io/badge/discord-UndefinedLab-5865F2" alt="UndefinedLab Discord" /></a>
+  <a href="https://github.com/phantomptr/ns2bench/releases/latest"><img alt="Download" height="36" src="https://img.shields.io/badge/⬇_Download-0b72ec?style=for-the-badge&logo=github&logoColor=white" /></a>
+  <a href="https://ns2bench.phantomptr.com/"><img alt="Website" height="36" src="https://img.shields.io/badge/Website-ff5c7a?style=for-the-badge&logo=safari&logoColor=white" /></a>
+  <a href="https://discord.gg/fzK3xddtrM"><img alt="Discord" height="36" src="https://img.shields.io/badge/Discord-5865F2?style=for-the-badge&logo=discord&logoColor=white" /></a>
+  <a href="https://ns2bench.phantomptr.com/faq/"><img alt="Help" height="36" src="https://img.shields.io/badge/Help-8a7dff?style=for-the-badge&logo=readthedocs&logoColor=white" /></a>
+  <a href="https://ns2bench.phantomptr.com/setup/"><img alt="Setup guide" height="36" src="https://img.shields.io/badge/Setup_guide-f59e0b?style=for-the-badge&logo=raspberrypi&logoColor=white" /></a>
 </p>
 
-<p align="center"><b>See, hear and drive a Nintendo Switch 2 from your computer, by hand or by AI agents. The console stays offline.</b></p>
+<p align="center">
+  <a href="https://github.com/phantomptr/ns2bench/releases"><img alt="Latest release" src="https://img.shields.io/github/v/release/phantomptr/ns2bench?display_name=tag&sort=semver&color=blue" /></a>
+  <a href="https://github.com/phantomptr/ns2bench/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/phantomptr/ns2bench/total?color=blue" /></a>
+  <a href="https://github.com/phantomptr/ns2bench/stargazers"><img alt="Stars" src="https://img.shields.io/github/stars/phantomptr/ns2bench?color=f5b301" /></a>
+  <a href="LICENSE"><img alt="GPL-3.0 license" src="https://img.shields.io/badge/license-GPL--3-green" /></a>
+</p>
 
-<p align="center">No jailbreak needed: works with any Switch 2, stock or jailbroken.</p>
+## What it does
 
-<p align="center"><a href="https://ns2bench.phantomptr.com/">Website</a> · <a href="https://github.com/phantomptr/ns2bench/releases/latest">Download</a> · <a href="docs/setup/README.md">Setup guide</a> · <a href="FAQ.md">FAQ</a></p>
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: light)" srcset="site/assets/shots/main-light.webp" />
+        <img src="site/assets/shots/main-dark.webp" alt="NS2Bench with the console on screen, Joy-Con on both sides and the log below." width="100%" />
+      </picture>
+      <h4>🎮 Play from your desk</h4>
+      Live 1080p60 picture and sound, with your keyboard, mouse or your own gamepad.
+    </td>
+    <td width="50%" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: light)" srcset="site/assets/shots/phone-light.webp" />
+        <img src="site/assets/shots/phone-dark.webp" alt="The phone view: the console between two on-screen Joy-Con." width="100%" />
+      </picture>
+      <h4>📱 Or from your phone</h4>
+      Scan a code and play on a phone or tablet in your home network. Nothing to install there.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: light)" srcset="site/assets/shots/settings-integrations-light.webp" />
+        <img src="site/assets/shots/settings-integrations-dark.webp" alt="Settings: the address and commands that connect an AI agent." width="100%" />
+      </picture>
+      <h4>🤖 Let an AI agent drive</h4>
+      Claude Code, Codex and others see the screen and press the buttons. You watch live, and one switch stops them.
+    </td>
+    <td width="50%" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: light)" srcset="site/assets/shots/tests-light.webp" />
+        <img src="site/assets/shots/tests-dark.webp" alt="Tests and clips: a list of test results, two passed and one failed." width="100%" />
+      </picture>
+      <h4>🧪 Record a test, run it again</h4>
+      Press Record and play. If a run fails later, you get a screenshot and a clip of the moments before.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: light)" srcset="site/assets/shots/check-light.webp" />
+        <img src="site/assets/shots/check-dark.webp" alt="Help: the check lists every part, with what to do about two of them." width="100%" />
+      </picture>
+      <h4>🩺 It says what is wrong</h4>
+      One click checks the picture, sound, controller and network, and tells you how to fix them.
+    </td>
+    <td width="50%" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: light)" srcset="site/assets/shots/network-light.webp" />
+        <img src="site/assets/shots/network-dark.webp" alt="Settings: the console network, where internet blocking stays on." width="100%" />
+      </picture>
+      <h4>🔒 The console stays offline</h4>
+      No internet for the console, no contact with Nintendo. An optional local network passes its connection test.
+    </td>
+  </tr>
+</table>
 
----
+The console's screen in these pictures is a drawn example.
 
-## What it is
+<details>
+<summary><b>Everything it does, in detail</b></summary>
+<br />
 
 NS2Bench lets you use, develop for and test a Nintendo Switch 2 without touching it. The console sits in its dock; your computer shows its screen, plays its sound and presses its buttons. Anything you could do with the console in your hands, you or a script or an AI agent can do from the computer, and repeat exactly.
 
@@ -35,8 +100,6 @@ Good for:
 - **Automation:** repeat the same menu path or check a hundred times without picking up a controller.
 - **AI agents:** let an agent see the screen and play or test, while you watch and can stop it with one switch.
 - **Remote and hands-free use:** a console in another room, an accessibility setup, or a demo you control from a laptop.
-
-## What it does
 
 - **See and hear the console:** live 1080p60 video and sound from any USB HDMI capture card. Screenshots, 30-second clips, and reading on-screen text (OCR).
 - **Drive it:** keyboard, mouse or your own gamepad, sent through a small input device on the console's USB port. On-screen Joy-Con light up with every press.
@@ -51,19 +114,19 @@ Good for:
 - **Set up the rest from the app:** **Settings → Install** puts the `ns2bench` command on your PATH, flashes a Pico, installs the Bridge on a Linux board over SSH, and runs the offline network helper as a service.
 - **Keep it offline:** an optional console network with local DHCP and a DNS that answers only the connectivity test. No forwarding, no NAT, no internet.
 
+</details>
+
+## Start in three steps
+
+1. **Connect.** The console's HDMI goes into a USB capture card on your computer, and a small input device goes into the console's USB port. The [setup guide](https://ns2bench.phantomptr.com/setup/) shows which one fits you.
+2. **Open NS2Bench.** [Download it](https://github.com/phantomptr/ns2bench/releases/latest), pick your capture card under **Picture & sound** and your input device under **Settings → Devices**.
+3. **Play.** Click the picture and use the keyboard, or plug in a gamepad. Something isn't right? **Help → Run the check** tells you what.
+
 ## What it doesn't do
 
 - It doesn't need to modify the console or install anything on it: no jailbreak, mods or homebrew required. If your console is jailbroken, it works the same.
 - It never gives the console internet access or talks to Nintendo's servers.
 - It doesn't bypass any protection. It sees what a TV sees and presses what a controller presses.
-
-## A quick look
-
-<img width="1080" alt="NS2Bench with the console's HOME menu on screen, dark theme" src="site/assets/shots/main-dark.webp" />
-
-<img width="1080" alt="NS2Bench in light theme" src="site/assets/shots/main-light.webp" />
-
-<img width="1080" alt="Settings: choosing how this computer reaches the input device" src="site/assets/shots/settings-devices-dark.webp" />
 
 ## How it connects
 
@@ -174,7 +237,7 @@ More detail, the full HTTP API and the test format are in **[docs/REFERENCE.md](
 | Capture | ✅ native, shares the card with OBS | ffmpeg (DirectShow) | ffmpeg (V4L2) |
 | Offline console network | ✅ | via a Linux helper or a router | ✅ |
 
-Tested on hardware so far: macOS capture (UGREEN 15389) and a Luckfox Pico Max board in both controller modes. The Pico firmware, a real CH9329 module and Windows/Linux capture are built and tested in software, not yet on hardware. [Hardware reports](https://github.com/phantomptr/ns2bench/issues/new/choose) are very welcome.
+Tested on hardware so far: capture on macOS and on Ubuntu 26.04 (UGREEN 15389, 1080p at 60 fps) and a Luckfox Pico Max board in both controller modes. The Pico firmware, a real CH9329 module and Windows capture are built and tested in software, not yet on hardware. [Hardware reports](https://github.com/phantomptr/ns2bench/issues/new/choose) are very welcome.
 
 ## API and AI agents
 

@@ -129,7 +129,7 @@ export function page({ key, path, title, description, kicker, lead, main }) {
 <meta name="color-scheme" content="light dark">
 <meta property="og:title" content="${title} · NS2Bench">
 <meta property="og:description" content="${esc(description)}">
-<meta property="og:image" content="${site}/assets/og.png">
+<meta property="og:image" content="${site}/assets/og.jpg">
 <meta property="og:url" content="${site}/${path}">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="canonical" id="canonical" href="${site}/${path}">
