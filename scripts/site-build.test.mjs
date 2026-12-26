@@ -14,7 +14,7 @@ test('the FAQ folds into one entry per question, with the links it always had', 
   assert.equal(new Set(ids).size, ids.length);
   // sections stay headings between the entries, and no answer is lost
   assert.doesNotMatch(folded, /<h2 id=/);
-  const text = (h) => h.replace(/<[^>]+>/g, '').replace(/\s+/g, '');
+  const text = (h) => h.split(/<[^>]+>/).join('').replace(/\s+/g, '');
   assert.equal(text(folded), text(html));
 });
 

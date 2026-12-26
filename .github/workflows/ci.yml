@@ -29,7 +29,9 @@ jobs:
       - name: Every language has every interface string
         run: node scripts/i18n.mjs --check
       - name: Script tests
-        run: node --test scripts/*.test.mjs
+        run: |
+          npm i --no-save --no-package-lock marked@18.4.2
+          node --test scripts/*.test.mjs
       - name: CHANGELOG has notes for VERSION
         run: node scripts/changelog.mjs notes "$(cat VERSION)" > /dev/null
       - name: Web UI scripts parse

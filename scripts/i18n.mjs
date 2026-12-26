@@ -27,7 +27,7 @@ export function extract() {
   const keys = new Set();
   const add = (s) => { s = decode(s).replace(/\s+/g, ' ').trim(); if (s && wanted(s)) keys.add(s); };
   const html = without(['index.html', 'phone.html'].map((f) => readFileSync(join(web, f), 'utf8')).join('\n'),
-    /<script[\s\S]*?<\/script>/g, /<style[\s\S]*?<\/style>/g, /<pre[^>]*>[\s\S]*?<\/pre>/g, /<svg[\s\S]*?<\/svg>/g);
+    /<script[\s\S]*?<\/script[^>]*>/gi, /<style[\s\S]*?<\/style[^>]*>/gi, /<pre[^>]*>[\s\S]*?<\/pre[^>]*>/gi, /<svg[\s\S]*?<\/svg[^>]*>/gi);
   for (const m of html.matchAll(/>([^<>]+)</g)) add(m[1]);
   for (const m of html.matchAll(/\s(?:title|aria-label|placeholder)="([^"]*)"/g)) add(m[1]);
   for (const f of readdirSync(web).filter((f) => f.endsWith('.js') && f !== 'i18n.js')) {

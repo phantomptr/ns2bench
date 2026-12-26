@@ -16,7 +16,7 @@ const repo = 'https://github.com/phantomptr/ns2bench';
 const site = 'https://ns2bench.phantomptr.com';
 
 // GitHub-style heading ids, so README/FAQ anchors work on the site too.
-export const slug = (s) => s.toLowerCase().replace(/<[^>]+>/g, '').replace(/&(#\d+|\w+);/g, '').replace(/[^\p{L}\p{N}\s-]/gu, '').trim().replace(/\s/g, '-');
+export const slug = (s) => s.toLowerCase().split(/<[^>]+>/).join('').replace(/&(#\d+|\w+);/g, '').replace(/[^\p{L}\p{N}\s-]/gu, '').trim().replace(/\s/g, '-');
 
 const esc = (s) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 
