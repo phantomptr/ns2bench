@@ -629,6 +629,7 @@
   "Removed.": "Removed.",
   "Removing…": "Removing…",
   "Report a problem": "Report a problem",
+  "Report a security problem (private)": "Report a security problem (private)",
   "Requests use JSON. Set Authorization: Bearer <token> when authentication is enabled. The API and MCP share the same engine, readiness checks, and manual-only control lock.": "Requests use JSON. Set Authorization: Bearer <token> when authentication is enabled. The API and MCP share the same engine, readiness checks, and manual-only control lock.",
   "Requires the local ns2bench-netd service on macOS or Linux and a dedicated console interface. Interface/address changes require configuring that interface and restarting netd.": "Requires the local ns2bench-netd service on macOS or Linux and a dedicated console interface. Interface/address changes require configuring that interface and restarting netd.",
   "Reserve each console’s address in your router so it never changes. Only these addresses get answers.": "Reserve each console’s address in your router so it never changes. Only these addresses get answers.",

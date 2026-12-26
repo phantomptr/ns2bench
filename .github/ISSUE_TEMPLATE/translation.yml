@@ -2,6 +2,10 @@ name: Translation
 description: Fix or add a language
 labels: [translation]
 body:
+  - type: markdown
+    attributes:
+      value: |
+        **Found a security problem?** Please don't write it here, everyone can read this. [Report it privately](https://github.com/phantomptr/ns2bench/security/advisories/new).
   - type: input
     id: language
     attributes:

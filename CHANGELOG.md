@@ -6,6 +6,10 @@ What's new in NS2Bench, written for humans.
 
 ## Unreleased
 
+**Help**
+
+- Found a security problem? **Help → Report a security problem (private)** opens a report that only you and PhantomPtr can see.
+
 ## 0.0.46
 
 **Menus**

@@ -191,6 +191,10 @@ Las actualizaciones desde la propia app (**Ajustes → Actualizaciones**) no pro
 
 Elige **Más información → Ejecutar de todas formas**. El instalador aún no está firmado con un certificado de pago.
 
+## Mi móvil no puede abrir la vista en el móvil.
+
+Comprueba que esté en la misma red que el ordenador (no con datos móviles ni en una Wi-Fi de invitados) y que **Ajustes → Móvil** la siga mostrando activada: cada vez que la activas hay un enlace nuevo. Si la página no carga en absoluto, probablemente la bloquea el cortafuegos del ordenador: permite las conexiones entrantes para NS2Bench.
+
 ## macOS vuelve a pedir Cámara o Micrófono tras una actualización.
 
 Desde la 0.0.3, todas las versiones de NS2Bench llevan la misma firma, así que macOS pregunta una vez y lo recuerda, también tras reinicios y actualizaciones. Al actualizar desde la 0.0.2 o anterior, pregunta una última vez.
@@ -216,6 +220,12 @@ Sí. **Ajustes → Notificaciones** activa notificaciones de escritorio para cua
 ## ¿Cómo informo de un error?
 
 Haz clic en **Ayuda** en la barra superior y luego en **Guardar informe** (un zip con registros, estado y una captura; sin tokens), y adjúntalo a un [issue de GitHub](https://github.com/phantomptr/ns2bench/issues/new/choose).
+
+Si NS2Bench se cierra nada más abrirse, crea el informe sin la ventana: ejecuta `ns2bench report` (o `ns2bench-app report`; en Windows, `"%LOCALAPPDATA%\NS2Bench\ns2bench-app.exe" report`). Se guarda en Descargas e incluye informes de fallos (`crash-….txt` en `~/.ns2bench/logs`) y trazas de inicio. Si un dispositivo provoca el cierre, inícialo con `--safe` para que se abra la ventana: sin captura, entrada ni sonido.
+
+## He encontrado un problema de seguridad. ¿Dónde lo comunico?
+
+Comunícalo en privado, no en un issue público: abre **[Informar de un problema de seguridad](https://github.com/phantomptr/ns2bench/security/advisories/new)** en GitHub. Solo tú y PhantomPtr podéis verlo. ¿No tienes cuenta de GitHub? Di en el [Discord de UndefinedLab](https://discord.gg/fzK3xddtrM) que has encontrado un problema de seguridad, sin dar detalles, y recibirás una vía privada para enviarlos.
 
 ## ¿Qué significan los colores del registro?
 

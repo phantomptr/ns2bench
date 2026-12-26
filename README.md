@@ -215,7 +215,7 @@ What's next (waking from sleep, visual checks, more input devices, multi-console
 
 ## Contributing
 
-Bug reports, hardware reports, translations and code are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md). Security issues: [SECURITY.md](SECURITY.md).
+Bug reports, hardware reports, translations and code are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md). Found a security problem? [Report it privately](https://github.com/phantomptr/ns2bench/security/advisories/new), not in a public issue; [SECURITY.md](SECURITY.md) explains how.
 
 ## Reporting bugs
 

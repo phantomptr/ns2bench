@@ -912,3 +912,12 @@ test('the buttons under "No picture" are readable in every theme', async () => {
   }
   await ctx.close();
 });
+
+test('Help opens the private security report on GitHub', async () => {
+  const { p, errors, ctx } = await page();
+  await p.evaluate(() => { window.opened = []; window.open = (u) => { window.opened.push(u); return null; }; });
+  await p.evaluate(() => document.querySelector('#help-security').click());
+  assert.deepEqual(await p.evaluate(() => window.opened), ['https://github.com/phantomptr/ns2bench/security/advisories/new']);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});

@@ -947,5 +947,6 @@
   "With the result and where the report or clip was saved.": "С результатом и местом сохранения отчёта или клипа.",
   "XRP (no tag)": "XRP (без тега)",
   "You see every press on the on-screen Joy-Con and in the input log. Block agents in the Controller panel stops it at once, and only you can turn it back on.": "Вы видите каждое нажатие на экранном Joy-Con и в журнале ввода. «Блокировать агентов» на панели «Контроллер» сразу останавливает его, и только вы можете включить его снова.",
-  "Your keyboard sends": "Клавиатура отправляет"
+  "Your keyboard sends": "Клавиатура отправляет",
+  "Report a security problem (private)": "Сообщить о проблеме безопасности (приватно)"
 }

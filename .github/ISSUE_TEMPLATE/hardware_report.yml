@@ -2,6 +2,10 @@ name: Hardware report
 description: Tell us which board, capture card or setup worked (or didn't)
 labels: [hardware]
 body:
+  - type: markdown
+    attributes:
+      value: |
+        **Found a security problem?** Please don't write it here, everyone can read this. [Report it privately](https://github.com/phantomptr/ns2bench/security/advisories/new).
   - type: dropdown
     id: result
     attributes:

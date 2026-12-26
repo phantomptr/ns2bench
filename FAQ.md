@@ -223,6 +223,10 @@ Click **Help** in the top bar, then **Save bug report** (a zip of logs, status a
 
 If NS2Bench closes as soon as it opens, make the report without the window: run `ns2bench report` (or `ns2bench-app report`; on Windows `"%LOCALAPPDATA%\NS2Bench\ns2bench-app.exe" report`). It's saved to Downloads and includes crash reports (`crash-….txt` in `~/.ns2bench/logs`) and startup traces. To get the window up when a device makes it crash, start it with `--safe`: no capture, input or sound.
 
+## I found a security problem. Where do I report it?
+
+Please report it privately, not in a public issue: open **[Report a security problem](https://github.com/phantomptr/ns2bench/security/advisories/new)** on GitHub. Only you and PhantomPtr can see it. No GitHub account? Say on [UndefinedLab Discord](https://discord.gg/fzK3xddtrM) that you found a security problem, without details, and you'll get a private way to send them.
+
 ## What do the log colours mean?
 
 Blue lines are normal activity, amber lines are warnings that may fix themselves, and red lines need you. For problems NS2Bench recognises, a blue box under the line says what happened and what to do. **Problems** in the Logs panel shows only warnings and errors; **Everything** adds detail such as each API call.

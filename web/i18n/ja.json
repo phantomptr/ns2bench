@@ -947,5 +947,6 @@
   "With the result and where the report or clip was saved.": "結果と、レポートやクリップの保存場所を表示します。",
   "XRP (no tag)": "XRP（タグ不要）",
   "You see every press on the on-screen Joy-Con and in the input log. Block agents in the Controller panel stops it at once, and only you can turn it back on.": "すべての入力は、画面上の Joy-Con と入力ログで確認できます。「コントローラー」パネルの「エージェントをブロック」ですぐに停止でき、再び有効にできるのはあなただけです。",
-  "Your keyboard sends": "キーボードの送信先"
+  "Your keyboard sends": "キーボードの送信先",
+  "Report a security problem (private)": "セキュリティの問題を報告（非公開）"
 }

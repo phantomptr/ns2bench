@@ -191,6 +191,10 @@ Atualizações feitas dentro do app (**Configurações → Atualizações**) nã
 
 Escolha **Mais informações → Executar assim mesmo**. O instalador ainda não é assinado com um certificado pago.
 
+## Meu celular não consegue abrir a visão no celular.
+
+Verifique se ele está na mesma rede que o computador (não nos dados móveis nem em um Wi-Fi de convidados) e se **Configurações → Celular** ainda a mostra ativada: cada vez que você ativa, há um novo link. Se a página não carregar de jeito nenhum, provavelmente o firewall do computador está bloqueando: permita conexões de entrada para o NS2Bench.
+
 ## O macOS pede Câmera ou Microfone de novo depois de uma atualização.
 
 A partir da 0.0.3, toda versão do NS2Bench tem a mesma assinatura, então o macOS pergunta uma vez e lembra, mesmo após reiniciar ou atualizar. Ao atualizar da 0.0.2 ou anterior, ele pergunta uma última vez.
@@ -216,6 +220,12 @@ Sim. **Configurações → Notificações** ativa notificações na área de tra
 ## Como relato um bug?
 
 Clique em **Ajuda** na barra superior, depois em **Salvar relatório** (um zip com logs, status e uma captura de tela; sem tokens), e anexe-o a uma [issue no GitHub](https://github.com/phantomptr/ns2bench/issues/new/choose).
+
+Se o NS2Bench fechar assim que abre, crie o relatório sem a janela: execute `ns2bench report` (ou `ns2bench-app report`; no Windows, `"%LOCALAPPDATA%\NS2Bench\ns2bench-app.exe" report`). Ele é salvo em Downloads e inclui relatórios de falha (`crash-….txt` em `~/.ns2bench/logs`) e registros de inicialização. Se um dispositivo causar a falha, inicie com `--safe` para a janela abrir: sem captura, entrada nem som.
+
+## Encontrei um problema de segurança. Onde eu relato?
+
+Relate em particular, não em uma issue pública: abra **[Relatar um problema de segurança](https://github.com/phantomptr/ns2bench/security/advisories/new)** no GitHub. Só você e PhantomPtr podem ver. Não tem conta no GitHub? Diga no [Discord do UndefinedLab](https://discord.gg/fzK3xddtrM) que encontrou um problema de segurança, sem dar detalhes, e você receberá um meio privado de enviá-los.
 
 ## O que significam as cores do log?
 

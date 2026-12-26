@@ -191,6 +191,10 @@ Gli aggiornamenti dall’interno dell’app (**Impostazioni → Aggiornamenti**)
 
 Scegli **Ulteriori informazioni → Esegui comunque**. Il programma di installazione non è ancora firmato con un certificato a pagamento.
 
+## Il telefono non riesce ad aprire la vista sul telefono.
+
+Controlla che sia nella stessa rete del computer (non con i dati mobili né su un Wi-Fi ospiti) e che **Impostazioni → Telefono** la mostri ancora attiva: ogni volta che la attivi c’è un nuovo link. Se la pagina non si carica affatto, probabilmente la blocca il firewall del computer: consenti le connessioni in entrata per NS2Bench.
+
 ## Dopo un aggiornamento macOS chiede di nuovo Fotocamera o Microfono.
 
 Dalla 0.0.3 ogni versione di NS2Bench ha la stessa firma, quindi macOS chiede una volta e se lo ricorda, anche dopo riavvii e aggiornamenti. Aggiornando dalla 0.0.2 o precedenti, chiede un’ultima volta.
@@ -216,6 +220,12 @@ Sì. **Impostazioni → Notifiche** attiva le notifiche desktop per quando il Br
 ## Come segnalo un bug?
 
 Fai clic su **Aiuto** nella barra in alto, poi su **Salva segnalazione** (uno zip con log, stato e uno screenshot; nessun token), e allegalo a una [issue su GitHub](https://github.com/phantomptr/ns2bench/issues/new/choose).
+
+Se NS2Bench si chiude appena aperto, crea la segnalazione senza la finestra: esegui `ns2bench report` (oppure `ns2bench-app report`; su Windows `"%LOCALAPPDATA%\NS2Bench\ns2bench-app.exe" report`). Viene salvata in Download e include i rapporti di arresto anomalo (`crash-….txt` in `~/.ns2bench/logs`) e le tracce di avvio. Se la chiusura è causata da un dispositivo, avvialo con `--safe` per far aprire la finestra: senza acquisizione, input né audio.
+
+## Ho trovato un problema di sicurezza. Dove lo segnalo?
+
+Segnalalo in privato, non in una issue pubblica: apri **[Segnala un problema di sicurezza](https://github.com/phantomptr/ns2bench/security/advisories/new)** su GitHub. Solo tu e PhantomPtr potete vederlo. Non hai un account GitHub? Scrivi sul [Discord di UndefinedLab](https://discord.gg/fzK3xddtrM) che hai trovato un problema di sicurezza, senza dettagli, e riceverai un modo privato per inviarli.
 
 ## Cosa significano i colori del log?
 

@@ -211,8 +211,10 @@ function docMain(englishFile, translated, opts) {
     const file = join(root, 'docs/i18n', code, translated);
     if (!existsSync(file)) continue;
     const tr = render(readFileSync(file, 'utf8'), { ...opts, from: `docs/i18n/${code}`, englishFrom: dirname(englishFile) === '.' ? '' : dirname(englishFile), ids: en.ids });
-    if (tr.ids.length !== en.ids.length) {
-      console.warn(`warning: docs/i18n/${code}/${translated} has ${tr.ids.length} headings, English has ${en.ids.length}`);
+    const levels = (r) => (r.html.match(/<h[1-6]/g) || []).join();
+    if (levels(tr) !== levels(en)) {
+      // headings share the English anchors by position: one missing makes every later link wrong
+      throw new Error(`docs/i18n/${code}/${translated} has ${tr.ids.length} headings, English has ${en.ids.length}, or they are in another order`);
     }
     parts.push(`<template data-lang="${code}">\n${docBlock(code, tr)}\n</template>`);
     found.push(code);

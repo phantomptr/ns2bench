@@ -542,6 +542,8 @@ $('#help-issue').onclick = run(async () => {
   window.open(`https://github.com/phantomptr/ns2bench/issues/new?${q}`, '_blank', 'noopener');
 });
 
+$('#help-security').onclick = () => { window.open('https://github.com/phantomptr/ns2bench/security/advisories/new', '_blank', 'noopener'); };
+
 // ---------------------------------------------------------------- Devices: check the connection, suggest serial ports
 // After Apply, watch the status for a few seconds and say right here whether it worked.
 let checkRun = 0;

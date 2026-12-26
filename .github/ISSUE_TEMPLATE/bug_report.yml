@@ -5,6 +5,8 @@ body:
   - type: markdown
     attributes:
       value: |
+        **Found a security problem?** Please don't write it here, everyone can read this. [Report it privately](https://github.com/phantomptr/ns2bench/security/advisories/new).
+
         Thanks for the report. In the app, **Bundle** (top bar) saves a bug-report zip with logs and status; please attach it. It contains no tokens.
   - type: textarea
     id: what

@@ -191,6 +191,10 @@ Les mises à jour depuis l’app (**Réglages → Mises à jour**) ne déclenche
 
 Choisissez **Informations complémentaires → Exécuter quand même**. Le programme d’installation n’est pas encore signé avec un certificat payant.
 
+## Mon téléphone n’arrive pas à ouvrir la vue sur téléphone.
+
+Vérifiez qu’il est sur le même réseau que l’ordinateur (pas en données mobiles ni sur un Wi-Fi invité) et que **Réglages → Téléphone** l’indique toujours comme activée : chaque activation crée un nouveau lien. Si la page ne se charge pas du tout, le pare-feu de l’ordinateur la bloque sans doute : autorisez les connexions entrantes pour NS2Bench.
+
 ## macOS redemande la Caméra ou le Micro après une mise à jour.
 
 Depuis la 0.0.3, chaque version de NS2Bench porte la même signature : macOS demande une fois et s’en souvient, même après un redémarrage ou une mise à jour. En venant de la 0.0.2 ou plus ancienne, il demande une dernière fois.
@@ -216,6 +220,12 @@ Oui. **Réglages → Notifications** active des notifications de bureau quand le
 ## Comment signaler un bug ?
 
 Cliquez sur **Aide** dans la barre du haut, puis sur **Enregistrer le rapport** (un zip avec les journaux, l’état et une capture d’écran ; sans jetons), et joignez-le à une [issue GitHub](https://github.com/phantomptr/ns2bench/issues/new/choose).
+
+Si NS2Bench se ferme dès l’ouverture, créez le rapport sans la fenêtre : lancez `ns2bench report` (ou `ns2bench-app report` ; sous Windows, `"%LOCALAPPDATA%\NS2Bench\ns2bench-app.exe" report`). Il est enregistré dans Téléchargements et contient les rapports de plantage (`crash-….txt` dans `~/.ns2bench/logs`) et les traces de démarrage. Si un appareil provoque le plantage, démarrez avec `--safe` pour que la fenêtre s’ouvre : sans capture, commandes ni son.
+
+## J’ai trouvé un problème de sécurité. Où le signaler ?
+
+Signalez-le en privé, pas dans une issue publique : ouvrez **[Signaler un problème de sécurité](https://github.com/phantomptr/ns2bench/security/advisories/new)** sur GitHub. Seuls vous et PhantomPtr pouvez le voir. Pas de compte GitHub ? Dites sur le [Discord UndefinedLab](https://discord.gg/fzK3xddtrM) que vous avez trouvé un problème de sécurité, sans donner de détails, et vous recevrez un moyen privé de les envoyer.
 
 ## Que signifient les couleurs du journal ?
 

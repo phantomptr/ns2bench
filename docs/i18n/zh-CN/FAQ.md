@@ -191,6 +191,10 @@ NS2Bench 会在启动时、每 6 小时以及打开 设置 → 更新 时检查 
 
 选择 **更多信息 → 仍要运行**。安装程序目前还没有用付费证书签名。
 
+## 我的手机打不开手机画面。
+
+请确认手机与电脑在同一网络中（不是移动数据或访客 Wi-Fi），并且 **设置 → 手机** 中仍显示为开启：每次开启都会生成新的链接。如果页面完全无法加载，多半是电脑的防火墙拦截了：请允许 NS2Bench 的传入连接。
+
 ## 更新后 macOS 又要求摄像头或麦克风权限。
 
 从 0.0.3 起，每个 NS2Bench 版本都使用同一签名，macOS 只询问一次并记住，重启和更新后也不再询问。从 0.0.2 或更早版本更新时会最后再问一次。
@@ -216,6 +220,12 @@ NS2Bench 会在启动时、每 6 小时以及打开 设置 → 更新 时检查 
 ## 怎样报告 bug？
 
 点击顶栏的 **帮助**，再点 **保存错误报告**（包含日志、状态和一张截图的 zip；不含令牌），并附加到 [GitHub issue](https://github.com/phantomptr/ns2bench/issues/new/choose)。
+
+如果 NS2Bench 一打开就关闭，可以不用窗口来生成报告：运行 `ns2bench report`（或 `ns2bench-app report`；Windows 上为 `"%LOCALAPPDATA%\NS2Bench\ns2bench-app.exe" report`）。报告保存在“下载”文件夹，包含崩溃报告（`~/.ns2bench/logs` 中的 `crash-….txt`）和启动记录。如果是某个设备导致崩溃，请用 `--safe` 启动以打开窗口：不启用采集、输入和声音。
+
+## 我发现了安全问题，该在哪里报告？
+
+请私下报告，不要发在公开的 issue 中：在 GitHub 上打开 **[报告安全问题](https://github.com/phantomptr/ns2bench/security/advisories/new)**。只有你和 PhantomPtr 能看到。没有 GitHub 账号？请在 [UndefinedLab Discord](https://discord.gg/fzK3xddtrM) 上说明你发现了安全问题，但不要写细节，你会得到一个私下发送细节的方式。
 
 ## 日志颜色是什么意思？
 

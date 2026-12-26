@@ -2,6 +2,10 @@ name: Feature request
 description: An idea for NS2Bench
 labels: [enhancement]
 body:
+  - type: markdown
+    attributes:
+      value: |
+        **Found a security problem?** Please don't write it here, everyone can read this. [Report it privately](https://github.com/phantomptr/ns2bench/security/advisories/new).
   - type: textarea
     id: problem
     attributes:

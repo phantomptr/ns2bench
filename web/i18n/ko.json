@@ -947,5 +947,6 @@
   "With the result and where the report or clip was saved.": "결과와 보고서 또는 클립이 저장된 위치를 함께 표시합니다.",
   "XRP (no tag)": "XRP (태그 없음)",
   "You see every press on the on-screen Joy-Con and in the input log. Block agents in the Controller panel stops it at once, and only you can turn it back on.": "모든 입력은 화면의 Joy-Con과 입력 로그에 표시됩니다. 컨트롤러 패널의 에이전트 차단으로 즉시 멈출 수 있으며, 다시 켤 수 있는 것은 사용자뿐입니다.",
-  "Your keyboard sends": "키보드 입력"
+  "Your keyboard sends": "키보드 입력",
+  "Report a security problem (private)": "보안 문제 신고(비공개)"
 }

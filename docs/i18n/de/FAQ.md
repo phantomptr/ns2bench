@@ -191,6 +191,10 @@ Updates aus der App heraus (**Einstellungen → Updates**) lösen das nicht aus,
 
 Wähle **Weitere Informationen → Trotzdem ausführen**. Der Installer ist noch nicht mit einem kostenpflichtigen Zertifikat signiert.
 
+## Mein Handy kann die Handy-Ansicht nicht öffnen.
+
+Prüfe, ob es im selben Netzwerk wie der Computer ist (nicht über mobile Daten oder ein Gast-WLAN) und ob **Einstellungen → Handy** sie noch als eingeschaltet zeigt: Bei jedem Einschalten gibt es einen neuen Link. Lädt die Seite gar nicht, ist vermutlich die Firewall des Computers im Weg: Erlaube eingehende Verbindungen für NS2Bench.
+
 ## macOS fragt nach einem Update erneut nach Kamera oder Mikrofon.
 
 Ab 0.0.3 trägt jede NS2Bench-Version dieselbe Signatur, daher fragt macOS einmal und merkt es sich, auch über Neustarts und Updates hinweg. Beim Update von 0.0.2 oder älter fragt es ein letztes Mal.
@@ -216,6 +220,12 @@ Ja. **Einstellungen → Benachrichtigungen** schaltet Desktop-Benachrichtigungen
 ## Wie melde ich einen Fehler?
 
 Klicke in der oberen Leiste auf **Hilfe**, dann auf **Fehlerbericht speichern** (ein Zip mit Logs, Status und einem Screenshot; keine Tokens), und hänge es an ein [GitHub-Issue](https://github.com/phantomptr/ns2bench/issues/new/choose) an.
+
+Schließt sich NS2Bench direkt nach dem Öffnen, erstelle den Bericht ohne das Fenster: Führe `ns2bench report` aus (oder `ns2bench-app report`; unter Windows `"%LOCALAPPDATA%\NS2Bench\ns2bench-app.exe" report`). Er wird in Downloads gespeichert und enthält Absturzberichte (`crash-….txt` in `~/.ns2bench/logs`) und Start-Traces. Wenn ein Gerät den Absturz auslöst, starte mit `--safe`, damit sich das Fenster öffnet: ohne Aufnahme, Eingabe und Ton.
+
+## Ich habe ein Sicherheitsproblem gefunden. Wo melde ich es?
+
+Bitte melde es privat und nicht in einem öffentlichen Issue: Öffne **[Sicherheitsproblem melden](https://github.com/phantomptr/ns2bench/security/advisories/new)** auf GitHub. Nur du und PhantomPtr können die Meldung sehen. Kein GitHub-Konto? Schreib im [UndefinedLab-Discord](https://discord.gg/fzK3xddtrM) nur, dass du ein Sicherheitsproblem gefunden hast, ohne Einzelheiten. Du bekommst dann einen privaten Weg, sie zu schicken.
 
 ## Was bedeuten die Farben im Log?
 
