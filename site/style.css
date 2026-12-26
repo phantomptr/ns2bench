@@ -495,6 +495,27 @@ code {
 .features {
   grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
 }
+.news {
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+}
+.news h3 a {
+  color: inherit;
+  text-decoration: none;
+}
+.news h3 a:hover {
+  color: var(--accent);
+}
+.news ul {
+  margin: 10px 0 0;
+  padding-inline-start: 18px;
+}
+.news li {
+  margin: 6px 0;
+  color: var(--muted);
+}
+.eyebrow a {
+  color: inherit;
+}
 .community {
   grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
 }

@@ -52,6 +52,10 @@ Se vuoi tutti i pulsanti, compresi C, GL e GR, usa una scheda Linux: la sua moda
 
 La console deve poter uscire in HDMI, il che di solito significa la base. Il dispositivo di input si collega a una delle porte USB della base.
 
+## Posso usare più di una console?
+
+Sì. Dai a ogni console la propria scheda di acquisizione e aggiungila in **Impostazioni → Console**. Un clic sulla sua immagine la mostra in grande. Le console possono condividere un dispositivo di input: il cavo è collegato a una console alla volta e le pressioni arrivano solo lì. Funziona anche una Switch 1. Vedi [Più console](setup.md#several-consoles) nella guida alla configurazione.
+
 ## Posso usarlo senza dispositivo di input?
 
 Sì. Scegli **Sola visualizzazione (nessun dispositivo di input)** in Impostazioni → Dispositivi. Puoi guardare, ascoltare, fare screenshot, salvare clip e leggere il testo sullo schermo.
@@ -118,9 +122,17 @@ GL e GR sono i due pulsanti posteriori del Controller Pro di Nintendo Switch 2; 
 
 Sì. Collegalo al computer; NS2Bench lo mappa in base alla posizione dei pulsanti (il pulsante frontale in basso è B).
 
+## Posso cambiare i tasti o usare turbo e macro?
+
+Sì, in **Impostazioni → Pulsanti**. Fai clic su un tasto o un pulsante del gamepad e premi quello nuovo. Un pulsante può anche ripetersi finché lo tieni premuto (turbo) o restare premuto fino alla pressione successiva. **Registra una macro** salva una serie di pressioni che un solo tasto riproduce.
+
 ## Posso scrivere con una tastiera?
 
 Scegli **La tua tastiera invia → Tastiera e mouse** nel pannello Comando attivo. La console vede una vera tastiera USB. Serve una scheda Linux, un Pico in modalità standard o un CH9329.
+
+## Posso giocare sul telefono o sul tablet?
+
+Sì. Attiva **Vista sul telefono** in **Impostazioni → Telefono** e scansiona il codice con la fotocamera del telefono. Deve essere nella stessa rete di casa e non c’è nulla da installare. Puoi anche consentire solo la visione. Chi ha il link può usarlo e la connessione non è cifrata, quindi attivala solo in una rete di cui ti fidi. Si disattiva quando NS2Bench si chiude.
 
 ## Cosa succede quando la console va in standby?
 
@@ -210,6 +222,10 @@ In `~/.ns2bench/`: clip, report dei test e un file di log al giorno in `~/.ns2be
 ## NS2Bench può avvisarmi?
 
 Sì. **Impostazioni → Notifiche** attiva le notifiche desktop per quando il Bridge o l’immagine si interrompono, test e clip finiscono, un agente inizia a pilotare o un aggiornamento è pronto. Per impostazione predefinita compaiono solo mentre NS2Bench è in background.
+
+## Come creo un test?
+
+Fai clic su **Test e clip** nella barra in alto, premi **Registra un test** e gioca. NS2Bench annota ogni pulsante e il suo momento. Poi scegli **Aggiungi un controllo alla fine**, così il test guarda lo schermo, e **Salva test**. Se un’esecuzione fallisce, vedi il passaggio, una schermata e il video degli istanti prima. In **Esegui i miei test da soli** scegli l’ora e i giorni.
 
 ## Come installo lo strumento da riga di comando?
 

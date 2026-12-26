@@ -52,6 +52,10 @@ Wenn du alle Tasten willst, auch C, GL und GR, nimm ein Linux-Board: Sein Pro-Mo
 
 Die Konsole braucht einen Weg, HDMI auszugeben, und das ist normalerweise das Dock. Das Eingabegerät steckt in einem der USB-Ports des Docks.
 
+## Kann ich mehr als eine Konsole nutzen?
+
+Ja. Gib jeder Konsole eine eigene Capture-Karte und füge sie unter **Einstellungen → Konsolen** hinzu. Ein Klick auf ihr Bild zeigt sie groß. Die Konsolen können sich ein Eingabegerät teilen: Sein Kabel steckt immer in einer Konsole, und nur dort kommen die Tasten an. Eine Switch 1 geht auch. Siehe [Mehrere Konsolen](setup.md#several-consoles) in der Einrichtungsanleitung.
+
 ## Geht es auch ohne Eingabegerät?
 
 Ja. Wähle **Nur Anzeige (kein Eingabegerät)** unter Einstellungen → Geräte. Du kannst zusehen, zuhören, Screenshots machen, Clips speichern und Text auf dem Bildschirm lesen.
@@ -118,9 +122,17 @@ GL und GR sind die zwei Rückseitentasten des Nintendo Switch 2 Pro Controllers;
 
 Ja. Schließe es am Computer an; NS2Bench ordnet die Tasten nach Position zu (die untere Aktionstaste ist B).
 
+## Kann ich die Tasten ändern oder Turbo und Makros nutzen?
+
+Ja, unter **Einstellungen → Tasten**. Klicke auf eine Taste oder einen Gamepad-Knopf und drücke die neue Belegung. Eine Taste kann auch immer wieder drücken, solange du sie hältst (Turbo), oder gedrückt bleiben, bis du sie noch einmal drückst. **Makro aufnehmen** speichert eine Folge von Eingaben, die eine Taste abspielt.
+
 ## Kann ich mit einer Tastatur tippen?
 
 Wähle **Deine Tastatur sendet → Tastatur & Maus** im Bereich Steuerung aktiv. Die Konsole sieht eine echte USB-Tastatur. Dafür brauchst du ein Linux-Board, einen Pico im Standardmodus oder ein CH9329.
+
+## Kann ich auf dem Handy oder Tablet spielen?
+
+Ja. Schalte unter **Einstellungen → Handy** die **Handy-Ansicht** ein und scanne den Code mit der Handykamera. Das Handy muss im selben Heimnetz sein, installiert wird nichts. Du kannst auch nur Zuschauen erlauben. Wer den Link hat, kann ihn nutzen, und die Verbindung ist nicht verschlüsselt: Schalte sie nur in einem Netz ein, dem du vertraust. Sie geht aus, wenn NS2Bench beendet wird.
 
 ## Was passiert, wenn die Konsole schläft?
 
@@ -210,6 +222,10 @@ In `~/.ns2bench/`: Clips, Testberichte und eine Logdatei pro Tag in `~/.ns2bench
 ## Kann NS2Bench mich benachrichtigen?
 
 Ja. **Einstellungen → Benachrichtigungen** schaltet Desktop-Benachrichtigungen ein, wenn die Bridge oder das Bild wegfällt, Tests und Clips fertig sind, ein Agent zu steuern beginnt oder ein Update bereitsteht. Standardmäßig erscheinen sie nur, während NS2Bench im Hintergrund ist.
+
+## Wie mache ich einen Test?
+
+Klicke oben auf **Tests und Clips**, dann auf **Test aufnehmen**, und spiele. NS2Bench merkt sich jede Taste und ihren Zeitpunkt. Wähle danach **Prüfung am Ende hinzufügen**, damit der Test auf den Bildschirm schaut, und **Test speichern**. Schlägt ein Durchlauf fehl, siehst du den Schritt, einen Screenshot und das Video der Momente davor. Unter **Meine Tests von selbst laufen lassen** wählst du Uhrzeit und Tage.
 
 ## Wie installiere ich das Befehlszeilentool?
 

@@ -85,9 +85,9 @@
     <div class="hero-glow" aria-hidden="true"></div>
     <div class="wrap hero-row">
       <div class="hero-text">
-        <p class="eyebrow"><span data-i18n="hero.eyebrow">Free and open source</span> · <span data-version>v__VERSION__</span></p>
+        <p class="eyebrow"><span data-i18n="hero.eyebrow">Free and open source</span> · <a href="#news" data-version>v__VERSION__</a></p>
         <h1 data-i18n="hero.title">See, hear and drive a <span class="grad">Nintendo Switch 2</span> from your computer.</h1>
-        <p class="lead" data-i18n="hero.lead">By hand or by AI agents. Live video and sound, keyboard, mouse and gamepad input, and repeatable tests. The console stays offline.</p>
+        <p class="lead" data-i18n="hero.lead">By hand, from your phone or by AI agents. Live video and sound, your own controls, and tests you record by playing. The console stays offline.</p>
         <div class="hero-cta">
           <a class="btn primary" id="dl-main" href="https://github.com/phantomptr/ns2bench/releases/latest">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 3v12m0 0-4-4m4 4 4-4M5 21h14"/></svg>
@@ -127,6 +127,21 @@
           <p data-i18n="features.drive.text">Keyboard, mouse or your own gamepad, through a small input device on the console's USB port. On-screen Joy-Con light up with every press.</p>
         </article>
         <article class="card">
+          <span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/></svg></span>
+          <h3 data-i18n="features.phone.title">On your phone</h3>
+          <p data-i18n="features.phone.text">Scan a code and play on a phone or tablet in your home network. Nothing to install there.</p>
+        </article>
+        <article class="card">
+          <span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg></span>
+          <h3 data-i18n="features.controls.title">Your own controls</h3>
+          <p data-i18n="features.controls.text">Change any key or gamepad button. Add turbo, buttons that stay down, and macros on a single key.</p>
+        </article>
+        <article class="card">
+          <span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/></svg></span>
+          <h3 data-i18n="features.consoles.title">Several consoles</h3>
+          <p data-i18n="features.consoles.text">Keep a Switch 2 and a Switch 1 side by side, each with its own capture card. One click changes the console you watch.</p>
+        </article>
+        <article class="card">
           <span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 4v4M9 13v1M15 13v1M2 14h2M20 14h2"/></svg></span>
           <h3 data-i18n="features.agents.title">Let agents drive</h3>
           <p data-i18n="features.agents.text">An HTTP API, an MCP server with 45 tools and a command line tool. Agents can wait for the screen to react and find text on it. You see every agent action live, and one switch blocks agent input.</p>
@@ -134,7 +149,7 @@
         <article class="card">
           <span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m9 11 3 3 8-8"/><path d="M20 12v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9"/></svg></span>
           <h3 data-i18n="features.test.title">Test</h3>
-          <p data-i18n="features.test.text">Repeatable JSON tests with screenshots and a clip of the moments before any failure. Logs say what went wrong and what to do, and notifications tell you when something needs you.</p>
+          <p data-i18n="features.test.text">Press Record and play: NS2Bench turns it into a test you can run again, by hand or every night. If it fails, you get a screenshot and a clip of the moments before.</p>
         </article>
         <article class="card">
           <span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3 20 6v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="m9 12 2 2 4-4"/></svg></span>
@@ -149,6 +164,36 @@
       </div>
 
       <div class="tour">
+        <div class="tour-row">
+          <div class="tour-text">
+            <h3 data-i18n="tour.phone.title">Play from the sofa</h3>
+            <p data-i18n="tour.phone.text">Your phone becomes the screen and the controller.</p>
+            <ul class="ticks">
+              <li data-i18n="tour.phone.t1">Turn it on under Settings → Phone and scan the code.</li>
+              <li data-i18n="tour.phone.t2">It works only in your home network and with the link.</li>
+              <li data-i18n="tour.phone.t3">You can set it to watching only.</li>
+            </ul>
+          </div>
+          <figure class="shot tilt-r">
+            <img class="only-light" src="assets/shots/phone-light.webp" data-i18n-attr="alt:alt.phone" alt="The phone view: the console between two on-screen Joy-Con" width="1600" height="1000" loading="lazy">
+            <img class="only-dark" src="assets/shots/phone-dark.webp" data-i18n-attr="alt:alt.phone" alt="The phone view: the console between two on-screen Joy-Con" width="1600" height="1000" loading="lazy">
+          </figure>
+        </div>
+        <div class="tour-row flip">
+          <div class="tour-text">
+            <h3 data-i18n="tour.tests.title">Find out what broke</h3>
+            <p data-i18n="tour.tests.text">Record what you do once. NS2Bench repeats it and shows you what is different.</p>
+            <ul class="ticks">
+              <li data-i18n="tour.tests.t1">Tests can run by themselves at a time you pick.</li>
+              <li data-i18n="tour.tests.t2">Compare two runs side by side, before and after an update.</li>
+              <li data-i18n="tour.tests.t3">When a game crashes, the last 30 seconds are kept.</li>
+            </ul>
+          </div>
+          <figure class="shot tilt-l">
+            <img class="only-light" src="assets/shots/tests-light.webp" data-i18n-attr="alt:alt.tests" alt="Tests and clips: a list of test results, two passed and one failed" width="1600" height="1000" loading="lazy">
+            <img class="only-dark" src="assets/shots/tests-dark.webp" data-i18n-attr="alt:alt.tests" alt="Tests and clips: a list of test results, two passed and one failed" width="1600" height="1000" loading="lazy">
+          </figure>
+        </div>
         <div class="tour-row">
           <div class="tour-text">
             <h3 data-i18n="tour.yours.title">Make it yours</h3>
@@ -170,7 +215,7 @@
             <ul class="ticks">
               <li data-i18n="tour.settings.t1">Picture and sound lists only what your card offers. Sound comes through the same card.</li>
               <li data-i18n="tour.settings.t2">Input settings change without restarting the app.</li>
-              <li data-i18n="tour.settings.t3">Updates are checked daily and verified before they install.</li>
+              <li data-i18n="tour.settings.t3">Updates are checked every 6 hours and verified before they install.</li>
             </ul>
           </div>
           <figure class="shot tilt-l">
@@ -225,11 +270,12 @@
             <li data-i18n="agents.t2">You see every agent action live, as it happens.</li>
             <li data-i18n="agents.t3">One switch blocks agent input whenever you want.</li>
           </ul>
-          <div class="copy"><code id="cmd-mcp">claude mcp add ns2bench -- /Applications/NS2Bench.app/Contents/MacOS/ns2bench-app mcp</code><button class="btn small" type="button" data-copy="cmd-mcp" data-i18n="common.copy">Copy</button></div>
+          <div class="copy"><code id="cmd-mcp">claude mcp add --scope user --transport http ns2bench http://127.0.0.1:7630/mcp</code><button class="btn small" type="button" data-copy="cmd-mcp" data-i18n="common.copy">Copy</button></div>
           <p class="muted small" data-i18n="agents.note">Settings → API &amp; MCP in the app shows the exact configuration for your computer. <a href="https://github.com/phantomptr/ns2bench/blob/main/docs/REFERENCE.md#agents-mcp-and-http-api">Tools and HTTP API</a>.</p>
         </div>
         <figure class="shot tilt-r">
-          <img src="assets/shots/settings-integrations-dark.webp" data-i18n-attr="alt:alt.integrations" alt="NS2Bench Settings: API and MCP, with the configuration for agents" width="1600" height="1000" loading="lazy">
+          <img class="only-light" src="assets/shots/settings-integrations-light.webp" data-i18n-attr="alt:alt.integrations" alt="NS2Bench Settings: API and MCP, with the configuration for agents" width="1600" height="1000" loading="lazy">
+          <img class="only-dark" src="assets/shots/settings-integrations-dark.webp" data-i18n-attr="alt:alt.integrations" alt="NS2Bench Settings: API and MCP, with the configuration for agents" width="1600" height="1000" loading="lazy">
         </figure>
       </div>
     </div>
@@ -298,7 +344,20 @@
     </div>
   </section>
 
-  <section class="section" id="thanks" aria-labelledby="thanks-title">
+  <section class="section" id="news" aria-labelledby="news-title">
+    <div class="wrap">
+      <div class="section-head">
+        <div>
+          <h2 id="news-title" data-i18n="news.title">What's new</h2>
+          <p class="section-lead" data-i18n="news.lead">The newest versions and what changed in them.</p>
+        </div>
+        <a class="btn small" href="https://github.com/phantomptr/ns2bench/blob/main/CHANGELOG.md" data-i18n="news.all">All versions</a>
+      </div>
+      <div class="grid news" lang="en"><!-- NEWS: the newest versions, from CHANGELOG.md (scripts/site-build.mjs) --></div>
+    </div>
+  </section>
+
+  <section class="section alt" id="thanks" aria-labelledby="thanks-title">
     <div class="wrap">
       <div class="thanks-hero">
         <span class="thanks-heart" aria-hidden="true">♥</span>
@@ -345,7 +404,7 @@
     </div>
   </section>
 
-  <section class="section alt" id="community" aria-labelledby="community-title">
+  <section class="section" id="community" aria-labelledby="community-title">
     <div class="wrap">
       <h2 id="community-title" data-i18n="community.title">Community</h2>
       <div class="grid community">

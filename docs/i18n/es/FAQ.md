@@ -52,6 +52,10 @@ Si quieres todos los botones, incluidos C, GL y GR, usa una placa Linux: su modo
 
 La consola necesita una forma de sacar HDMI, que normalmente es la base. El dispositivo de entrada se conecta a uno de los puertos USB de la base.
 
+## ¿Puedo usar más de una consola?
+
+Sí. Dale a cada consola su propia capturadora y añádela en **Ajustes → Consolas**. Un clic en su imagen la muestra en grande. Las consolas pueden compartir un dispositivo de entrada: su cable va conectado a una consola cada vez y las pulsaciones solo llegan allí. También funciona una Switch 1. Consulta [Varias consolas](setup.md#several-consoles) en la guía de configuración.
+
 ## ¿Puedo usarlo sin dispositivo de entrada?
 
 Sí. Elige **Solo visualización (sin dispositivo de entrada)** en Ajustes → Dispositivos. Puedes ver, escuchar, hacer capturas, guardar clips y leer texto en pantalla.
@@ -118,9 +122,17 @@ GL y GR son los dos botones traseros del Mando Pro de Nintendo Switch 2; los Joy
 
 Sí. Conéctalo al ordenador; NS2Bench lo asigna por posición de botón (el botón frontal inferior es B).
 
+## ¿Puedo cambiar las teclas o usar turbo y macros?
+
+Sí, en **Ajustes → Botones**. Haz clic en una tecla o botón del mando y pulsa el nuevo. Un botón también puede pulsarse una y otra vez mientras lo mantienes (turbo) o quedarse pulsado hasta que lo pulses de nuevo. **Grabar una macro** guarda una serie de pulsaciones que se reproduce con una sola tecla.
+
 ## ¿Puedo escribir con un teclado?
 
 Elige **Tu teclado envía → Teclado y ratón** en el panel Controlando. La consola ve un teclado USB real. Necesitas una placa Linux, una Pico en modo estándar o un CH9329.
+
+## ¿Puedo jugar en el móvil o la tableta?
+
+Sí. Activa **Vista en el móvil** en **Ajustes → Móvil** y escanea el código con la cámara del móvil. Debe estar en la misma red doméstica y no hay que instalar nada. También puedes permitir solo mirar. Quien tenga el enlace puede usarlo y la conexión no está cifrada, así que actívalo solo en una red de confianza. Se desactiva al cerrar NS2Bench.
 
 ## ¿Qué pasa cuando la consola entra en reposo?
 
@@ -210,6 +222,10 @@ En `~/.ns2bench/`: clips, informes de pruebas y un archivo de registro por día 
 ## ¿Puede NS2Bench avisarme?
 
 Sí. **Ajustes → Notificaciones** activa notificaciones de escritorio para cuando se pierde Bridge o la imagen, terminan pruebas y clips, un agente empieza a controlar o hay una actualización lista. Por defecto solo aparecen mientras NS2Bench está en segundo plano.
+
+## ¿Cómo hago una prueba?
+
+Haz clic en **Pruebas y clips** en la barra superior, pulsa **Grabar una prueba** y juega. NS2Bench anota cada botón y su momento. Después elige **Añadir una comprobación al final**, para que la prueba mire la pantalla, y **Guardar prueba**. Si una ejecución falla, ves el paso, una captura y el vídeo de los momentos previos. En **Ejecutar mis pruebas automáticamente** eliges la hora y los días.
 
 ## ¿Cómo instalo la herramienta de línea de comandos?
 

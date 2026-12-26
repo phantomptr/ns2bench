@@ -6,9 +6,9 @@ are welcome on [GitHub](https://github.com/phantomptr/ns2bench/issues/new/choose
 
 ## Next
 
-- **Wake from sleep.** Keep the Bridge powered when the console sleeps (separately powered
-  board, no back-feeding) and test waking with a HOME press; or HDMI-CEC "Match TV Power
-  State" through a CEC-capable device. Today the console must be woken with its button.
+- **Wake from sleep without extra hardware.** Keep the Bridge powered when the console sleeps
+  (separately powered board, no back-feeding) and test waking with a HOME press. Today it takes
+  a USB-CEC adapter or a power-button presser.
 - **An HTML report** of a night's scheduled tests, to share.
 - **Go to this text on Windows and Linux.** Their text recognition isn't steady enough yet.
 - **More console profiles.** Screens and routes for System Settings sub-pages, eShop-free
@@ -25,7 +25,7 @@ are welcome on [GitHub](https://github.com/phantomptr/ns2bench/issues/new/choose
 - **More Bridges.** Verified guides for Raspberry Pi Zero 2 W and Pi 4/5, an ESP32-S3 USB
   firmware, and a Pico W over Wi-Fi so the Pico needs no UART adapter.
 - **Pro mode on more devices.** The Switch 2 Pro Controller identity on the Pico.
-- **Several consoles.** One NS2Bench window per console, or a grid, for test farms.
+- **Several controllers at once,** and consoles that share one capture card through an HDMI switch.
 
 ## Everyday use
 

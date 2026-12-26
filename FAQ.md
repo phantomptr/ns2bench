@@ -52,6 +52,10 @@ If you want every button, including C, GL and GR, use a Linux board: its Pro mod
 
 The console needs a way to output HDMI, which normally means the dock. The input device plugs into one of the dock's USB ports.
 
+## Can I use more than one console?
+
+Yes. Give each console its own capture card and add it under **Settings → Consoles**. A click on its picture shows it big. The consoles can share one input device: its cable is plugged into one console at a time, and presses go only there. A Switch 1 works too. See [Several consoles](docs/setup/README.md#several-consoles) in the setup guide.
+
 ## Can I use it without an input device?
 
 Yes. Choose **View only** in Settings → Devices. You can watch, listen, take screenshots, save clips and read on-screen text.
@@ -118,9 +122,17 @@ GL and GR are the two back buttons on the Nintendo Switch 2 Pro Controller; Joy-
 
 Yes. Plug it into the computer; NS2Bench maps it by button position (the bottom face button is B).
 
+## Can I change the keys, or use turbo and macros?
+
+Yes, under **Settings → Buttons**. Click a key or gamepad button and press the new one. A button can also press again and again while you hold it (turbo), or stay down until you press it once more. **Record a macro** saves a row of presses that one key plays.
+
 ## Can I type with a keyboard?
 
 Choose **Your keyboard sends → Keyboard & mouse** in the Controller panel. The console sees a real USB keyboard. This needs a Linux board or a Pico in standard mode, or a CH9329.
+
+## Can I play on my phone or tablet?
+
+Yes. Turn on **Phone view** under **Settings → Phone** and scan the code with the phone's camera. The phone must be in the same home network; there is nothing to install. You can also allow watching only. Whoever has the link can use it and the connection isn't encrypted, so turn it on only in a network you trust. It turns off when NS2Bench closes.
 
 ## What happens when the console sleeps?
 
@@ -210,6 +222,10 @@ In `~/.ns2bench/`: clips, test reports, and a log file per day in `~/.ns2bench/l
 ## Can NS2Bench notify me?
 
 Yes. **Settings → Notifications** turns on desktop notifications for when the Bridge or the picture drops, tests and clips finish, an agent starts driving, or an update is ready. By default they only show while NS2Bench is in the background.
+
+## How do I make a test?
+
+Click **Tests & clips** in the top bar, press **Record a test** and play. NS2Bench notes every button and its timing. Then choose **Add a check at the end**, so the test looks at the screen, and **Save test**. If a run fails, you see the step, a screenshot and the video of the moments before. Under **Run my tests by themselves** you pick a time and the days.
 
 ## How do I install the command line tool?
 

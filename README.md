@@ -104,6 +104,7 @@ Good for:
 - **See and hear the console:** live 1080p60 video and sound from any USB HDMI capture card. Screenshots, 30-second clips, and reading on-screen text (OCR).
 - **Drive it:** keyboard, mouse or your own gamepad, sent through a small input device on the console's USB port. On-screen Joy-Con light up with every press.
 - **Your own controls:** change any key or gamepad button, turbo, buttons that stay down, and macros on a key.
+- **Several consoles:** a Switch 2 and a Switch 1 side by side, each with its own capture card. They can share one input device.
 - **On your phone:** scan a code and see, hear and play the console on a phone or tablet in your home network.
 - **Let agents drive it:** an HTTP API and an MCP server (Claude Code, Codex, opencode and others). You watch every agent action live, and one switch blocks agent input.
 - **Catch crashes:** when the console shows an error screen, NS2Bench keeps the last 30 seconds, the screen and the last buttons pressed.

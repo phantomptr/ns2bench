@@ -77,6 +77,25 @@ export function fold(html) {
     (_, id, q, a) => `<details id="${id}"><summary><h2>${q}</h2></summary>\n<div class="answer">\n${a.trimEnd()}\n</div></details>\n`)).join('');
 }
 
+/** The newest versions as cards: the start of each change in CHANGELOG.md, never one that isn't out yet. */
+export function news(text, version, { versions = 6, changes = 5 } = {}) {
+  const num = (v) => v.split('.').reduce((n, x) => n * 1000 + Number(x), 0);
+  const inline = new Marked({ gfm: true });
+  return [...text.matchAll(/^## (\d+\.\d+\.\d+)\s*\n([\s\S]*?)(?=^## |(?![\s\S]))/gm)]
+    .filter(([, v]) => num(v) <= num(version)).slice(0, versions).map(([, v, body]) => {
+      const all = [...body.matchAll(/^- (.+)$/gm)].map((m) => m[1]).filter((s) => !/^\*\*(Updated parts|Smaller fixes|Fixed):/.test(s));
+      const items = all.slice(0, changes).map((s) => {
+        const bold = /^\*\*(?:New: )?(.+?)\*\*/.exec(s);
+        // a bold sentence says it all; a bold name ("Macros.") needs the sentence after it
+        const next = bold && /^\s*(.+?[.!?])(?=\s|$)/.exec(s.slice(bold[0].length))?.[1];
+        const short = bold && /[.!?]$/.test(bold[1]) ? (bold[1].length < 45 && next ? `${bold[1]} ${next}` : bold[1]) : s.replaceAll('**', '').replace(/^New: /, '').split(/(?<=[.!?])\s+(?=[A-Z])/)[0];
+        return `<li>${inline.parseInline(short.replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/[,;:]$/, '.'))}</li>`;
+      });
+      const more = all.length > changes ? `<li><a href="${repo}/releases/tag/v${v}">+ ${all.length - changes} more</a></li>` : '';
+      return `<article class="card"><h3><a href="${repo}/releases/tag/v${v}">${v}</a></h3><ul>${items.join('')}${more}</ul></article>`;
+    }).join('\n');
+}
+
 // The head script: the language (?lang=, saved choice, browser) and theme before anything is
 // drawn. The same as site/index.html's.
 const headScript = `<script>
@@ -254,6 +273,7 @@ export function build({ checkWords = true } = {}) {
   cpSync(join(root, 'site'), out, { recursive: true });
   const index = readFileSync(join(out, 'index.html'), 'utf8')
     .replaceAll('__VERSION__', version)
+    .replace(/<!-- NEWS[^>]*-->/, () => news(readFileSync(join(root, 'CHANGELOG.md'), 'utf8'), version))
     .replace('</head>', `<meta name="ns2bench-version" content="${version}">\n</head>`);
   writeFileSync(join(out, 'index.html'), index);
 

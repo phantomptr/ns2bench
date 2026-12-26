@@ -52,6 +52,10 @@ Si vous voulez tous les boutons, y compris C, GL et GR, utilisez une carte Linux
 
 La console doit pouvoir sortir du HDMI, ce qui passe normalement par la station d’accueil. L’appareil d’entrée se branche sur l’un de ses ports USB.
 
+## Puis-je utiliser plusieurs consoles ?
+
+Oui. Donnez à chaque console sa propre carte de capture et ajoutez-la dans **Réglages → Consoles**. Un clic sur son image l’affiche en grand. Les consoles peuvent partager un périphérique d’entrée : son câble est branché sur une seule console à la fois, et les appuis n’arrivent que là. Une Switch 1 fonctionne aussi. Voir [Plusieurs consoles](setup.md#several-consoles) dans le guide d’installation.
+
 ## Puis-je l’utiliser sans appareil d’entrée ?
 
 Oui. Choisissez **Visualisation seule (sans appareil d’entrée)** dans Réglages → Appareils. Vous pouvez regarder, écouter, faire des captures d’écran, enregistrer des clips et lire le texte à l’écran.
@@ -118,9 +122,17 @@ GL et GR sont les deux boutons arrière de la manette Pro Nintendo Switch 2 ; le
 
 Oui. Branchez-la sur l’ordinateur ; NS2Bench l’associe selon la position des boutons (le bouton frontal du bas est B).
 
+## Puis-je changer les touches ou utiliser le turbo et des macros ?
+
+Oui, dans **Réglages → Boutons**. Cliquez sur une touche ou un bouton de manette et appuyez sur le nouveau. Un bouton peut aussi se répéter tant que vous le maintenez (turbo) ou rester enfoncé jusqu’au prochain appui. **Enregistrer une macro** enregistre une suite d’appuis qu’une seule touche rejoue.
+
 ## Puis-je taper au clavier ?
 
 Choisissez **Votre clavier envoie → Clavier et souris** dans le panneau Pilotage. La console voit un vrai clavier USB. Il faut une carte Linux, un Pico en mode standard ou un CH9329.
+
+## Puis-je jouer sur mon téléphone ou ma tablette ?
+
+Oui. Activez **Vue sur téléphone** dans **Réglages → Téléphone** et scannez le code avec l’appareil photo du téléphone. Il doit être sur le même réseau domestique ; il n’y a rien à installer. Vous pouvez aussi n’autoriser que l’affichage. Toute personne ayant le lien peut l’utiliser et la connexion n’est pas chiffrée : activez-la uniquement sur un réseau de confiance. Elle se désactive quand NS2Bench se ferme.
 
 ## Que se passe-t-il quand la console se met en veille ?
 
@@ -210,6 +222,10 @@ Dans `~/.ns2bench/` : clips, rapports de test et un fichier journal par jour dan
 ## NS2Bench peut-il me prévenir ?
 
 Oui. **Réglages → Notifications** active des notifications de bureau quand le Bridge ou l’image se coupe, quand des tests et des clips se terminent, quand un agent commence à piloter ou quand une mise à jour est prête. Par défaut, elles ne s’affichent que lorsque NS2Bench est en arrière-plan.
+
+## Comment créer un test ?
+
+Cliquez sur **Tests et clips** dans la barre du haut, puis sur **Enregistrer un test**, et jouez. NS2Bench note chaque bouton et son moment. Choisissez ensuite **Ajouter une vérification à la fin**, pour que le test regarde l’écran, puis **Enregistrer le test**. Si une exécution échoue, vous voyez l’étape, une capture d’écran et la vidéo des instants précédents. Sous **Lancer mes tests automatiquement**, vous choisissez l’heure et les jours.
 
 ## Comment installer l’outil en ligne de commande ?
 
