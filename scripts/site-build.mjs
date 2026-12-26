@@ -16,7 +16,7 @@ const repo = 'https://github.com/phantomptr/ns2bench';
 const site = 'https://ns2bench.phantomptr.com';
 
 // GitHub-style heading ids, so README/FAQ anchors work on the site too.
-export const slug = (s) => s.toLowerCase().replace(/<[^>]+>/g, '').replace(/[^\p{L}\p{N}\s-]/gu, '').trim().replace(/\s/g, '-');
+export const slug = (s) => s.toLowerCase().replace(/<[^>]+>/g, '').replace(/&(#\d+|\w+);/g, '').replace(/[^\p{L}\p{N}\s-]/gu, '').trim().replace(/\s/g, '-');
 
 const esc = (s) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 
@@ -68,6 +68,13 @@ export function render(md, { from = '', englishFrom = null, ids = null, dropTitl
     },
   });
   return { html: marked.parse(md), toc, ids: headingIds };
+}
+
+/** Each question (## heading) with its answer as <details id="…"><summary>: the page folds, the
+ *  #links stay the same, and the Discord bot finds the questions by them. */
+export function fold(html) {
+  return html.split(/(?=<h[12] id=")/).map((part) => part.replace(/^<h2 id="([^"]+)">([\s\S]*?)<\/h2>\n?([\s\S]*)$/,
+    (_, id, q, a) => `<details id="${id}"><summary><h2>${q}</h2></summary>\n<div class="answer">\n${a.trimEnd()}\n</div></details>\n`)).join('');
 }
 
 // The head script: the language (?lang=, saved choice, browser) and theme before anything is
@@ -193,7 +200,8 @@ ${main}
 }
 
 /** One language's TOC and article. */
-function docBlock(lang, { html, toc }) {
+function docBlock(lang, { html, toc }, folded) {
+  if (folded) html = fold(html);
   return `<div class="wrap doc-layout" data-doc lang="${lang}">
   <nav class="doc-toc" data-i18n-attr="aria-label:doc.toc" aria-label="On this page"><p data-i18n="doc.toc">On this page</p><ul>${toc.map((t) => `<li><a href="#${t.id}">${t.text}</a></li>`).join('')}</ul></nav>
   <article class="doc" lang="${lang}" data-lang="${lang}">
@@ -205,7 +213,7 @@ ${html}  </article>
  *  the page has one set of heading ids at a time. A missing translation falls back to English. */
 function docMain(englishFile, translated, opts) {
   const en = render(readFileSync(join(root, englishFile), 'utf8'), { ...opts, from: dirname(englishFile) === '.' ? '' : dirname(englishFile) });
-  const parts = [docBlock('en', en)];
+  const parts = [docBlock('en', en, opts.folded)];
   const found = [];
   for (const [code] of LANGS.slice(1)) {
     const file = join(root, 'docs/i18n', code, translated);
@@ -216,7 +224,7 @@ function docMain(englishFile, translated, opts) {
       // headings share the English anchors by position: one missing makes every later link wrong
       throw new Error(`docs/i18n/${code}/${translated} has ${tr.ids.length} headings, English has ${en.ids.length}, or they are in another order`);
     }
-    parts.push(`<template data-lang="${code}">\n${docBlock(code, tr)}\n</template>`);
+    parts.push(`<template data-lang="${code}">\n${docBlock(code, tr, opts.folded)}\n</template>`);
     found.push(code);
   }
   const note = `<div class="wrap"><p class="doc-note muted" data-doc-fallback hidden data-i18n="doc.untranslated">This page isn't translated into your language yet, so it's shown in English.</p></div>\n`;
@@ -256,7 +264,7 @@ export function build({ checkWords = true } = {}) {
   const setup = docMain('docs/setup/README.md', 'setup.md', { dropTitle: true, tocDepth: 2 });
   writeFileSync(join(out, 'setup/index.html'), page({ ...pages.setup, main: setup.main }));
 
-  const faq = docMain('FAQ.md', 'FAQ.md', { tocDepth: 1 });
+  const faq = docMain('FAQ.md', 'FAQ.md', { tocDepth: 1, folded: true });
   mkdirSync(join(out, 'faq'), { recursive: true });
   writeFileSync(join(out, 'faq/index.html'), page({ ...pages.faq, main: faq.main }));
   const langs = (l) => (l.length ? l.join(', ') : 'none yet');

@@ -969,6 +969,50 @@ code {
   font-size: 20px;
   font-weight: 650;
 }
+.doc details {
+  border-bottom: 1px solid var(--line);
+  scroll-margin-top: 80px;
+}
+.doc details:last-child {
+  border-bottom: 0;
+}
+.doc summary {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding: 14px 0;
+  cursor: pointer;
+  list-style: none;
+}
+.doc summary::-webkit-details-marker {
+  display: none;
+}
+.doc summary::after {
+  content: "";
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-inline: auto 6px;
+  border: solid var(--muted);
+  border-width: 0 2px 2px 0;
+  transform: translateY(-3px) rotate(45deg);
+}
+.doc details[open] > summary::after {
+  transform: translateY(1px) rotate(225deg);
+}
+.doc summary:hover h2 {
+  color: var(--accent);
+}
+.doc summary h2 {
+  margin: 0;
+  font-size: 18px;
+}
+.doc .answer {
+  padding-bottom: 14px;
+}
+.doc .answer > :first-child {
+  margin-top: 0;
+}
 .doc h3 {
   margin: 24px 0 6px;
   font-size: 17px;

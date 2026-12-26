@@ -228,6 +228,21 @@
     btn.addEventListener("click", () => copy(btn, document.getElementById("coin-address").textContent));
   }
 
+  /** Go to the #link in the address; a folded question there opens. */
+  function showLinked() {
+    let el = null;
+    try { el = document.getElementById(decodeURIComponent(location.hash.slice(1))); } catch { /* not a link of ours */ }
+    if (!el) return;
+    if (el.tagName === "DETAILS") el.open = true;
+    el.scrollIntoView();
+  }
+  addEventListener("hashchange", showLinked);
+  // Opening a question puts its link into the address bar, ready to copy.
+  document.addEventListener("click", (e) => {
+    const d = e.target.closest?.(".doc summary")?.parentElement;
+    if (d?.id && !d.open) history.replaceState(null, "", `#${d.id}`);
+  });
+
   loadWords().then(() => {
     showArticle();
     translatePage();
@@ -235,8 +250,6 @@
     setupThanks();
     root.classList.remove("i18n-wait");
     // The page's text changed under a #link: go to where it points now.
-    if (lang !== "en" && location.hash.length > 1) {
-      document.getElementById(decodeURIComponent(location.hash.slice(1)))?.scrollIntoView();
-    }
+    if (location.hash.length > 1) showLinked();
   });
 })();

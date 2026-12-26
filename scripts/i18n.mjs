@@ -17,12 +17,17 @@ const wanted = (s) => /\p{L}{2}/u.test(s) && !/^[A-Za-z0-9]{25,}$/.test(s) && !/
   && !['NS2Bench', 'MCP', 'HTTP API', 'FPS', 'WASD', 'TFGH', 'Bksp', 'Enter', 'Escape', 'POST', 'GameChat', 'VideoDecoder',
     'Content-Type', 'Content-Type: application/json', 'Discord', 'UndefinedLab Discord', 'GitHub', 'Ko-fi', 'X (@phantomptr)'].includes(s);
 
+// (again and again until nothing is left to take out)
+const without = (s, ...parts) => {
+  for (const re of parts) for (let old = ''; old !== s;) { old = s; s = s.replace(re, ''); }
+  return s;
+};
+
 export function extract() {
   const keys = new Set();
   const add = (s) => { s = decode(s).replace(/\s+/g, ' ').trim(); if (s && wanted(s)) keys.add(s); };
-  const html = ['index.html', 'phone.html'].map((f) => readFileSync(join(web, f), 'utf8')).join('\n')
-    .replace(/<script[\s\S]*?<\/script>/g, '').replace(/<style[\s\S]*?<\/style>/g, '')
-    .replace(/<pre[^>]*>[\s\S]*?<\/pre>/g, '').replace(/<svg[\s\S]*?<\/svg>/g, '');
+  const html = without(['index.html', 'phone.html'].map((f) => readFileSync(join(web, f), 'utf8')).join('\n'),
+    /<script[\s\S]*?<\/script>/g, /<style[\s\S]*?<\/style>/g, /<pre[^>]*>[\s\S]*?<\/pre>/g, /<svg[\s\S]*?<\/svg>/g);
   for (const m of html.matchAll(/>([^<>]+)</g)) add(m[1]);
   for (const m of html.matchAll(/\s(?:title|aria-label|placeholder)="([^"]*)"/g)) add(m[1]);
   for (const f of readdirSync(web).filter((f) => f.endsWith('.js') && f !== 'i18n.js')) {
