@@ -286,6 +286,12 @@ test('guidance: shortcuts, action search, confirm before installing, What’s ne
   await p.reload();
   await p.waitForSelector('#whatsnew[open]', { timeout: 10000 });
   assert.ok((await p.textContent('#whatsnew-body')).length > 50);
+  // code inside bold text is code, not backticks
+  assert.equal(await p.evaluate(async () => {
+    const src = performance.getEntriesByType('resource').map((r) => r.name).find((n) => /\/settings\.js/.test(n)), el = document.createElement('div');
+    (await import(src)).renderNotes(el, '- **`ns2bench send app.nro`** sends it');
+    return el.innerHTML;
+  }), '<ul><li><b><code>ns2bench send app.nro</code></b> sends it</li></ul>');
   assert.deepEqual(errors, []);
   await ctx.close();
 });

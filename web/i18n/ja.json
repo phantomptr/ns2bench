@@ -833,6 +833,7 @@
   "The picture hardly moved. Measure while something moves: turn the camera or walk around.": "映像がほとんど動きませんでした。カメラを回す、歩くなど、動きのあるときに測ってください。",
   "The picture is lost or comes back": "映像が途切れたり復帰したりしたとき",
   "The picture to compare with": "比べる画像",
+  "The plugin on %1 doesn’t answer. The console must be awake and on the network. After a restart of the console, start the plugin again: open “NS2Bench console plugin” in hbmenu.": "%1のプラグインが応答しません。本体がスリープしておらず、ネットワークにつながっている必要があります。本体を再起動したあとは、hbmenuで「NS2Bench console plugin」を開いてプラグインをもう一度起動してください。",
   "The recording ended: five minutes is the longest it can be.": "記録を終了しました。記録できるのは最長5分です。",
   "The recording ended: the controller moved to another console.": "記録を終了しました。コントローラーが別の本体に移りました。",
   "The recording had already ended, so this screen is not in it.": "記録はすでに終了していたため、この画面は含まれていません。",

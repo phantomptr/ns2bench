@@ -833,6 +833,7 @@
   "The picture hardly moved. Measure while something moves: turn the camera or walk around.": "L’image a à peine bougé. Mesurez pendant que quelque chose bouge : tournez la caméra ou marchez.",
   "The picture is lost or comes back": "L’image est perdue ou revient",
   "The picture to compare with": "L’image de référence",
+  "The plugin on %1 doesn’t answer. The console must be awake and on the network. After a restart of the console, start the plugin again: open “NS2Bench console plugin” in hbmenu.": "Le plugin sur %1 ne répond pas. La console doit être allumée et connectée au réseau. Après un redémarrage de la console, relancez le plugin : ouvrez « NS2Bench console plugin » dans hbmenu.",
   "The recording ended: five minutes is the longest it can be.": "L’enregistrement est terminé : cinq minutes sont le maximum.",
   "The recording ended: the controller moved to another console.": "L’enregistrement est terminé : la manette est passée sur une autre console.",
   "The recording had already ended, so this screen is not in it.": "L’enregistrement était déjà terminé : cet écran n’en fait pas partie.",

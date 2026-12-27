@@ -642,7 +642,7 @@ export function renderNotes(el, md) {
     for (const part of text.split(/(\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\([^)]+\))/)) {
       if (!part) continue;
       let node;
-      if (part.startsWith('**')) node = Object.assign(document.createElement('b'), { textContent: part.slice(2, -2) });
+      if (part.startsWith('**')) { node = document.createElement('b'); inline(node, part.slice(2, -2)); }
       else if (part.startsWith('`')) node = Object.assign(document.createElement('code'), { textContent: part.slice(1, -1) });
       else if (part.startsWith('[')) {
         const [, label, href] = part.match(/^\[([^\]]+)\]\(([^)]+)\)$/);

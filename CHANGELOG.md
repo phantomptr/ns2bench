@@ -6,6 +6,19 @@ What's new in NS2Bench, written for humans.
 
 ## Unreleased
 
+**Console plugin**
+
+- When the plugin doesn't answer, the Controller panel now says what to do: after a restart of the console, start it again in hbmenu. It used to tell you to check the board's cable.
+- Installing the plugin no longer leaves "a login was refused" in the log.
+
+**Linux**
+
+- Security: a faulty message from another program can no longer cut NS2Bench off from the desktop's notifications (RUSTSEC-2026-0724).
+
+**Help**
+
+- "What's new" shows commands in bold text properly, without backticks around them.
+
 ## 0.0.47
 
 **Console plugin (first test version)**

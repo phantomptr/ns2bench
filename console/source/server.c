@@ -146,7 +146,8 @@ void serve(const server_t *cfg) {
         if (next_.fd >= 0 && p[2].fd == next_.fd && p[2].revents) {
             if (cfg->token(token, sizeof token) == 0) token[0] = 0;
             if ((why = hear(&next_, token))) {
-                if (!next_.s.authed) say("a login was refused: %s", why);
+                /* a connection without a word is only a look whether the plugin is up */
+                if (!next_.s.authed && next_.n) say("a login was refused: %s", why);
                 drop(&next_, why);
             } else if (next_.s.authed) {
                 drop(&now_, "another one took over");

@@ -833,6 +833,7 @@
   "The picture hardly moved. Measure while something moves: turn the camera or walk around.": "畫面幾乎沒有動。請在有動靜時測量：轉動視角或四處走動。",
   "The picture is lost or comes back": "畫面遺失或恢復時",
   "The picture to compare with": "用於比較的畫面",
+  "The plugin on %1 doesn’t answer. The console must be awake and on the network. After a restart of the console, start the plugin again: open “NS2Bench console plugin” in hbmenu.": "%1 上的外掛沒有回應。主機必須處於喚醒狀態並連接到網路。主機重新啟動後，請再次啟動外掛：在 hbmenu 中開啟「NS2Bench console plugin」。",
   "The recording ended: five minutes is the longest it can be.": "錄製已結束：最長五分鐘。",
   "The recording ended: the controller moved to another console.": "錄製已結束：控制器已移到另一台主機。",
   "The recording had already ended, so this screen is not in it.": "錄製已經結束，因此其中不包含此畫面。",

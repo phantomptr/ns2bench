@@ -104,6 +104,8 @@ function chain(s) {
   const steps = [];                 // [class, text]
   const step = (text, state) => (steps.length && steps.push(['arrow', '→']), steps.push([state, `${text} ${state === 'ok' ? '✓' : state === 'bad' ? '✗' : state === 'warn' ? '…' : ''}`.trim()]));
   let why = '', fixes = () => [], fixKey = '';
+  const plugin = inp.backend === 'plugin';
+  const via = plugin ? t('Console plugin') : t('Board');
   step(t('Computer'), 'ok');
   if (inp.backend === 'none' || !inp.backend) {
     step(t('No input device'), '');
@@ -111,12 +113,13 @@ function chain(s) {
     fixKey = 'devices';
     fixes = () => [button(t('Choose input device'), () => document.dispatchEvent(new CustomEvent('ns2bench:settings', { detail: 'devices' })))];
   } else if (!inp.connected) {
-    step(t('Board'), 'bad');
+    step(via, 'bad');
     step(name, '');
-    why = t('The computer can’t reach the board. Check its network cable, and that it has power (a console’s USB port powers it).');
+    why = plugin ? t('The plugin on %1 doesn’t answer. The console must be awake and on the network. After a restart of the console, start the plugin again: open “NS2Bench console plugin” in hbmenu.').replace('%1', () => name)
+      : t('The computer can’t reach the board. Check its network cable, and that it has power (a console’s USB port powers it).');
     if (inp.detail) why += ` (${inp.detail})`;
   } else {
-    step(`${t('Board')} ${inp.rtt_ms != null ? `${Math.round(inp.rtt_ms)} ms` : ''}`.trim(), 'ok');
+    step(`${via} ${inp.rtt_ms != null ? `${Math.round(inp.rtt_ms)} ms` : ''}`.trim(), 'ok');
     const usb = inp.usb || '';
     if (usb.startsWith('configured')) step(name, 'ok');
     else if (usb === 'suspended') {
@@ -124,7 +127,7 @@ function chain(s) {
       why = t('%1 is asleep. A button press wakes it.').replace('%1', () => name);
     } else if (usb === 'not attached') {
       step(name, 'bad');
-      why = inp.backend === 'plugin' ? t('The console sent the controller away, or refused it. Press a button to connect it again.') : t('The board has power but %1 hasn’t connected to it. Wake the console, reseat the cable, or try another USB port.').replace('%1', () => name);
+      why = plugin ? t('The console sent the controller away, or refused it. Press a button to connect it again.') : t('The board has power but %1 hasn’t connected to it. Wake the console, reseat the cable, or try another USB port.').replace('%1', () => name);
     } else if (inp.usb == null) step(name, '');
     else {
       step(name, 'warn');

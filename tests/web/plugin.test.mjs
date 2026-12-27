@@ -3,7 +3,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { createServer } from 'node:net';
+import { connect, createServer } from 'node:net';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -95,8 +95,14 @@ test('chosen for a console in Settings, it presses there; the board goes on in t
 
 test('the console restarts: it comes back, and the buttons still go there', { skip, timeout: 60000 }, async () => {
   const was = (await (await consoles()).json()).controller_on;
+  const p = await browser.newPage();
+  await p.goto(`${BASE}/?ui=${UI}`, { waitUntil: 'domcontentloaded' });
+  await until(async () => /Console plugin \d+ ms/.test(await p.textContent('#chain')), 10000, 'the plugin in the panel');
   await off();
   await until(async () => !(await status()).connected, 8000, 'the plugin to be gone');
+  await until(async () => /start the plugin again/.test(await p.textContent('#chain-why')), 5000, 'the panel to say what to do');
+  assert.doesNotMatch(await p.textContent('#chain') + await p.textContent('#chain-why'), /board/i);
+  await p.close();
   await sleep(1500);
   console_();
   await until(async () => (await status()).connected, 15000, 'the plugin to be back');
@@ -105,6 +111,17 @@ test('the console restarts: it comes back, and the buttons still go there', { sk
   heard = [];
   assert.equal((await press(['B'])).status, 200);
   await until(() => heard.includes('pad 2 8 128 128 128 128'), 3000, 'the press');
+});
+
+test('a look whether it is up is no refused login; a wrong key is', { skip, timeout: 30000 }, async () => {
+  const refused = async () => (JSON.stringify(await (await fetch(`${BASE}/api/logs?limit=500`)).json()).match(/a login was refused/g) || []).length;
+  const knock = (text) => new Promise((r) => { const c = connect(7631, '127.0.0.1', () => c.end(text)); c.on('error', r); c.on('close', r); c.resume(); });
+  const was = await refused();
+  await knock('');
+  await sleep(1500);
+  assert.equal(await refused(), was);
+  await knock('{"hello":"another-key-0123456789"}\n');
+  await until(async () => await refused() === was + 1, 5000, 'the refusal in the log');
 });
 
 test('a script can’t choose it, or where its key goes', { skip }, async () => {

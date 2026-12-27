@@ -833,6 +833,7 @@
   "The picture hardly moved. Measure while something moves: turn the camera or walk around.": "Картинка почти не двигалась. Измеряйте в движении: поверните камеру или пройдитесь.",
   "The picture is lost or comes back": "Изображение пропадает или возвращается",
   "The picture to compare with": "Снимок для сравнения",
+  "The plugin on %1 doesn’t answer. The console must be awake and on the network. After a restart of the console, start the plugin again: open “NS2Bench console plugin” in hbmenu.": "Плагин на %1 не отвечает. Консоль должна быть включена и подключена к сети. После перезагрузки консоли запустите плагин снова: откройте «NS2Bench console plugin» в hbmenu.",
   "The recording ended: five minutes is the longest it can be.": "Запись завершена: пять минут — это максимум.",
   "The recording ended: the controller moved to another console.": "Запись завершена: контроллер перешёл к другой консоли.",
   "The recording had already ended, so this screen is not in it.": "Запись уже завершилась, поэтому этого экрана в ней нет.",
