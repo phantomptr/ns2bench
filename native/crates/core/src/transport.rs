@@ -10,6 +10,10 @@ use tokio::io::{AsyncRead, AsyncWrite};
 pub type Reader = Box<dyn AsyncRead + Unpin + Send>;
 pub type Writer = Box<dyn AsyncWrite + Unpin + Send>;
 
+/// Where the console plugin (console/) listens.
+pub const PLUGIN_PORT: u16 = 7631;
+pub const PLUGIN_TOKEN: &str = "~/.ns2bench/plugin.token";
+
 #[derive(Clone, Debug)]
 pub enum Link {
     Tcp { host: String, port: u16 },
@@ -22,6 +26,11 @@ impl Link {
         match cfg["backend"].as_str().unwrap_or("none") {
             "hidd" => match cfg["host"].as_str() {
                 Some(h) => Link::Tcp { host: h.into(), port: cfg["port"].as_u64().unwrap_or(7631) as u16 },
+                None => Link::None,
+            },
+            // (its own address and key: the board's stay as they are)
+            "plugin" => match cfg["plugin_host"].as_str() {
+                Some(h) => Link::Tcp { host: h.into(), port: PLUGIN_PORT },
                 None => Link::None,
             },
             "serial" => match cfg["serial_port"].as_str() {

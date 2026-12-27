@@ -45,5 +45,9 @@ for (const p of list) {
 // Material derived from GP2040-CE (MIT) is compiled into ns2bench-board: ship its notice too.
 parts.push('-'.repeat(78), 'GP2040-CE (derived data in ns2bench-board, see NOTICE)', 'License: MIT', '',
   readFileSync(join(root, 'LICENSES/GP2040-CE-MIT.txt'), 'utf8').trim(), '');
+for (const [name, license, file] of [['libkaihen (in ns2bench-plugin)', 'ISC', 'libkaihen-ISC'], ['libounce (in ns2bench-plugin)', 'ISC', 'libounce-ISC'],
+  ['libnx (in libounce)', 'ISC', 'libnx-ISC'], ['mimalloc (in libounce)', 'MIT', 'mimalloc-MIT']]) {
+  parts.push('-'.repeat(78), name, `License: ${license}`, '', readFileSync(join(root, `LICENSES/${file}.txt`), 'utf8').trim(), '');
+}
 writeFileSync(out, parts.join('\n') + '\n');
 console.log(`${list.length} packages -> ${out}`);

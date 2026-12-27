@@ -272,6 +272,10 @@ impl Bench {
             if self.hub.pending_follow.lock().unwrap().take().is_some() { self.apply_mode(); }
             return Ok(false);
         }
+        // The console plugin is a controller inside its console: no cable, and nothing to wait for.
+        if st["backend"] == "plugin" {
+            bail!(crate::inputs::Conflict(format!("the controller is the plugin inside {}: buttons go there. To control {}, choose its own controller in Settings → Devices, then click \"The controller is plugged in here\"", on.name(), c.name())));
+        }
         // (the board isn't told to start as this console's mode yet: it powers from the console
         // it is in, and that one sleeping and waking would restart it in the wrong mode there)
         *self.hub.pending_follow.lock().unwrap() = Some((c.id.clone(), std::time::Instant::now()));

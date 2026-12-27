@@ -207,6 +207,36 @@ Facultatif : compilez avec `NS2BENCH_TOKEN=... make pico` pour que le Pico exige
 - *Réponses illisibles ou absentes :* le débit doit correspondre au firmware (921600, sauf si vous l’avez compilé avec une autre valeur).
 - *N’utilisez jamais un adaptateur 5 V.* Les broches du Pico supportent uniquement 3,3 V.
 
+## Plugin de la console (Switch 2 avec kaiHEN)
+
+Une manette **à l’intérieur** de la console : un petit programme qui fonctionne derrière les jeux et les autres applications et reçoit les appuis par votre réseau. Sans carte et sans câble. La carte d’acquisition reste nécessaire pour l’image et le son.
+
+> C’est une première version de test. Sur une vraie Switch 2 (système 23.0.1), elle a été essayée dans des homebrews, dans le menu HOME et jusqu’à l’écran titre d’un jeu. Vos retours sont les bienvenus.
+
+**Il vous faut**
+
+- Une Switch 2 avec [kaiHEN](https://github.com/ouncebrew/kaihen). Une console sans jailbreak a besoin d’une carte, d’un Pico ou d’un CH9329.
+- La console et cet ordinateur sur le même réseau. La console n’a pas besoin d’Internet.
+
+**Installation**
+
+1. Sur la console, ouvrez **hbmenu** et appuyez sur **Y**. *NetLoader* s’affiche.
+2. Dans l’application NS2Bench : **Plugin de la console**, sur la page d’installation des réglages. Saisissez l’adresse IP de la console et cliquez sur **Installer sur la console**.
+3. La console indique que le plugin fonctionne et NS2Bench l’utilise dès lors. Appuyez sur **+** pour fermer l’installateur ; le plugin continue.
+
+NS2Bench crée une clé et la donne à la console (`~/.ns2bench/plugin.token`). Sans elle, personne sur votre réseau ne peut appuyer sur les boutons.
+
+**Ce qu’il ne peut pas faire**
+
+- Réveiller une console en veille. Utilisez le bouton de la console, HDMI-CEC ou une carte.
+- Démarrer seul après un redémarrage de la console. Rouvrez **NS2Bench console plugin** dans hbmenu.
+- GL et GR, un clavier ou une souris.
+
+**Problèmes courants**
+
+- *Connecté, mais les boutons ne font rien dans une application :* certaines n’acceptent qu’une manette. Éteignez les autres, carte comprise.
+- *Le retirer :* ouvrez **NS2Bench console plugin** dans hbmenu et appuyez sur **−**.
+
 ## Module CH9329
 
 ![CH9329 : USB vers la console, UART vers l’ordinateur](input-ch9329.svg)

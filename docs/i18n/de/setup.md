@@ -207,6 +207,36 @@ Optional: Baue mit `NS2BENCH_TOKEN=... make pico`, damit der Pico ein Token verl
 - *Wirre oder keine Antworten:* Die Baudrate muss zur Firmware passen (921600, außer du hast mit einem anderen Wert gebaut).
 - *Nutze nie einen 5-V-Adapter.* Die Pins des Pico vertragen nur 3,3 V.
 
+## Konsolen-Plugin (Switch 2 mit kaiHEN)
+
+Ein Controller **in** der Konsole: ein kleines Programm, das hinter Spielen und anderen Apps läuft und Tastendrücke über dein Netzwerk annimmt. Ohne Board und ohne Kabel. Für Bild und Ton brauchst du weiterhin die Capture-Karte.
+
+> Das ist eine erste Testversion. Auf einer echten Switch 2 (System 23.0.1) wurde sie in Homebrew, im HOME-Menü und bis zum Titelbild eines Spiels ausprobiert. Berichte sind willkommen.
+
+**Du brauchst**
+
+- Eine Switch 2 mit [kaiHEN](https://github.com/ouncebrew/kaihen). Eine Konsole ohne Jailbreak braucht ein Board, einen Pico oder einen CH9329.
+- Konsole und Computer im selben Netzwerk. Die Konsole braucht kein Internet.
+
+**Einrichten**
+
+1. Öffne auf der Konsole **hbmenu** und drücke **Y**. Es erscheint *NetLoader*.
+2. In der NS2Bench-App: **Konsolen-Plugin** auf der Installationsseite der Einstellungen. Gib die IP-Adresse der Konsole ein und klicke auf **Auf der Konsole installieren**.
+3. Die Konsole zeigt, dass das Plugin läuft, und NS2Bench benutzt es ab jetzt. Drücke **+**, um das Installationsprogramm zu schließen; das Plugin läuft weiter.
+
+NS2Bench erzeugt einen Schlüssel und gibt ihn der Konsole (`~/.ns2bench/plugin.token`). Ohne ihn kann niemand in deinem Netzwerk Tasten drücken.
+
+**Was es nicht kann**
+
+- Eine schlafende Konsole wecken. Nimm dafür die Taste der Konsole, HDMI-CEC oder ein Board.
+- Nach einem Neustart der Konsole von selbst starten. Öffne in hbmenu wieder **NS2Bench console plugin**.
+- GL und GR, Tastatur oder Maus.
+
+**Häufige Probleme**
+
+- *Verbunden, aber in einer App passiert nichts:* Manche Apps nehmen nur einen Controller an. Schalte die anderen aus, auch ein Board.
+- *Wieder entfernen:* Öffne in hbmenu **NS2Bench console plugin** und drücke **−**.
+
 ## CH9329-Modul
 
 ![CH9329: USB zur Konsole, UART zum Computer](input-ch9329.svg)

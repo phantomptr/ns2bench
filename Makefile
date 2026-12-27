@@ -10,7 +10,7 @@ NATIVE_REL   := native/target/release/ns2bench
 
 .DEFAULT_GOAL := help
 .PHONY: help build dev serve serve-dev test test-rust check board board-install netd \
-        need-board board-status board-logs board-mode-standard board-mode-pro pico app app-dev clean \
+        need-board board-status board-logs board-mode-standard board-mode-pro pico console app app-dev clean \
         site release-post i18n
 
 help: ## list targets
@@ -74,6 +74,9 @@ board-mode-pro: ## switch the console-facing USB device to a Switch 2 Pro Contro
 
 # ------------------------------------------------------------------ Raspberry Pi Pico input board
 PICO_ELF := firmware/pico/target/thumbv6m-none-eabi/release/ns2bench-pico
+console: ## build the console plugin for a Switch 2 with kaiHEN -> console/build/ns2bench-plugin.nro (needs Docker)
+	docker build -q -t ns2bench-console - < console/toolchain.Dockerfile
+	docker run --rm -u "$$(id -u):$$(id -g)" -v "$(CURDIR)":/w -w /w/console ns2bench-console make
 pico: ## build the NS2Bench Bridge firmware for Pico -> firmware/pico/ns2bench-pico.uf2 (NS2BENCH_TOKEN=..., NS2BENCH_BAUD=... optional)
 	@rustup target list --installed | grep -qx thumbv6m-none-eabi || rustup target add thumbv6m-none-eabi
 	cd firmware/pico && cargo build --release

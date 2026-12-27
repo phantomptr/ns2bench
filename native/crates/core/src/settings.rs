@@ -15,6 +15,7 @@ pub fn validate_input(v: &Value) -> anyhow::Result<()> {
         "serial_port",
         "baud",
         "token_file",
+        "plugin_host",
     ];
     anyhow::ensure!(
         obj.keys().all(|k| allowed.contains(&k.as_str())),
@@ -22,7 +23,7 @@ pub fn validate_input(v: &Value) -> anyhow::Result<()> {
     );
     let kind = v["backend"].as_str().unwrap_or("");
     anyhow::ensure!(
-        ["none", "hidd", "serial", "ch9329"].contains(&kind),
+        ["none", "hidd", "serial", "ch9329", "plugin"].contains(&kind),
         "unsupported input transport"
     );
     if kind == "hidd" {
@@ -35,6 +36,13 @@ pub fn validate_input(v: &Value) -> anyhow::Result<()> {
         anyhow::ensure!(
             v["port"].as_u64().is_some_and(|p| (1..=65535).contains(&p)),
             "Bridge port must be 1-65535"
+        );
+    }
+    if kind == "plugin" {
+        // (an address, not a name: the key must not go wherever a name happens to lead)
+        anyhow::ensure!(
+            v["plugin_host"].as_str().is_some_and(|h| h.parse::<std::net::Ipv4Addr>().is_ok_and(|a| !a.is_unspecified() && !a.is_multicast() && !a.is_broadcast())),
+            "the console's IP address is needed, for example 192.168.86.251"
         );
     }
     if let Some(t) = v.get("token_file").filter(|t| !t.is_null()) {
@@ -136,7 +144,7 @@ pub async fn set_input(State(b): State<S>, h: axum::http::HeaderMap, Json(v): Js
     // (also without a token_file: the engine would still connect to that address on its own)
     if !crate::server::from_browser(&h) {
         let cur = b.input_cfg.lock().unwrap().clone();
-        if ["backend", "host", "port", "serial_port", "token_file"].iter().any(|k| v[*k] != cur[*k]) {
+        if ["backend", "host", "port", "serial_port", "token_file", "plugin_host"].iter().any(|k| v[*k] != cur[*k]) {
             return Err(crate::server::ApiError(axum::http::StatusCode::FORBIDDEN,
                 "only the person at the NS2Bench page can change the Bridge address or its token file (Settings → Input)".into()));
         }
@@ -158,6 +166,7 @@ pub async fn set_input(State(b): State<S>, h: axum::http::HeaderMap, Json(v): Js
     b.hub.backend.replace(&v, b.logs.clone()).await;
     let what = match v["backend"].as_str().unwrap_or("none") {
         "hidd" => format!("NS2Bench Bridge at {}:{}", v["host"].as_str().unwrap_or("?"), v["port"]),
+        "plugin" => format!("console plugin at {}", v["plugin_host"].as_str().unwrap_or("?")),
         "serial" => format!("Pico on {}", v["serial_port"].as_str().unwrap_or("?")),
         "ch9329" => format!("CH9329 on {}", v["serial_port"].as_str().unwrap_or("?")),
         other => other.to_string(),
@@ -263,6 +272,9 @@ mod tests {
             validate_input(&json!({"backend":"hidd","host":"192.168.1.3","port":7631})).is_ok()
         );
         assert!(validate_input(&json!({"backend":"hidd","host":"","port":7631})).is_err());
+        assert!(validate_input(&json!({"backend":"plugin","plugin_host":"192.168.86.251"})).is_ok());
+        assert!(validate_input(&json!({"backend":"plugin","plugin_host":"console.example.com"})).is_err());
+        assert!(validate_input(&json!({"backend":"plugin","host":"192.168.86.251"})).is_err());
         assert!(validate_input(&json!({"backend":"hidd","host":"board","port":65536})).is_err());
         assert!(validate_input(&json!({"backend":"serial","serial_port":"-x","baud":1})).is_err());
         assert!(validate_input(&json!({"backend":"none","shell":"x"})).is_err());

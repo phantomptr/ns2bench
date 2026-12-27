@@ -242,6 +242,15 @@ enum Cmd {
         #[arg(long)]
         junit: Option<std::path::PathBuf>,
     },
+    /// Send a homebrew program to a console whose hbmenu shows NetLoader (press Y there), like nxlink
+    Send {
+        file: std::path::PathBuf,
+        /// the console's address (default: the one saved for this console)
+        #[arg(long)]
+        to: Option<String>,
+        /// words the program gets
+        args: Vec<String>,
+    },
     /// Press and watch the screen: did it register, how fast
     Probe {
         #[arg(required = true)]
@@ -303,7 +312,7 @@ enum Cmd {
     },
     /// Show or change the input device connection
     Input {
-        /// none | hidd | serial | ch9329
+        /// none | hidd | plugin | serial | ch9329
         #[arg(long)]
         backend: Option<String>,
         #[arg(long)]
@@ -434,6 +443,23 @@ async fn run(cli: Cli) -> Res<ExitCode> {
     let ok = |v: &Value| if raw { pretty(v) } else { println!("ok") };
     match cli.cmd {
         Cmd::Dev(a) => return dev::run(&c, a).await,
+        Cmd::Send { file, to, args } => {
+            let host = match to {
+                Some(h) => h,
+                None => {
+                    let v = get(&c, "/api/consoles").await.map_err(|e| format!("{e}; or name the console with --to ADDRESS"))?;
+                    let want = c.console.clone().or_else(|| v["controller_on"].as_str().map(str::to_string));
+                    let list = v["consoles"].as_array().cloned().unwrap_or_default();
+                    let it = list.iter().find(|x| want.as_deref().is_none_or(|w| x["id"] == w || x["name"] == w));
+                    it.and_then(|x| x["network_ip"].as_str()).map(str::to_string)
+                        .ok_or("no address is saved for this console: use --to ADDRESS, or enter it in Settings → Consoles")?
+                }
+            };
+            let data = std::fs::read(&file).map_err(|e| format!("{}: {e}", file.display()))?;
+            let name = file.file_name().and_then(|n| n.to_str()).ok_or("the file needs a plain name")?;
+            ns2bench_core::nxlink::send(&host, name, &data, &args.iter().map(String::as_str).collect::<Vec<_>>()).await.map_err(|e| e.to_string())?;
+            println!("sent {name} ({} bytes) to {host}", data.len());
+        }
         Cmd::Remember { name } => { let v = post(&c, "/api/places", json!({"name": name})).await?; if raw { pretty(&v) } else { println!("remembered {}: {} presses from HOME", v["name"], v["presses"]) } }
         Cmd::Macro { id: None, .. } => {
             let v = get(&c, "/api/macros").await?;

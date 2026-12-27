@@ -207,6 +207,36 @@ Opcional: compile com `NS2BENCH_TOKEN=... make pico` para que o Pico exija um to
 - *Respostas embaralhadas ou nenhuma resposta:* a taxa de baud precisa ser igual à do firmware (921600, a menos que você tenha compilado com outro valor).
 - *Nunca use um adaptador de 5 V.* Os pinos do Pico são só de 3,3 V.
 
+## Plugin do console (Switch 2 com kaiHEN)
+
+Um controle **dentro** do console: um pequeno programa que roda por trás dos jogos e de outros apps e recebe os botões pela sua rede. Sem placa e sem cabo. Para imagem e som você ainda precisa da placa de captura.
+
+> Esta é uma primeira versão de teste. Em um Switch 2 real (sistema 23.0.1), foi testada em homebrew, no menu HOME e até a tela de título de um jogo. Relatos são bem-vindos.
+
+**Você precisa de**
+
+- Um Switch 2 com [kaiHEN](https://github.com/ouncebrew/kaihen). Um console sem jailbreak precisa de uma placa, um Pico ou um CH9329.
+- O console e este computador na mesma rede. O console não precisa de internet.
+
+**Configuração**
+
+1. No console, abra o **hbmenu** e aperte **Y**. Aparece *NetLoader*.
+2. No app NS2Bench: **Plugin do console**, na página de instalação das configurações. Digite o endereço IP do console e clique em **Instalar no console**.
+3. O console mostra que o plugin está rodando, e o NS2Bench passa a usá-lo. Aperte **+** para fechar o instalador; o plugin continua.
+
+O NS2Bench cria uma chave e a entrega ao console (`~/.ns2bench/plugin.token`). Sem ela, ninguém na sua rede consegue apertar botões.
+
+**O que ele não faz**
+
+- Acordar um console em repouso. Use o botão do console, HDMI-CEC ou uma placa.
+- Iniciar sozinho depois de reiniciar o console. Abra de novo **NS2Bench console plugin** no hbmenu.
+- GL e GR, teclado ou mouse.
+
+**Problemas comuns**
+
+- *Conecta, mas os botões não fazem nada em um app:* alguns aceitam só um controle. Desligue os outros, inclusive a placa.
+- *Remover:* abra **NS2Bench console plugin** no hbmenu e aperte **−**.
+
 ## Módulo CH9329
 
 ![CH9329: USB para o console, UART para o computador](input-ch9329.svg)

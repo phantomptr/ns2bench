@@ -32,6 +32,8 @@ jobs:
         run: |
           npm i --no-save --no-package-lock marked@18.4.2
           node --test scripts/*.test.mjs
+      - name: Console plugin's protocol and server
+        run: make -C console test
       - name: CHANGELOG has notes for VERSION
         run: node scripts/changelog.mjs notes "$(cat VERSION)" > /dev/null
       - name: Web UI scripts parse

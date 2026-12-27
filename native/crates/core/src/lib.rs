@@ -10,6 +10,7 @@ pub mod doctor;
 pub mod dvr;
 pub mod nav;
 pub mod pause;
+pub mod nxlink;
 pub mod ocr;
 pub mod power;
 pub mod testrun;

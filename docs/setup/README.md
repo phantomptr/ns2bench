@@ -22,6 +22,7 @@ People use the NS2Bench page in a browser or the desktop app. Agents use the HTT
 | A Linux board with USB device mode (Luckfox Pico Pro/Max, Raspberry Pi Zero 2 W, Pi 4/5) | [Linux board](#linux-usb-gadget-board) | Network Bridge |
 | A Raspberry Pi Pico (RP2040) and a 3.3 V USB-to-UART adapter | [Pico](#raspberry-pi-pico) | Serial Bridge |
 | A CH9329 module (keyboard and mouse only) | [CH9329](#ch9329-module) | CH9329 |
+| A Switch 2 with kaiHEN, and no extra hardware for the buttons | [Console plugin](#console-plugin-switch-2-with-kaihen) | Console plugin |
 | You also want the console on a local network (homebrew tools) | [Offline network](#optional-offline-console-network) | (Network tab) |
 | Several consoles, each with its own capture card | [Several consoles](#several-consoles) | (Consoles tab) |
 
@@ -209,6 +210,36 @@ Optional: build with `NS2BENCH_TOKEN=... make pico` to make the Pico require a t
 - *Bridge offline:* TX and RX are probably swapped. TX always goes to RX. Also check GND.
 - *Garbled or no replies:* the baud rate must match the firmware (921600 unless you built it with another value).
 - *Never use a 5 V adapter.* The Pico's pins are 3.3 V only.
+
+## Console plugin (Switch 2 with kaiHEN)
+
+A controller **inside** the console: a small program that runs behind games and other apps and takes button presses over your network. No board and no cable. You still need the capture card for the picture and sound.
+
+> This is a first test version. On a real Switch 2 (system 23.0.1) it was tried in homebrew, in the HOME menu and up to a game's title screen. Reports are welcome.
+
+**You need**
+
+- A Switch 2 that runs [kaiHEN](https://github.com/ouncebrew/kaihen). A console without a jailbreak needs a board, a Pico or a CH9329.
+- The console and this computer on the same network. The console doesn't need the internet: see [Optional: offline console network](#optional-offline-console-network).
+
+**Set up**
+
+1. On the console, open **hbmenu** and press **Y**. It shows *NetLoader*.
+2. In the NS2Bench app: **Settings → Install → Console plugin**. Enter the console's IP address and click **Install on the console**.
+3. The console shows that the plugin is running, and NS2Bench uses it from now on. Press **+** on the console to close the installer; the plugin goes on.
+
+NS2Bench makes a key and gives it to the console (`~/.ns2bench/plugin.token`). Without it nobody on your network can press buttons.
+
+**What it can't do**
+
+- Wake a sleeping console. Use the console's own button, HDMI-CEC or a board for that.
+- Start by itself after a restart of the console. Open **NS2Bench console plugin** in hbmenu again.
+- GL and GR, a keyboard or a mouse.
+
+**Common problems**
+
+- *It connects, but buttons do nothing in one app:* some apps take only one controller. Turn the others off, a board included.
+- *Take it away again:* open **NS2Bench console plugin** in hbmenu and press **−**.
 
 ## CH9329 module
 

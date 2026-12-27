@@ -6,6 +6,14 @@ What's new in NS2Bench, written for humans.
 
 ## Unreleased
 
+**Console plugin (first test version)**
+
+- **A controller inside your Switch 2, without a board or cable.** For consoles with kaiHEN: NS2Bench presses buttons over your network, behind games and other apps. **Settings → Install → Console plugin** puts it on the console. You still need the capture card for the picture. It can't wake a sleeping console, and after a restart of the console you start it again. Tried on one Switch 2 so far: [how to set it up](docs/setup/README.md#console-plugin-switch-2-with-kaihen).
+
+**Homebrew**
+
+- **`ns2bench send app.nro`** sends a program to hbmenu's NetLoader, so you no longer need nxlink for it.
+
 **Several consoles**
 
 - **Presses no longer go to the wrong console.** Looking at another console could make NS2Bench think the controller had moved there, right after adding a second console, while the first one slept, or after a short network dropout. Presses then arrived in the console the cable was still in. Now the controller only moves when its cable is seen to move, or when you click **The controller is plugged in here**.

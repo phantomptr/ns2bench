@@ -179,10 +179,12 @@ jobs:
           make board
           make board BOARD_TARGET=aarch64-unknown-linux-musl
           make pico
+          make console
           mkdir -p out
           cp native/target/armv7-unknown-linux-musleabihf/release/ns2bench-board "out/ns2bench-board-$V-linux-armv7"
           cp native/target/aarch64-unknown-linux-musl/release/ns2bench-board "out/ns2bench-board-$V-linux-arm64"
           cp firmware/pico/ns2bench-pico.uf2 "out/ns2bench-pico-$V.uf2"
+          cp console/build/ns2bench-plugin.nro "out/ns2bench-plugin-$V.nro"
           tar czf "out/ns2bench-board-scripts-$V.tar.gz" board LICENSE NOTICE LICENSES
           ls -la out
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -223,7 +225,7 @@ jobs:
           for name in "NS2Bench-$V-mac-arm64.dmg" "NS2Bench-$V-mac-x64.dmg" "NS2Bench-$V-win-x64-setup.exe" "NS2Bench-$V-win-arm64-setup.exe" \
                       "NS2Bench-$V-linux-x64.AppImage" "NS2Bench-$V-linux-arm64.AppImage" \
                       "NS2Bench-$V-linux-x64.deb" "NS2Bench-$V-linux-arm64.deb" \
-                      "ns2bench-board-$V-linux-armv7" "ns2bench-board-$V-linux-arm64" "ns2bench-pico-$V.uf2" \
+                      "ns2bench-board-$V-linux-armv7" "ns2bench-board-$V-linux-arm64" "ns2bench-pico-$V.uf2" "ns2bench-plugin-$V.nro" \
                       "ns2bench-cli-$V-macos-arm64" "ns2bench-cli-$V-macos-x64" "ns2bench-cli-$V-linux-x64" "ns2bench-cli-$V-linux-arm64" \
                       "ns2bench-cli-$V-windows-x64.exe" "ns2bench-cli-$V-windows-arm64.exe" \
                       "ns2bench-netd-$V-macos-arm64" "ns2bench-netd-$V-macos-x64" "ns2bench-netd-$V-linux-x64" "ns2bench-netd-$V-linux-arm64"; do
@@ -235,7 +237,7 @@ jobs:
             echo "---"
             echo
             echo "**Downloads:** macOS \`.dmg\` (Apple silicon: \`mac-arm64\`, Intel: \`mac-x64\`), Windows \`-setup.exe\` (\`win-x64\` or \`win-arm64\`), Linux \`.AppImage\` or \`.deb\`."
-            echo "Input devices: \`ns2bench-board-*\` for Linux USB-gadget boards, \`ns2bench-pico-*.uf2\` for a Raspberry Pi Pico."
+            echo "Input devices: \`ns2bench-board-*\` for Linux USB-gadget boards, \`ns2bench-pico-*.uf2\` for a Raspberry Pi Pico, \`ns2bench-plugin-*.nro\` for a Switch 2 with kaiHEN."
             echo "Setup guide: https://ns2bench.phantomptr.com/setup/ · FAQ: https://ns2bench.phantomptr.com/faq/"
             echo
             echo "**macOS first install:** if macOS says Apple could not verify the .dmg, run \`xattr -dr com.apple.quarantine ~/Downloads/NS2Bench-*.dmg\` in Terminal, or click **Open Anyway** in System Settings → Privacy & Security. NS2Bench is signed but not notarized. Updates from inside the app don't need this."

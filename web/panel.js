@@ -124,7 +124,7 @@ function chain(s) {
       why = t('%1 is asleep. A button press wakes it.').replace('%1', () => name);
     } else if (usb === 'not attached') {
       step(name, 'bad');
-      why = t('The board has power but %1 hasn’t connected to it. Wake the console, reseat the cable, or try another USB port.').replace('%1', () => name);
+      why = inp.backend === 'plugin' ? t('The console sent the controller away, or refused it. Press a button to connect it again.') : t('The board has power but %1 hasn’t connected to it. Wake the console, reseat the cable, or try another USB port.').replace('%1', () => name);
     } else if (inp.usb == null) step(name, '');
     else {
       step(name, 'warn');
@@ -142,7 +142,7 @@ function chain(s) {
     fixes = () => consoles.map((c) => button(c.name, () => controllerIsOn(c.id).catch((e) => { $('#chain-why').textContent = String(e.message || e); })));
   }
   keyed($('#chain'), steps, () => steps.map(([cls, text]) => el('li', cls === 'arrow' ? { className: cls, textContent: text, ariaHidden: 'true' } : { className: cls, textContent: text })));
-  $('#chain-sum').textContent = inp.backend && inp.backend !== 'none' ? (inp.backend === 'hidd' ? 'NS2Bench Bridge' : inp.backend) : '';
+  $('#chain-sum').textContent = inp.backend && inp.backend !== 'none' ? (inp.backend === 'hidd' ? 'NS2Bench Bridge' : inp.backend === 'plugin' ? t('Console plugin') : inp.backend) : '';
   $('#chain-callout').hidden = !why;
   $('#chain-why').textContent = why;
   keyed($('#chain-actions'), [fixKey, document.documentElement.lang], fixes);

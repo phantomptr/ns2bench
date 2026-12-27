@@ -272,6 +272,11 @@ async fn watch_controller(b: Arc<crate::Bench>) {
                 if !console_on { continue; }
                 told_away = true;
                 b.hub.backend.status.lock().unwrap().loss_told = true;
+                if st["backend"] == "plugin" {
+                    b.logs.notify("bench", "warn", "Console plugin not answering",
+                        "NS2Bench's console plugin: no answer for 20 s while the console is on. After a restart of the console, start it again: open \"NS2Bench console plugin\" in hbmenu");
+                    continue;
+                }
                 b.logs.notify("bench", "warn", "Bridge not answering",
                     "NS2Bench Bridge: no answer for 20 s while a console is on. Check the board's network cable and its USB cable to the console (it powers the board)");
             }
@@ -325,6 +330,8 @@ async fn watch_controller(b: Arc<crate::Bench>) {
                 }
             }
         }
+        // the console plugin comes and goes with its console: it has no cable
+        if st["backend"] == "plugin" { moved = false; unplugged = false; }
         // our own mode switch makes the board drop off and come back: that's not the cable
         if b.hub.switching_mode() { moved = false; unplugged = false; }
         if moved && b.list().len() > 1 && b.controller_console().is_some() {

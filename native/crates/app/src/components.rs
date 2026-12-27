@@ -1,6 +1,7 @@
 //! Settings → Install: the parts of NS2Bench that live outside the app window.
 //!   pico   flash the Bridge firmware onto a Raspberry Pi Pico in BOOTSEL mode
 //!   board  install or update the Bridge daemon on a Linux USB-gadget board over SSH
+//!   plugin send the console plugin to a Switch 2 whose hbmenu shows NetLoader
 //!   netd   install the offline console network helper as a service (macOS, Linux)
 //! (The command line tool is in cli_install.rs.)
 //!
@@ -248,6 +249,33 @@ async fn board_install(host: String) -> Result<Value> {
     }).await?
 }
 
+// ---------------------------------------------------------------- console plugin
+
+/// Sends its installer, with the key it has to ask for, and waits until it answers.
+async fn plugin_install(host: String) -> Result<Value> {
+    ensure!(host.parse::<std::net::Ipv4Addr>().is_ok(), "Enter the console's IP address, for example 192.168.86.251 (System Settings → Internet).");
+    let nro = tokio::fs::read(fetch(&format!("ns2bench-plugin-{VERSION}.nro")).await?).await?;
+    let file = ns2bench_core::config::expand(ns2bench_core::transport::PLUGIN_TOKEN);
+    let key = match std::fs::read_to_string(&file).ok().map(|t| t.trim().to_string()).filter(|t| (16..=64).contains(&t.len())) {
+        Some(k) => k,
+        None => {
+            let k = crate::updates::hex(&rand::random::<[u8; 16]>());
+            if let Some(d) = file.parent() { std::fs::create_dir_all(d)?; }
+            write_private(&file, k.as_bytes())?;
+            k
+        }
+    };
+    ns2bench_core::nxlink::send(&host, "ns2bench-plugin.nro", &nro, &[&key]).await?;
+    let until = Instant::now() + Duration::from_secs(25);
+    while Instant::now() < until {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        if let Ok(Ok(_)) = tokio::time::timeout(Duration::from_secs(1), tokio::net::TcpStream::connect((host.as_str(), ns2bench_core::transport::PLUGIN_PORT))).await {
+            return Ok(json!({ "message": format!("The console plugin {VERSION} runs on {host}.") }));
+        }
+    }
+    bail!("It was sent, but it doesn't answer. Look at the console's screen: it says what went wrong.")
+}
+
 fn write_private(path: &Path, data: &[u8]) -> std::io::Result<()> {
     let mut o = std::fs::OpenOptions::new();
     o.write(true).create(true).truncate(true);
@@ -461,6 +489,7 @@ pub async fn component_action(component: String, action: String, host: Option<St
         ("board", "probe") => tokio::task::spawn_blocking(move || board_probe(host.as_deref().unwrap_or("").trim()))
             .await.map_err(anyhow::Error::from).and_then(|r| r),
         ("board", "install") => board_install(host.unwrap_or_default().trim().to_string()).await,
+        ("plugin", "install") => plugin_install(host.unwrap_or_default().trim().to_string()).await,
         ("netd", "status") => tokio::task::spawn_blocking(netd_status).await.map_err(anyhow::Error::from),
         ("netd", "install") => netd_install().await,
         ("netd", "restart") => tokio::task::spawn_blocking(netd_restart).await.map_err(anyhow::Error::from).and_then(|r| r),

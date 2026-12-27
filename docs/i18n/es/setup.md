@@ -207,6 +207,36 @@ Opcional: compila con `NS2BENCH_TOKEN=... make pico` para que la Pico exija un t
 - *Respuestas ilegibles o ninguna respuesta:* la velocidad en baudios debe coincidir con la del firmware (921600, salvo que lo compilaras con otro valor).
 - *Nunca uses un adaptador de 5 V.* Los pines de la Pico son solo de 3,3 V.
 
+## Plugin de la consola (Switch 2 con kaiHEN)
+
+Un mando **dentro** de la consola: un pequeño programa que funciona detrás de los juegos y otras aplicaciones y recibe las pulsaciones por tu red. Sin placa y sin cable. Para la imagen y el sonido sigues necesitando la capturadora.
+
+> Es una primera versión de prueba. En una Switch 2 real (sistema 23.0.1) se probó en homebrew, en el menú HOME y hasta la pantalla de título de un juego. Los informes son bienvenidos.
+
+**Necesitas**
+
+- Una Switch 2 con [kaiHEN](https://github.com/ouncebrew/kaihen). Una consola sin jailbreak necesita una placa, un Pico o un CH9329.
+- La consola y este ordenador en la misma red. La consola no necesita Internet.
+
+**Configuración**
+
+1. En la consola, abre **hbmenu** y pulsa **Y**. Aparece *NetLoader*.
+2. En la aplicación NS2Bench: **Plugin de la consola**, en la página de instalación de los ajustes. Escribe la dirección IP de la consola y haz clic en **Instalar en la consola**.
+3. La consola indica que el plugin está en marcha y NS2Bench lo usa desde ese momento. Pulsa **+** para cerrar el instalador; el plugin sigue.
+
+NS2Bench crea una clave y se la da a la consola (`~/.ns2bench/plugin.token`). Sin ella nadie de tu red puede pulsar botones.
+
+**Lo que no puede hacer**
+
+- Despertar una consola en reposo. Usa el botón de la consola, HDMI-CEC o una placa.
+- Iniciarse solo después de reiniciar la consola. Vuelve a abrir **NS2Bench console plugin** en hbmenu.
+- GL y GR, un teclado o un ratón.
+
+**Problemas frecuentes**
+
+- *Se conecta, pero en una aplicación los botones no hacen nada:* algunas solo aceptan un mando. Apaga los demás, también la placa.
+- *Quitarlo:* abre **NS2Bench console plugin** en hbmenu y pulsa **−**.
+
 ## Módulo CH9329
 
 ![CH9329: USB a la consola, UART al ordenador](input-ch9329.svg)

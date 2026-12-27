@@ -32,6 +32,11 @@ Copyright (c) 2024 OpenStickCommunity and (c) 2021 Jason Skuby.
 See LICENSES/GP2040-CE-MIT.txt. Used in native/crates/board/src/pro2.rs and its
 golden fixtures (Switch 2 Pro Controller descriptors, command replies, flash tables).
 
+The console plugin (console/, ns2bench-plugin.nro) includes kaiHEN's libkaihen, ISC
+License, Copyright (c) 2026 kaiHEN contributors (console/third_party/libkaihen/LICENSE),
+and is linked with libounce, made from libnx, ISC License, Copyright 2017-2018 libnx
+Authors, and with newlib and GCC's runtime libraries.
+
 Protocol notes were informed by ndeadly/switch2_controller_research (reference only;
 no code or text copied).
 

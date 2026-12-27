@@ -254,9 +254,9 @@ fn spawn_backend(cfg: &Value, logs: LogHub, on_connect: mpsc::UnboundedSender<()
     *status.lock().unwrap() = BackendStatus { backend: kind.clone(), ..Default::default() };
     let notify = on_connect.clone();
     let worker = match kind.as_str() {
-        "hidd" | "serial" => {
+        "hidd" | "serial" | "plugin" => {
             let link = crate::transport::Link::from_config(cfg);
-            let token = crate::config::read_secret(cfg["token_file"].as_str());
+            let token = crate::config::read_secret(if kind == "plugin" { Some(crate::transport::PLUGIN_TOKEN) } else { cfg["token_file"].as_str() });
             Some(tokio::spawn(run_board(link, token, rx, status.clone(), logs, on_connect)))
         }
         "ch9329" => {
@@ -1172,6 +1172,7 @@ impl InputHub {
     /// `save`: the board starts in this mode next time (false for a quick look, like detection's).
     pub fn switch_usb_mode_as(&self, mode: &str, save: bool) -> Result<()> {
         if self.backend.status.lock().unwrap().backend == "ch9329" { bail!("a CH9329 has a single USB mode (keyboard and mouse): there is nothing to switch"); }
+        if self.backend.status.lock().unwrap().backend == "plugin" { bail!("the console plugin is always a Pro Controller: there is nothing to switch"); }
         // (nothing is marked when it can't be sent: a board that's away isn't switching)
         self.backend.send(Msg::UsbMode(mode.to_string(), save))?;
         self.release_all();

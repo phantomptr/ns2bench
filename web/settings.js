@@ -55,8 +55,10 @@ async function refresh() {
 function inputFields() {
   const kind = $('#input-kind').value;
   $('#input-network').hidden = kind !== 'hidd';
+  $('#input-plugin').hidden = kind !== 'plugin';
   $('#input-serial').hidden = !['serial', 'ch9329'].includes(kind);
   $('#input-help').textContent = ({ hidd: 'Any compatible Linux USB gadget device running NS2Bench Bridge. Use its management IP or hostname.',
+    plugin: 'A controller inside the console. Install it first: Settings → Install → Console plugin.',
     serial: 'Pico: UART0 GP0/GP1 + GND to a 3.3 V USB-UART adapter; 921600 baud. Console uses the Pico USB port.',
     ch9329: 'Keyboard and mouse only; controller buttons and sticks are unavailable. Match the module’s configured baud (usually 9600).', none: 'Capture and other tools remain available without input.' })[kind];
 }
@@ -65,7 +67,7 @@ async function input() {
   const revision = inputRevision;
   const { settings: s } = await api('/api/input');
   if (revision !== inputRevision) return;
-  $('#input-kind').value = s.backend; $('#input-host').value = s.host || ''; $('#input-port').value = s.port || 7631;
+  $('#input-kind').value = s.backend; $('#input-host').value = s.host || ''; $('#input-port').value = s.port || 7631; $('#input-plugin-host').value = s.plugin_host || '';
   $('#input-path').value = s.serial_port || ''; $('#input-baud').value = String(s.baud || 921600); $('#input-token-file').value = s.token_file || '';
   inputFields();
 }
@@ -78,6 +80,7 @@ $('#input-settings').onsubmit = run(async () => {
     if (m) { $('#input-host').value = m[1]; $('#input-port').value = m[2]; }
     Object.assign(s, { host: $('#input-host').value.trim(), port: Number($('#input-port').value), token_file: $('#input-token-file').value.trim() || null });
   }
+  if (kind === 'plugin') s.plugin_host = $('#input-plugin-host').value.trim();
   if (['serial', 'ch9329'].includes(kind)) Object.assign(s, { serial_port: $('#input-path').value.trim(), baud: Number($('#input-baud').value) });
   await api('/api/input', s);
   try { localStorage.setItem('ns2bench.viewOnly', JSON.stringify(kind === 'none')); } catch { /* private mode */ }
@@ -467,8 +470,9 @@ let netd = null;
 function renderInstall() {
   const off = !invoke || installBusy;
   $('#pico-flash').disabled = off; $('#board-probe').disabled = off || !$('#board-host').value.trim(); $('#board-install').disabled = $('#board-probe').disabled;
+  $('#plugin-install').disabled = off || !$('#plugin-host').value.trim();
   $('#netd-install').disabled = off || netd?.supported === false; $('#netd-uninstall').hidden = !netd?.installed; $('#netd-uninstall').disabled = off;
-  if (!invoke) for (const id of ['#pico-status', '#board-status', '#netd-status']) say(id, t('Available in the NS2Bench desktop app.'));
+  if (!invoke) for (const id of ['#pico-status', '#board-status', '#plugin-status', '#netd-status']) say(id, t('Available in the NS2Bench desktop app.'));
 }
 function renderNetd() {
   if (!netd) return;
@@ -490,6 +494,15 @@ $('#board-probe').onclick = run(() => installStep(['#board-probe', '#board-insta
 $('#board-install').onclick = run(async () => (await ask({ title: t('Install on the board?'), body: t('NS2Bench uploads the Bridge to the board and restarts it. The console sees the controller disconnect for a few seconds, and held buttons are released. The current files are kept as a backup on the board.'), confirm: t('Install') })) && installStep(['#board-probe', '#board-install'], '#board-status', t('Installing… The Bridge restarts, so held buttons are released.'), async () => {
   const r = await component('board', 'install', { host: $('#board-host').value.trim() });
   say('#board-status', r.message); $('#board-log').textContent = r.log || ''; $('#board-log').hidden = !r.log;
+}));
+$('#plugin-host').value = ls.get('ns2bench.plugin.host') || '';
+$('#plugin-host').oninput = () => { ls.set('ns2bench.plugin.host', $('#plugin-host').value.trim()); renderInstall(); };
+$('#plugin-install').onclick = run(() => installStep(['#plugin-install'], '#plugin-status', t('Installing…'), async () => {
+  const host = $('#plugin-host').value.trim();
+  const r = await component('plugin', 'install', { host });
+  await api('/api/input', { backend: 'plugin', plugin_host: host });
+  await input();
+  say('#plugin-status', `${r.message} ${t('NS2Bench now presses buttons through it.')}`);
 }));
 $('#netd-install').onclick = run(() => installStep(['#netd-install', '#netd-uninstall'], '#netd-status', t('Installing…'), async () => {
   const r = await component('netd', 'install'); netd = r.status; renderNetd(); $('#netd-status').textContent += ` · ${r.message}`;

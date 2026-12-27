@@ -476,7 +476,8 @@ function syncDriving() {
   const inp = bridgeStatus || {};
   const mode = $('#usb-mode').value || 'standard';
   const devices = inp.devices || [];
-  const proPossible = inp.backend === 'hidd';                // only Linux boards can be a Pro Controller
+  const inside = inp.backend === 'plugin';                   // the console plugin: always a Pro Controller
+  const proPossible = inp.backend === 'hidd' || inside;      // besides it, only Linux boards can be one
   const isPro = mode === 'pro' || mode === 'pro1';
   const hasPad = !inp.connected || devices.includes('pad') || isPro;
   const hasKbd = !inp.connected || devices.includes('kbd');
@@ -486,7 +487,7 @@ function syncDriving() {
     // (the board in the other type's Pro mode still shows as "Pro Controller"; the hint says to switch)
     b.setAttribute('aria-checked', String(b.dataset.v === mode || (b.dataset.v.startsWith('pro') && isPro)));
     const needsBoard = b.dataset.v === 'pro' || b.dataset.v === 'pro1';
-    b.disabled = !!$('#usb-mode').dataset.busy || (needsBoard && !proPossible && mode !== b.dataset.v);
+    b.disabled = !!$('#usb-mode').dataset.busy || (needsBoard && !proPossible && mode !== b.dataset.v) || (inside && !needsBoard);
     // (the full label as a tooltip: a long translation is cut short in the narrow button)
     b.title = needsBoard && !proPossible ? t('Needs a Linux board as the input device') : b.textContent.trim();
   }
