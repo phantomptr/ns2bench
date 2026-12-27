@@ -243,8 +243,12 @@ async fn watch_controller(b: Arc<crate::Bench>) {
     let mut away_since: Option<std::time::Instant> = None;
     let mut told_away = false;
     let mut pace = crate::pause::Pace::default();
+    let mut swaps = 0;
     loop {
         tokio::time::sleep(Duration::from_secs(1)).await;
+        // (another controller is used now: what was seen of the last one says nothing about it)
+        let now = b.swaps.load(std::sync::atomic::Ordering::SeqCst);
+        if now != swaps { swaps = now; was_connected = None; unplugged = false; down_since = None; away_since = None; told_away = false; }
         // (the computer slept, or NS2Bench was stopped: the board wasn't asked meanwhile)
         if pace.paused() { away_since = None; }
         detect_step(&b, &mut detector, &mut gave_up);
@@ -371,7 +375,8 @@ async fn watch_controller(b: Arc<crate::Bench>) {
 fn detect_step(b: &Arc<crate::Bench>, detector: &mut Option<crate::detect::Detector>, gave_up: &mut bool) {
     use crate::detect::{Detector, Seen, Step};
     use std::sync::atomic::Ordering::Relaxed;
-    let list = b.list();
+    // (the shared controller is looked for: a console with its own doesn't need it)
+    let list: Vec<_> = b.list().into_iter().filter(|c| c.plugin_at().is_none()).collect();
     let (twos, others): (Vec<_>, Vec<_>) = list.iter().partition(|c| *c.model.lock().unwrap() == "switch2");
     // (an older bridge doesn't say whether a Switch 2 started it: without that, nothing can be told)
     let reports = b.hub.status()["reports_host"] == true;

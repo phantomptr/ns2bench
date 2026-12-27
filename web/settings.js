@@ -55,10 +55,8 @@ async function refresh() {
 function inputFields() {
   const kind = $('#input-kind').value;
   $('#input-network').hidden = kind !== 'hidd';
-  $('#input-plugin').hidden = kind !== 'plugin';
   $('#input-serial').hidden = !['serial', 'ch9329'].includes(kind);
   $('#input-help').textContent = ({ hidd: 'Any compatible Linux USB gadget device running NS2Bench Bridge. Use its management IP or hostname.',
-    plugin: 'A controller inside the console. Install it first: Settings → Install → Console plugin.',
     serial: 'Pico: UART0 GP0/GP1 + GND to a 3.3 V USB-UART adapter; 921600 baud. Console uses the Pico USB port.',
     ch9329: 'Keyboard and mouse only; controller buttons and sticks are unavailable. Match the module’s configured baud (usually 9600).', none: 'Capture and other tools remain available without input.' })[kind];
 }
@@ -67,7 +65,7 @@ async function input() {
   const revision = inputRevision;
   const { settings: s } = await api('/api/input');
   if (revision !== inputRevision) return;
-  $('#input-kind').value = s.backend; $('#input-host').value = s.host || ''; $('#input-port').value = s.port || 7631; $('#input-plugin-host').value = s.plugin_host || '';
+  $('#input-kind').value = s.backend; $('#input-host').value = s.host || ''; $('#input-port').value = s.port || 7631;
   $('#input-path').value = s.serial_port || ''; $('#input-baud').value = String(s.baud || 921600); $('#input-token-file').value = s.token_file || '';
   inputFields();
 }
@@ -80,7 +78,6 @@ $('#input-settings').onsubmit = run(async () => {
     if (m) { $('#input-host').value = m[1]; $('#input-port').value = m[2]; }
     Object.assign(s, { host: $('#input-host').value.trim(), port: Number($('#input-port').value), token_file: $('#input-token-file').value.trim() || null });
   }
-  if (kind === 'plugin') s.plugin_host = $('#input-plugin-host').value.trim();
   if (['serial', 'ch9329'].includes(kind)) Object.assign(s, { serial_port: $('#input-path').value.trim(), baud: Number($('#input-baud').value) });
   await api('/api/input', s);
   try { localStorage.setItem('ns2bench.viewOnly', JSON.stringify(kind === 'none')); } catch { /* private mode */ }
@@ -500,8 +497,12 @@ $('#plugin-host').oninput = () => { ls.set('ns2bench.plugin.host', $('#plugin-ho
 $('#plugin-install').onclick = run(() => installStep(['#plugin-install'], '#plugin-status', t('Installing…'), async () => {
   const host = $('#plugin-host').value.trim();
   const r = await component('plugin', 'install', { host });
-  await api('/api/input', { backend: 'plugin', plugin_host: host });
-  await input();
+  // from now on it is that console's controller: the one with this address, or the only Switch 2
+  const twos = (await api('/api/consoles')).consoles.filter((c) => c.model === 'switch2');
+  const c = twos.find((x) => x.network_ip === host) || (twos.length === 1 && twos[0]);
+  if (!c) { say('#plugin-status', `${r.message} ${t('Choose it as the controller of this console under Settings → Consoles.')}`); return; }
+  await consoleApi({ action: 'update', id: c.id, network_ip: host, controller: 'plugin' });
+  await consoleApi({ action: 'follow', id: c.id }).catch(() => {});
   say('#plugin-status', `${r.message} ${t('NS2Bench now presses buttons through it.')}`);
 }));
 $('#netd-install').onclick = run(() => installStep(['#netd-install', '#netd-uninstall'], '#netd-status', t('Installing…'), async () => {
@@ -893,7 +894,8 @@ async function consolesPane() {
     const ctl = document.createElement('select');
     const proName = c.model === 'switch1' ? t('Pro Controller (Switch 1): HOME, Capture and every Switch 1 button') : t('Pro Controller (Switch 2): every button, C, GL and GR included');
     ctl.append(new Option(proName, 'pro'), new Option(t('Controller + keyboard: a wired controller, a keyboard and a mouse (for typing)'), 'keyboard'));
-    ctl.value = c.controller === 'keyboard' ? 'keyboard' : 'pro';
+    if (c.model === 'switch2') ctl.append(new Option(t('Console plugin (Switch 2 with kaiHEN, over the network)'), 'plugin'));
+    ctl.value = ['keyboard', 'plugin'].includes(c.controller) ? c.controller : 'pro';
     ctl.dataset.field = 'controller';
     const uses = Object.assign(document.createElement('input'), { type: 'checkbox', checked: c.uses_controller !== false });
     uses.setAttribute('switch', '');

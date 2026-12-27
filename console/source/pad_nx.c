@@ -9,7 +9,11 @@
  * 3: the Switch 1's Pro Controller, for a system that does not know 35. */
 #define TYPE_PRO2 35
 #define TYPE_PRO HidDeviceType_FullKey3
+/* Seen on a Switch 2 (23.0.1): what the console has for a Switch 2 Pro Controller while these are pressed. A program sees
+ * GL and GR only as the buttons the person has given them in the console's settings. */
 #define BUTTON_C BITL(41)
+#define BUTTON_GL BITL(42)
+#define BUTTON_GR BITL(43)
 
 static HiddbgHdlsHandle handle;
 static HiddbgHdlsSessionId work;
@@ -68,7 +72,7 @@ static s32 axis(int32_t v) { return v == 128 ? 0 : v < 128 ? (v - 128) * 256 + 1
 uint32_t pad_set(const pad_state_t *s) {
     static const u64 bits[17] = {HidNpadButton_Y, HidNpadButton_B, HidNpadButton_A, HidNpadButton_X, HidNpadButton_L, HidNpadButton_R,
                                  HidNpadButton_ZL, HidNpadButton_ZR, HidNpadButton_Minus, HidNpadButton_Plus, HidNpadButton_StickL,
-                                 HidNpadButton_StickR, HiddbgNpadButton_Home, HiddbgNpadButton_Capture, BUTTON_C, 0, 0}; /* GL, GR: codes unknown */
+                                 HidNpadButton_StickR, HiddbgNpadButton_Home, HiddbgNpadButton_Capture, BUTTON_C, BUTTON_GL, BUTTON_GR};
     static const u64 up = HidNpadButton_Up, right = HidNpadButton_Right, down = HidNpadButton_Down, left = HidNpadButton_Left;
     const u64 hats[9] = {up, up | right, right, right | down, down, down | left, left, left | up, 0};
     HiddbgHdlsState h = {.battery_level = 4, .flags = 1};

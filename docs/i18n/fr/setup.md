@@ -230,7 +230,7 @@ NS2Bench crée une clé et la donne à la console (`~/.ns2bench/plugin.token`). 
 
 - Réveiller une console en veille. Utilisez le bouton de la console, HDMI-CEC ou une carte.
 - Démarrer seul après un redémarrage de la console. Rouvrez **NS2Bench console plugin** dans hbmenu.
-- GL et GR, un clavier ou une souris.
+- Un clavier ou une souris.
 
 **Problèmes courants**
 
@@ -298,6 +298,7 @@ Un même banc peut faire tourner plusieurs consoles à la fois. Chacune a sa pro
 
 - 🎮 marque la console sur laquelle la manette est branchée. Les boutons, les touches et les entrées des agents ne vont que là.
 - **La manette va à la console que vous choisissez.** Cliquez sur l’image d’une console et branchez-y le câble de la manette : NS2Bench relâche tout ce qui est tenu et prépare la carte pour cette console. Votre choix est mémorisé, même après un redémarrage de la carte ou de NS2Bench. Tant que le câble n’a pas bougé, les appuis vont à la console où il est branché. Si NS2Bench ne remarque pas le changement, cliquez sur **La manette est branchée ici**. (Désactivable dans Réglages → Consoles.)
+- **Une manette par console :** une Switch 2 avec le [Plugin de la console](#console-plugin-switch-2-with-kaihen) a la sienne. Choisissez-la et les boutons y vont aussitôt ; la carte reste dans l’autre console.
 - **Chaque console a son propre choix de manette** (Réglages → Consoles → Manette, ou la carte Manette) : **Manette Pro**, celle de ce type de console (Switch 1 ou Switch 2), ou **Manette + clavier** pour écrire.
 - **Filet de sécurité :** si une Switch 2 démarre la carte comme sa manette Pro alors qu’une autre console est choisie, NS2Bench sait que le câble est dans cette Switch 2, le dit et la suit. Rien n’est pressé sur la mauvaise console.
 

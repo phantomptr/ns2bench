@@ -8,7 +8,7 @@ What's new in NS2Bench, written for humans.
 
 **Console plugin (first test version)**
 
-- **A controller inside your Switch 2, without a board or cable.** For consoles with kaiHEN: NS2Bench presses buttons over your network, behind games and other apps. **Settings → Install → Console plugin** puts it on the console. You still need the capture card for the picture. It can't wake a sleeping console, and after a restart of the console you start it again. Tried on one Switch 2 so far: [how to set it up](docs/setup/README.md#console-plugin-switch-2-with-kaihen).
+- **A controller inside your Switch 2, without a board or cable.** For consoles with kaiHEN: NS2Bench presses buttons over your network, behind games and other apps. **Settings → Install → Console plugin** puts it on the console. You still need the capture card for the picture. It can't wake a sleeping console, and after a restart of the console you start it again. With several consoles, each can have its own controller: pick a console and the buttons go there, no cable to move. Tried on one Switch 2 so far: [how to set it up](docs/setup/README.md#console-plugin-switch-2-with-kaihen).
 
 **Homebrew**
 

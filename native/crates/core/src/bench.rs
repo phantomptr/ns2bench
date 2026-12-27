@@ -21,6 +21,15 @@ pub struct Bench {
     pub consoles: RwLock<Vec<Arc<Console>>>,
     /// The console the controller is plugged into; None: unknown (input is paused then).
     pub controller_on: Mutex<Option<String>>,
+    /// The console the shared controller (the board) was in last, also while the buttons go to
+    /// one that has its own. None: not said in this run.
+    board_on: Mutex<Option<String>>,
+    /// The input device in use: the shared one, or the plugin of the console the buttons go to.
+    running_input: Mutex<Value>,
+    /// Changes from one to the other under way (nothing is pressed meanwhile), and how many there were.
+    swapping: std::sync::atomic::AtomicUsize,
+    pub swaps: std::sync::atomic::AtomicUsize,
+    swap_lock: tokio::sync::Mutex<()>,
     /// Finding out by itself which console the controller is on (crate::detect).
     pub detecting: std::sync::atomic::AtomicBool,
     /// One change to the consoles (or the controller's place) at a time, saved before the next.
@@ -88,11 +97,12 @@ impl Bench {
         // ...unless the controller follows the console picked on screen: then it's on that one.
         let follows = crate::console::FOLLOW_VIEW.load(std::sync::atomic::Ordering::Relaxed);
         let active = crate::console::active()
-            .filter(|id| consoles.iter().any(|c| &c.id == id && c.uses_controller.load(std::sync::atomic::Ordering::Relaxed)));
+            .filter(|id| consoles.iter().any(|c| &c.id == id && (c.uses_controller.load(std::sync::atomic::Ordering::Relaxed) || c.plugin_at().is_some())));
         let controller_on = if follows && consoles.len() > 1 && !cfg!(test) { active } else {
             controller_on.filter(|id| consoles.iter().any(|c| &c.id == id)).filter(|_| consoles.len() < 2 || cfg!(test))
         };
         let bench = Arc::new(Bench {
+            board_on: Mutex::new(None), running_input: Mutex::new(cfg.input.clone()), swapping: 0.into(), swaps: 0.into(), swap_lock: tokio::sync::Mutex::new(()),
             input_cfg: Mutex::new(cfg.input.clone()), settings_lock: tokio::sync::Mutex::new(()),
             ext: crate::features::Ext::new(&cfg),
             consoles: RwLock::new(consoles), controller_on: Mutex::new(controller_on), changes: Mutex::new(()), detecting: false.into(),
@@ -109,6 +119,7 @@ impl Bench {
             }
         });
         bench.apply_pause();
+        bench.apply_input();
         bench
     }
 
@@ -186,6 +197,9 @@ impl Bench {
         };
         if let Some(sel) = crate::console::selected() {
             let want = self.console(&sel).ok_or_else(|| anyhow!("no console named {sel:?}"))?;
+            if want.id != on.id && (want.plugin_at().is_some() || on.plugin_at().is_some()) {
+                bail!(crate::inputs::Conflict(format!("the buttons go to {}, not {}: pick {} in the console bar", on.name(), want.name(), want.name())));
+            }
             if want.id != on.id {
                 bail!(crate::inputs::Conflict(format!("the controller is plugged into {}, not {}: move its cable, then pick {} in the console bar",
                     on.name(), want.name(), want.name())));
@@ -197,7 +211,58 @@ impl Bench {
     /// Input is paused while the controller's console is unknown (several consoles only).
     fn apply_pause(&self) {
         let unknown = self.list().len() > 1 && self.controller_console().is_none();
-        *self.hub.paused.lock().unwrap() = unknown.then(|| "the controller's console isn't known: pick where it is plugged in".to_string());
+        *self.hub.paused.lock().unwrap() = if self.swapping.load(std::sync::atomic::Ordering::SeqCst) > 0 {
+            Some("the controller is changing to another console: try again in a moment".to_string())
+        } else {
+            unknown.then(|| "the controller's console isn't known: pick where it is plugged in".to_string())
+        };
+    }
+
+    /// Use the input device of the console the buttons go to: its own plugin, or the shared one.
+    /// Nothing is pressed until the change is done, or a press would still go to the last console.
+    fn apply_input(self: &Arc<Self>) {
+        let want = self.controller_console().and_then(|c| c.plugin_at())
+            .map_or_else(|| self.input_cfg.lock().unwrap().clone(), |ip| json!({"backend": "plugin", "plugin_host": ip}));
+        {
+            let mut now = self.running_input.lock().unwrap();
+            if *now == want { return; }
+            *now = want;
+        }
+        self.swapping.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        self.apply_pause();
+        let b = self.clone();
+        tokio::spawn(async move { b.swap_input().await; });
+    }
+
+    async fn swap_input(&self) {
+        {
+            let _one = self.swap_lock.lock().await;
+            let cfg = self.running_input.lock().unwrap().clone();
+            self.swaps.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            self.hub.backend.replace(&cfg, self.logs.clone()).await;
+        }
+        self.swapping.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+        self.apply_pause();
+    }
+
+    /// New settings for the shared controller, connected again even when they are the same.
+    /// (Kept for later while the buttons go to a console with its own.)
+    pub async fn set_shared_input(&self, v: &Value) {
+        *self.input_cfg.lock().unwrap() = v.clone();
+        if self.controller_console().is_some_and(|c| c.plugin_at().is_some()) { return; }
+        *self.running_input.lock().unwrap() = v.clone();
+        self.swapping.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        self.apply_pause();
+        self.swap_input().await;
+    }
+
+    /// Where the shared controller is while the buttons go to a console with its own: where it
+    /// was, or the only console that is left for it.
+    fn board_place(&self) -> Option<Arc<Console>> {
+        let left: Vec<_> = self.list().into_iter().filter(|c| c.plugin_at().is_none() && c.uses_controller.load(std::sync::atomic::Ordering::Relaxed)).collect();
+        if let [only] = &left[..] { return Some(only.clone()); }
+        let was = self.board_on.lock().unwrap().clone()?;
+        left.into_iter().find(|c| c.id == was)
     }
 
     pub fn save_consoles(&self) -> Result<()> {
@@ -227,7 +292,9 @@ impl Bench {
         *self.controller_on.lock().unwrap() = new;
         // anything still running for the old place (a sequence, a test) stops pressing
         if moved { self.hub.generation.fetch_add(1, std::sync::atomic::Ordering::SeqCst); self.hub.trail.lock().unwrap().lost(); }
+        if let Some(c) = target.as_ref().filter(|c| c.plugin_at().is_none()) { *self.board_on.lock().unwrap() = Some(c.id.clone()); }
         self.apply_pause();
+        self.apply_input();
         self.save_consoles()?;
         match &target {
             Some(c) => {
@@ -253,7 +320,8 @@ impl Bench {
     pub fn follow_view(self: &Arc<Self>, id: &str) -> Result<bool> {
         use std::sync::atomic::Ordering::Relaxed;
         let c = self.console(id).ok_or_else(|| anyhow!("no console {id:?}"))?;
-        if !crate::console::FOLLOW_VIEW.load(Relaxed) || !c.uses_controller.load(Relaxed) || self.list().len() < 2 {
+        let own = c.plugin_at().is_some();
+        if !crate::console::FOLLOW_VIEW.load(Relaxed) || !(own || c.uses_controller.load(Relaxed)) || self.list().len() < 2 {
             return Ok(false);
         }
         let st = self.hub.status();
@@ -272,9 +340,19 @@ impl Bench {
             if self.hub.pending_follow.lock().unwrap().take().is_some() { self.apply_mode(); }
             return Ok(false);
         }
-        // The console plugin is a controller inside its console: no cable, and nothing to wait for.
-        if st["backend"] == "plugin" {
-            bail!(crate::inputs::Conflict(format!("the controller is the plugin inside {}: buttons go there. To control {}, choose its own controller in Settings → Devices, then click \"The controller is plugged in here\"", on.name(), c.name())));
+        // It has its own controller inside, the plugin: no cable, so nothing to wait for.
+        if own {
+            *self.hub.pending_follow.lock().unwrap() = None;
+            self.set_controller_on(Some(&c.id))?;
+            return Ok(true);
+        }
+        // Back from such a console: the shared controller is where it was all along.
+        if on.plugin_at().is_some() {
+            match self.board_place() {
+                Some(at) if at.id == c.id => { self.set_controller_on(Some(&c.id))?; return Ok(true); }
+                Some(at) => bail!(crate::inputs::Conflict(format!("the shared controller is still plugged into {}: move its cable to {}, then click \"The controller is plugged in here\"", at.name(), c.name()))),
+                None => bail!(crate::inputs::Conflict(format!("is the shared controller plugged into {}? Then click \"The controller is plugged in here\"", c.name()))),
+            }
         }
         // (the board isn't told to start as this console's mode yet: it powers from the console
         // it is in, and that one sleeping and waking would restart it in the wrong mode there)
@@ -307,7 +385,7 @@ impl Bench {
         use std::sync::atomic::Ordering::Relaxed;
         if !crate::console::FOLLOW_VIEW.load(Relaxed) { return None; }
         let id = crate::console::active()?;
-        self.console(&id).filter(|c| c.uses_controller.load(Relaxed))
+        self.console(&id).filter(|c| c.uses_controller.load(Relaxed) || c.plugin_at().is_some())
     }
 
     /// Reorder the consoles (the strip and Settings show them in this order).
@@ -420,7 +498,7 @@ impl Bench {
     }
 
     /// Rename, change model, colour or network address.
-    pub fn update_console(&self, id: &str, v: &Value) -> Result<()> {
+    pub fn update_console(self: &Arc<Self>, id: &str, v: &Value) -> Result<()> {
         let _one = self.changes.lock().unwrap();
         let c = self.console(id).ok_or_else(|| anyhow!("no console {id:?}"))?;
         // everything is checked before anything is changed: a mistyped address next to a new name
@@ -437,7 +515,13 @@ impl Bench {
         let ip = v["network_ip"].as_str().map(str::trim).filter(|s| !s.is_empty());
         if let Some(ip) = ip { ip.parse::<std::net::Ipv4Addr>().map_err(|_| anyhow!("{ip} is not an IPv4 address"))?; }
         let choice = v["controller"].as_str();
-        if choice.is_some_and(|ch| ch != "pro" && ch != "keyboard") { bail!("controller must be pro or keyboard"); }
+        if choice.is_some_and(|ch| !["pro", "keyboard", "plugin"].contains(&ch)) { bail!("controller must be pro, keyboard or plugin"); }
+        if choice.unwrap_or(&c.controller.lock().unwrap()) == "plugin" {
+            if model.unwrap_or(&c.model.lock().unwrap()) != "switch2" { bail!("the console plugin is for a Switch 2 with kaiHEN"); }
+            if if v.get("network_ip").is_some() { ip.is_none() } else { c.network_ip.lock().unwrap().is_none() } {
+                bail!("the console plugin needs this console's network address: enter it first");
+            }
+        }
 
         if let Some(name) = name { *c.name.lock().unwrap() = name.to_string(); }
         if let Some(model) = model {
@@ -457,6 +541,9 @@ impl Bench {
         let new_type = v.get("model").is_some();
         self.save_consoles()?;
         self.logs.add("bench", format!("console {} updated: {v}", c.id));
+        // (after the plugin was chosen here, the shared controller isn't said to be in this one)
+        if c.plugin_at().is_some() && self.board_on.lock().unwrap().as_deref() == Some(c.id.as_str()) { *self.board_on.lock().unwrap() = None; }
+        self.apply_input();
         // the controller is on this console: its new choice or type takes effect now
         if (new_choice || new_type) && self.controller_console().is_some_and(|o| o.id == c.id) {
             self.hub.manual_mode.store(false, std::sync::atomic::Ordering::SeqCst);
@@ -466,7 +553,7 @@ impl Bench {
         Ok(())
     }
 
-    pub fn remove_console(&self, id: &str) -> Result<()> {
+    pub fn remove_console(self: &Arc<Self>, id: &str) -> Result<()> {
         let _one = self.changes.lock().unwrap();
         let c = self.console(id).ok_or_else(|| anyhow!("no console {id:?}"))?;
         if self.list().len() < 2 { bail!("the last console can't be removed (rename it instead)"); }
@@ -489,6 +576,7 @@ impl Bench {
             if left.len() == 1 { *on = Some(left[0].id.clone()); crate::console::set_active(on.clone()); }
         }
         self.apply_pause();
+        self.apply_input();
         crate::power::forget(&c.id);
         self.save_consoles()?;
         self.apply_mode();          // (one console left: the board becomes what that one needs)
@@ -707,6 +795,46 @@ mod tests {
         assert!(b.follow_view("switch-1").is_err());
         assert_eq!(b.take_pending_follow().unwrap().id, "switch-1");
         assert!(b.take_pending_follow().is_none(), "used once");
+    }
+
+    #[tokio::test]
+    async fn a_console_with_its_own_controller_is_picked_without_a_cable() {
+        let port = board().await;
+        let b = Bench::new(Config::from_raw(None, json!({"input": {"backend": "hidd", "host": "127.0.0.1", "port": port}, "video": {"backend": "none"}, "audio": {"enabled": false}})));
+        let wait = async |what: &str| {
+            for _ in 0..150 {
+                if b.swapping.load(std::sync::atomic::Ordering::SeqCst) == 0 && b.hub.status()["backend"] == what { return; }
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+            panic!("still {} instead of {what}", b.hub.status()["backend"]);
+        };
+        b.add_console(&json!({"name": "Switch 1", "model": "switch1"})).unwrap();
+        b.set_controller_on(Some("switch-1")).unwrap();
+        // it needs an address, and a Switch 2
+        assert!(b.update_console("switch-2", &json!({"controller": "plugin"})).unwrap_err().to_string().contains("network address"));
+        assert!(b.update_console("switch-1", &json!({"controller": "plugin", "network_ip": "127.0.0.78"})).is_err());
+        b.update_console("switch-2", &json!({"controller": "plugin", "network_ip": "127.0.0.78"})).unwrap();
+        assert!(b.update_console("switch-2", &json!({"network_ip": ""})).is_err(), "its plugin would have no address");
+        wait("hidd").await;
+        assert!(b.follow_view("switch-2").unwrap(), "at once: no cable");
+        assert!(b.hub.hold(&["A".into()], "api").is_err(), "nothing is pressed while it changes");
+        wait("plugin").await;
+        assert_eq!(b.controller_console().unwrap().id, "switch-2");
+        // new settings for the board wait until it is used again
+        b.set_shared_input(&json!({"backend": "none"})).await;
+        assert_eq!(b.hub.status()["backend"], "plugin");
+        assert!(b.follow_view("switch-1").unwrap(), "the board is where it was");
+        wait("none").await;
+        // a third console: the board isn't in it, however often it is looked at
+        b.add_console(&json!({"name": "Third", "model": "switch2"})).unwrap();
+        assert!(b.follow_view("switch-2").unwrap());
+        assert!(b.follow_view("third").unwrap_err().to_string().contains("still plugged into Switch 1"));
+        assert_eq!(b.controller_console().unwrap().id, "switch-2");
+        assert!(b.follow_view("switch-1").unwrap());
+        // the plugin given up again: the shared controller, as before
+        assert!(b.follow_view("switch-2").unwrap());
+        b.update_console("switch-2", &json!({"controller": "pro"})).unwrap();
+        wait("none").await;
     }
 
     #[tokio::test]

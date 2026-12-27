@@ -26,7 +26,7 @@ Pick device, resolution, fps and quality in the UI's **Video** card (lists only 
 | Raspberry Pi Zero 2 W / Pi 4 / Pi 5 (USB OTG) | yes | yes | yes | same daemon, gadget and FunctionFS code; untested |
 | Other Linux boards with USB device mode (configfs) | yes | yes | yes | same code; untested |
 | Raspberry Pi Pico (RP2040) | yes | yes | yes | `firmware/pico` (Rust); host link over UART; standard mode only; built, not yet run on hardware |
-| Console plugin (`console/`, a Switch 2 with kaiHEN) | yes (Switch 2 Pro) | no | no | over the network, no board; **tested on Switch 2** in homebrew, the HOME menu and a game's title screen; sleep, GL and GR are not; `"backend": "plugin"` |
+| Console plugin (`console/`, a Switch 2 with kaiHEN) | yes (Switch 2 Pro) | no | no | over the network, no board; **tested on Switch 2** in homebrew, the HOME menu and a game's title screen; sleep is not; chosen per console: Settings → Consoles → Controller |
 | CH9329 serial-to-HID module | no | yes | yes | keyboard + mouse only; `"backend": "ch9329"` |
 
 Any Linux OTG board runs **NS2Bench Bridge** (`ns2bench-board`), one static binary (~650 KB, no Python or libc needed; Rust, `native/crates/board`), with `board/gadget.sh` building the USB device in one of two **controller modes** (switch from the Controller panel's *The console sees*, `POST /api/control {"usb_mode": "pro"}`, ~8 s):

@@ -226,7 +226,7 @@ A controller **inside** the console: a small program that runs behind games and 
 
 1. On the console, open **hbmenu** and press **Y**. It shows *NetLoader*.
 2. In the NS2Bench app: **Settings → Install → Console plugin**. Enter the console's IP address and click **Install on the console**.
-3. The console shows that the plugin is running, and NS2Bench uses it from now on. Press **+** on the console to close the installer; the plugin goes on.
+3. The console shows that the plugin is running, and NS2Bench uses it for this console from now on (**Settings → Consoles → Controller**). Press **+** on the console to close the installer; the plugin goes on.
 
 NS2Bench makes a key and gives it to the console (`~/.ns2bench/plugin.token`). Without it nobody on your network can press buttons.
 
@@ -234,7 +234,7 @@ NS2Bench makes a key and gives it to the console (`~/.ns2bench/plugin.token`). W
 
 - Wake a sleeping console. Use the console's own button, HDMI-CEC or a board for that.
 - Start by itself after a restart of the console. Open **NS2Bench console plugin** in hbmenu again.
-- GL and GR, a keyboard or a mouse.
+- A keyboard or a mouse.
 
 **Common problems**
 
@@ -302,6 +302,7 @@ One bench can run several consoles at once. Each has its own **capture card** (p
 
 - 🎮 marks the console the controller is plugged into. Buttons, keys and agent input go only there.
 - **The controller goes to the console you pick.** Click a console's picture and move the controller's cable to it: when NS2Bench sees the cable move, it lets go of everything held and sets the board up for that console. Until then, presses keep going to the console the cable is in. If it doesn't notice (a CH9329 never shows it, and a sleeping console can hide it), click **The controller is plugged in here**. The place is remembered, also after the board or NS2Bench restarts. (Turn this off in Settings → Consoles to pick the controller's console separately.)
+- **A controller of its own:** a Switch 2 with the [console plugin](#console-plugin-switch-2-with-kaihen) has one inside. Pick that console and the buttons go there at once; the board stays in the other console.
 - **Each console has its own controller choice** (Settings → Consoles → Controller, or the Controller card): **Pro Controller**, which is that console type's own (Switch 1 or Switch 2), or **Controller + keyboard** for typing.
 - **Safety net:** if a Switch 2 starts the board as its Pro Controller while another console is picked, NS2Bench knows the cable is in that Switch 2, says so and follows it. Nothing is pressed on the wrong console.
 

@@ -51,7 +51,8 @@ pub struct Console {
     pub network_ip: Mutex<Option<String>>,
     /// It uses the bench's shared controller (the board): picking it can move the controller here.
     pub uses_controller: std::sync::atomic::AtomicBool,
-    /// "pro" (its type's Pro Controller) or "keyboard" (wired pad + keyboard + mouse).
+    /// "pro" (its type's Pro Controller), "keyboard" (wired pad + keyboard + mouse), both of them
+    /// the shared controller; or "plugin": its own, inside it, at `network_ip` (console/).
     pub controller: Mutex<String>,
     /// The menu routes and screen names for this console's model.
     pub profile: Mutex<Value>,
@@ -88,7 +89,7 @@ impl Console {
             color: Mutex::new(entry["color"].as_str().unwrap_or("#e60012").to_string()),
             network_ip: Mutex::new(entry["network_ip"].as_str().map(str::to_string)),
             uses_controller: entry["uses_controller"].as_bool().unwrap_or(true).into(),
-            controller: Mutex::new(entry["controller"].as_str().filter(|c| *c == "keyboard").unwrap_or("pro").to_string()),
+            controller: Mutex::new(entry["controller"].as_str().filter(|c| ["keyboard", "plugin"].contains(c)).unwrap_or("pro").to_string()),
             frames: FrameHub::new(),
             video_cfg: Arc::new(Mutex::new(video)),
             video_task: Mutex::new(None),
@@ -98,6 +99,12 @@ impl Console {
             audio: AudioHub::new(raw.get("audio"), dvr.seconds + 2.0),
             dvr,
         })
+    }
+
+    /// Where its own controller listens, when it has one: the console plugin.
+    pub fn plugin_at(&self) -> Option<String> {
+        if *self.controller.lock().unwrap() != "plugin" { return None; }
+        self.network_ip.lock().unwrap().clone()
     }
 
     pub fn name(&self) -> String {

@@ -230,7 +230,7 @@ O NS2Bench cria uma chave e a entrega ao console (`~/.ns2bench/plugin.token`). S
 
 - Acordar um console em repouso. Use o botão do console, HDMI-CEC ou uma placa.
 - Iniciar sozinho depois de reiniciar o console. Abra de novo **NS2Bench console plugin** no hbmenu.
-- GL e GR, teclado ou mouse.
+- Teclado ou mouse.
 
 **Problemas comuns**
 
@@ -298,6 +298,7 @@ Uma bancada pode rodar vários consoles ao mesmo tempo. Cada um tem sua própria
 
 - 🎮 marca o console em que o controle está ligado. Botões, teclas e entradas de agentes vão só para ele.
 - **O controle vai para o console que você escolher.** Clique na imagem de um console e passe o cabo do controle para ele: o NS2Bench solta tudo o que está pressionado e prepara a placa para esse console. A escolha é lembrada, mesmo depois de reiniciar a placa ou o NS2Bench. Enquanto o cabo não for trocado, os botões vão para o console em que ele está. Se o NS2Bench não perceber a troca, clique em **O controle está ligado aqui**. (Dá para desligar em Configurações → Consoles.)
+- **Um controle por console:** um Switch 2 com o [Plugin do console](#console-plugin-switch-2-with-kaihen) tem o seu. Escolha-o e os botões vão para ele na hora; a placa fica no outro console.
 - **Cada console tem sua própria escolha de controle** (Configurações → Consoles → Controle, ou o cartão Controle): **Controle Pro**, o do tipo daquele console (Switch 1 ou Switch 2), ou **Controle + teclado** para digitar.
 - **Rede de segurança:** se um Switch 2 iniciar a placa como seu Controle Pro enquanto outro console está escolhido, o NS2Bench sabe que o cabo está nesse Switch 2, avisa e o segue. Nada é pressionado no console errado.
 

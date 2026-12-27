@@ -48,7 +48,7 @@ function consoleCard(s, v) {
   const mode = v.controller === 'keyboard' ? 'standard' : (s.models || []).find((m) => m.id === v.model)?.mode;
   card.style.setProperty('--tab-color', COLOR.test(v.color) ? v.color : '#888888');
   $('#pc-name').textContent = v.name;
-  $('#pc-sum').textContent = [v.model_name, mode ? t(MODE_NAME[mode]) : ''].filter(Boolean).join(' · ');
+  $('#pc-sum').textContent = [v.model_name, v.controller === 'plugin' ? t('Console plugin') : mode ? t(MODE_NAME[mode]) : ''].filter(Boolean).join(' · ');
   const chips = [];
   const chip = (text, cls = '') => chips.push([text, cls]);
   const on = consoles.find((c) => c.id === s.controller_on);

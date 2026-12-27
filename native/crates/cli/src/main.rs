@@ -312,7 +312,7 @@ enum Cmd {
     },
     /// Show or change the input device connection
     Input {
-        /// none | hidd | plugin | serial | ch9329
+        /// none | hidd | serial | ch9329
         #[arg(long)]
         backend: Option<String>,
         #[arg(long)]

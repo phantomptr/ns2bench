@@ -80,17 +80,20 @@ pub async fn run(b: &Bench, probe: Option<&str>) -> Value {
     if i["backend"].as_str().unwrap_or("none") == "none" {
         out.push(check("input", "skip", "view only: no input device is set up", "Pick one in Settings → Devices to press buttons."));
     } else if !connected {
-        out.push(check("NS2Bench Bridge", "fail", i["detail"].as_str().unwrap_or("not connected"),
-            "Check the Bridge connection (ping it), that NS2Bench Bridge runs (ns2bench-hidd.sh status) and the token."));
+        let plugin = i["backend"] == "plugin";
+        out.push(check(if plugin { "console plugin" } else { "NS2Bench Bridge" }, "fail", i["detail"].as_str().unwrap_or("not connected"),
+            if plugin { "The console must be awake and on the network. After a restart of the console, start the plugin again: open \"NS2Bench console plugin\" in hbmenu." } else { "Check the Bridge connection (ping it), that NS2Bench Bridge runs (ns2bench-hidd.sh status) and the token." }));
     } else {
         let rtt = i["rtt_ms"].as_f64().unwrap_or(0.0);
         let devices = crate::server::strs(&i["devices"]).join(", ");
-        out.push(check("NS2Bench Bridge", if rtt < 20.0 { "ok" } else { "warn" },
+        let plugin = i["backend"] == "plugin";
+        out.push(check(if plugin { "console plugin" } else { "NS2Bench Bridge" }, if rtt < 20.0 { "ok" } else { "warn" },
             format!("{} rtt {rtt} ms, mode {}, devices {devices}", i["backend"].as_str().unwrap_or("?"), i["usb_mode"].as_str().unwrap_or("?")),
             if rtt < 20.0 { "" } else { "High round trip: check the Bridge network connection." }));
         let usb = i["usb"].as_str().unwrap_or("unknown");
-        out.push(check("console USB", if usb == "configured" { "ok" } else { "fail" }, format!("gadget state {usb}"),
-            if usb == "configured" { "" } else { "The console has not configured the board: check the USB cable/dock port." }));
+        out.push(check(if plugin { "virtual controller" } else { "console USB" }, if usb == "configured" { "ok" } else { "fail" },
+            if plugin { if usb == "configured" { "connected".into() } else { "the console sent it away".into() } } else { format!("gadget state {usb}") },
+            if usb == "configured" { "" } else if plugin { "A press connects it again. A program that takes one controller wants the others off." } else { "The console has not configured the board: check the USB cable/dock port." }));
         if i["manual_only"].as_bool() == Some(true) {
             out.push(check("agent input", "warn", "manual-only mode is on", "Agents cannot press anything until it is off."));
         }
