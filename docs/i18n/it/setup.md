@@ -267,7 +267,7 @@ Un banco può gestire più console insieme. Ognuna ha la propria **scheda di acq
 **Il controller**
 
 - 🎮 indica la console a cui è collegato il controller. Tasti, tastiera e input degli agenti vanno solo lì.
-- **Il controller va alla console che scegli.** Fai clic sull’immagine di una console e sposta lì il cavo del controller: NS2Bench rilascia tutto ciò che è premuto e prepara la scheda per quella console. Ricorda la scelta, anche dopo un riavvio della scheda o di NS2Bench. (Disattivabile in Impostazioni → Console.)
+- **Il controller va alla console che scegli.** Fai clic sull’immagine di una console e sposta lì il cavo del controller: NS2Bench rilascia tutto ciò che è premuto e prepara la scheda per quella console. Ricorda la scelta, anche dopo un riavvio della scheda o di NS2Bench. Finché il cavo non viene spostato, i tasti vanno alla console in cui è inserito. Se NS2Bench non si accorge dello spostamento, fai clic su **Il controller è collegato qui**. (Disattivabile in Impostazioni → Console.)
 - **Ogni console ha la propria scelta di controller** (Impostazioni → Console → Controller, o la scheda Controller): **Controller Pro**, quello del suo tipo di console (Switch 1 o Switch 2), oppure **Controller + tastiera** per scrivere.
 - **Rete di sicurezza:** se una Switch 2 avvia la scheda come suo Controller Pro mentre è scelta un’altra console, NS2Bench sa che il cavo è in quella Switch 2, lo dice e la segue. Nulla viene premuto sulla console sbagliata.
 

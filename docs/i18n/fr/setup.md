@@ -267,7 +267,7 @@ Un même banc peut faire tourner plusieurs consoles à la fois. Chacune a sa pro
 **La manette**
 
 - 🎮 marque la console sur laquelle la manette est branchée. Les boutons, les touches et les entrées des agents ne vont que là.
-- **La manette va à la console que vous choisissez.** Cliquez sur l’image d’une console et branchez-y le câble de la manette : NS2Bench relâche tout ce qui est tenu et prépare la carte pour cette console. Votre choix est mémorisé, même après un redémarrage de la carte ou de NS2Bench. (Désactivable dans Réglages → Consoles.)
+- **La manette va à la console que vous choisissez.** Cliquez sur l’image d’une console et branchez-y le câble de la manette : NS2Bench relâche tout ce qui est tenu et prépare la carte pour cette console. Votre choix est mémorisé, même après un redémarrage de la carte ou de NS2Bench. Tant que le câble n’a pas bougé, les appuis vont à la console où il est branché. Si NS2Bench ne remarque pas le changement, cliquez sur **La manette est branchée ici**. (Désactivable dans Réglages → Consoles.)
 - **Chaque console a son propre choix de manette** (Réglages → Consoles → Manette, ou la carte Manette) : **Manette Pro**, celle de ce type de console (Switch 1 ou Switch 2), ou **Manette + clavier** pour écrire.
 - **Filet de sécurité :** si une Switch 2 démarre la carte comme sa manette Pro alors qu’une autre console est choisie, NS2Bench sait que le câble est dans cette Switch 2, le dit et la suit. Rien n’est pressé sur la mauvaise console.
 

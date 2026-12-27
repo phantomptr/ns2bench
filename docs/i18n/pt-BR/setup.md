@@ -267,7 +267,7 @@ Uma bancada pode rodar vários consoles ao mesmo tempo. Cada um tem sua própria
 **O controle**
 
 - 🎮 marca o console em que o controle está ligado. Botões, teclas e entradas de agentes vão só para ele.
-- **O controle vai para o console que você escolher.** Clique na imagem de um console e passe o cabo do controle para ele: o NS2Bench solta tudo o que está pressionado e prepara a placa para esse console. A escolha é lembrada, mesmo depois de reiniciar a placa ou o NS2Bench. (Dá para desligar em Configurações → Consoles.)
+- **O controle vai para o console que você escolher.** Clique na imagem de um console e passe o cabo do controle para ele: o NS2Bench solta tudo o que está pressionado e prepara a placa para esse console. A escolha é lembrada, mesmo depois de reiniciar a placa ou o NS2Bench. Enquanto o cabo não for trocado, os botões vão para o console em que ele está. Se o NS2Bench não perceber a troca, clique em **O controle está ligado aqui**. (Dá para desligar em Configurações → Consoles.)
 - **Cada console tem sua própria escolha de controle** (Configurações → Consoles → Controle, ou o cartão Controle): **Controle Pro**, o do tipo daquele console (Switch 1 ou Switch 2), ou **Controle + teclado** para digitar.
 - **Rede de segurança:** se um Switch 2 iniciar a placa como seu Controle Pro enquanto outro console está escolhido, o NS2Bench sabe que o cabo está nesse Switch 2, avisa e o segue. Nada é pressionado no console errado.
 

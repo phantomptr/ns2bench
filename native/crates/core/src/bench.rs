@@ -232,7 +232,6 @@ impl Bench {
         match &target {
             Some(c) => {
                 *self.hub.placed.lock().unwrap() = Some(std::time::Instant::now());
-                self.hub.placed_sure.store(true, std::sync::atomic::Ordering::SeqCst);
                 // placed again: the mode follows this console (a hand-picked mode was for the last one)
                 self.hub.manual_mode.store(false, std::sync::atomic::Ordering::SeqCst);
                 self.hub.mode_tries.store(0, std::sync::atomic::Ordering::SeqCst);
@@ -246,57 +245,40 @@ impl Bench {
     }
 
     /// The person switched the page to this console: with "the shared controller follows the
-    /// console I watch" on and the console using it, the controller moves there (and its mode with
-    /// it). Refused when the board shows it's still in another console: a Switch 2 is driving it
-    /// as its Pro Controller, and this console isn't that Switch 2.
+    /// console I watch" on and the console using it, the controller goes there once its cable
+    /// does. Looking alone never moves it: the presses would arrive in the console the cable is
+    /// still in. The pick is remembered; the cable seen to move, or the person saying "it is
+    /// plugged in here", settles it. (Only when nobody knows where it is, input paused and the
+    /// page asking, the pick is the answer.)
     pub fn follow_view(self: &Arc<Self>, id: &str) -> Result<bool> {
         use std::sync::atomic::Ordering::Relaxed;
         let c = self.console(id).ok_or_else(|| anyhow!("no console {id:?}"))?;
         if !crate::console::FOLLOW_VIEW.load(Relaxed) || !c.uses_controller.load(Relaxed) || self.list().len() < 2 {
             return Ok(false);
         }
-        let on = self.controller_console();
-        if on.as_ref().is_some_and(|o| o.id == c.id) {
+        let st = self.hub.status();
+        let Some(on) = self.controller_console() else {
+            if st["host"] == "switch2" && *c.model.lock().unwrap() != "switch2" {
+                bail!(crate::inputs::Conflict(format!("the controller is still plugged into a Switch 2 (it's driving it as its Pro Controller): move its cable to {} first, then pick it again", c.name())));
+            }
+            *self.hub.pending_follow.lock().unwrap() = None;
+            self.set_controller_on(Some(&c.id))?;
+            self.logs.add("bench", format!("controller: follows the console on screen: {}", c.name()));
+            return Ok(true);
+        };
+        if on.id == c.id {
             // back to the console it is in: an earlier pick of another one is off, and the board
             // starts as what this console needs again
             if self.hub.pending_follow.lock().unwrap().take().is_some() { self.apply_mode(); }
             return Ok(false);
         }
-        let st = self.hub.status();
-        if st["host"] == "switch2" && *c.model.lock().unwrap() != "switch2" {
-            let there = on.map(|o| o.name()).unwrap_or_else(|| "a Switch 2".into());
-            bail!(crate::inputs::Conflict(format!("the controller is still plugged into {there} (it's driving it as its Pro Controller): move its cable to {} first, then pick it again", c.name())));
-        }
-        // The cable can't have moved: the board has been there, plugged in and running, ever since
-        // the controller was placed on the other console. Putting it "on" this one would switch
-        // its mode under the console it is really in, and send this console's presses there.
-        // Remembered instead: when the cable is seen to move, the controller goes here by itself
-        // (and the board is told to start as what this console needs, so that is quick).
         // (the board isn't told to start as this console's mode yet: it powers from the console
         // it is in, and that one sleeping and waking would restart it in the wrong mode there)
-        if let (Some(o), true) = (&on, self.cable_still_in()) {
-            *self.hub.pending_follow.lock().unwrap() = Some((c.id.clone(), std::time::Instant::now()));
-            self.logs.add("bench", format!("controller: {} picked on screen, but the cable is still in {}; it switches over when the cable is moved", c.name(), o.name()));
-            bail!(crate::inputs::Conflict(format!("the controller is still plugged into {}: move its cable to {} and NS2Bench switches to it by itself", o.name(), c.name())));
-        }
-        *self.hub.pending_follow.lock().unwrap() = None;
-        self.set_controller_on(Some(&c.id))?;
-        // (taken on the person's word that the screen is where the cable is: not proof of it)
-        self.hub.placed_sure.store(false, Relaxed);
-        self.logs.add("bench", format!("controller: follows the console on screen: {}", c.name()));
-        Ok(true)
-    }
-
-    /// Whether the controller is certainly still in the console it was placed on: the board is
-    /// connected with its USB side running, and nothing since the placement could have been the
-    /// cable moving (the board restarting, or its USB cable out and in).
-    pub fn cable_still_in(&self) -> bool {
-        let st = self.hub.status();
-        if st["connected"] != true || !st["usb"].as_str().is_some_and(|u| u.starts_with("configured")) { return false; }
-        let placed = *self.hub.placed.lock().unwrap();
-        let event = *self.hub.cable_event.lock().unwrap();
-        // (never placed in this run, e.g. taken from the last one at start: nothing is certain)
-        self.hub.placed_sure.load(std::sync::atomic::Ordering::SeqCst) && placed.is_some_and(|p| event.is_none_or(|e| e <= p))
+        *self.hub.pending_follow.lock().unwrap() = Some((c.id.clone(), std::time::Instant::now()));
+        self.logs.add("bench", format!("controller: {} picked on screen, but the cable is still in {}; it switches over when the cable is moved", c.name(), on.name()));
+        // (a CH9329 never shows its cable moving)
+        let then = if st["backend"] != "ch9329" { "and NS2Bench switches to it by itself. Already moved it? Click" } else { "then click" };
+        bail!(crate::inputs::Conflict(format!("the controller is still plugged into {}: move its cable to {} {then} \"The controller is plugged in here\"", on.name(), c.name())))
     }
 
     /// The controller's console slept (or woke) since `down`: the board it powers went away and
@@ -698,38 +680,29 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_console_picked_while_the_cable_is_provably_elsewhere_waits_for_the_cable() {
+    async fn looking_at_a_console_never_moves_the_controller() {
         let port = board().await;
         let b = Bench::new(Config::from_raw(None, json!({"input": {"backend": "hidd", "host": "127.0.0.1", "port": port}, "video": {"backend": "none"}, "audio": {"enabled": false}})));
+        // a second console just set up, nobody has said where the cable is: it is in the first,
+        // also while the board is away (its console sleeps)
+        b.add_console(&json!({"name": "Switch 1", "model": "switch1"})).unwrap();
+        let refused = b.follow_view("switch-1").unwrap_err().to_string();
+        assert!(refused.contains("still plugged into Switch 2") && refused.contains("by itself"), "{refused}");
+        assert_eq!(b.controller_console().unwrap().id, "switch-2");
         for _ in 0..100 {
             if b.hub.status()["connected"] == true { break; }
             tokio::time::sleep(std::time::Duration::from_millis(20)).await;
         }
         assert_eq!(b.hub.status()["connected"], true);
-        b.add_console(&json!({"name": "Switch 1", "model": "switch1"})).unwrap();
-        // nothing certain yet (the place was taken over from the last run): following is allowed
-        assert!(!b.cable_still_in());
-        // the person says where the cable is: from now on it is known to be there
-        b.set_controller_on(Some("switch-2")).unwrap();
-        assert!(b.cable_still_in());
-        let refused = b.follow_view("switch-1").unwrap_err().to_string();
-        assert!(refused.contains("still plugged into Switch 2"), "{refused}");
+        assert!(b.follow_view("switch-1").is_err());
         assert_eq!(b.controller_console().unwrap().id, "switch-2", "presses keep going where the cable is");
         // picking the console it is in again takes the other pick back
         assert!(!b.follow_view("switch-2").unwrap());
         assert!(b.take_pending_follow().is_none());
         // picked again, then the cable is seen to move: that is where it went
         assert!(b.follow_view("switch-1").is_err());
-        *b.hub.cable_event.lock().unwrap() = Some(std::time::Instant::now());
-        assert!(!b.cable_still_in(), "the cable may have moved");
         assert_eq!(b.take_pending_follow().unwrap().id, "switch-1");
         assert!(b.take_pending_follow().is_none(), "used once");
-        // a pick followed on the person's word alone is not proof for the next one
-        b.set_controller_on(Some("switch-2")).unwrap();
-        *b.hub.cable_event.lock().unwrap() = Some(std::time::Instant::now());
-        assert!(b.follow_view("switch-1").unwrap());
-        assert!(!b.cable_still_in());
-        assert!(b.follow_view("switch-2").unwrap(), "a guess doesn't hold the controller in place");
     }
 
     #[tokio::test]
@@ -753,12 +726,12 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_console_picked_on_screen_is_where_the_controller_is_and_consoles_reorder() {
+    async fn where_the_controller_was_placed_is_remembered_and_consoles_reorder() {
         let b = bench();
         b.add_console(&json!({"name": "Switch 1", "model": "switch1"})).unwrap();
-        b.follow_view("switch-1").unwrap();
-        assert_eq!(b.active_console().unwrap().id, "switch-1", "remembered as the console picked");
-        // the board restarting doesn't make it unknown: it's still on the console picked
+        b.set_controller_on(Some("switch-1")).unwrap();
+        assert_eq!(b.active_console().unwrap().id, "switch-1", "remembered as where it was placed");
+        // the board restarting doesn't make it unknown: it's still there
         assert_eq!(b.controller_console().unwrap().id, "switch-1");
         b.reorder(&["switch-1".into(), "switch-2".into()]).unwrap();
         assert_eq!(b.list().iter().map(|c| c.id.clone()).collect::<Vec<_>>(), ["switch-1", "switch-2"]);
@@ -766,18 +739,21 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_shared_controller_follows_the_console_on_screen_but_not_out_of_a_switch2() {
+    async fn a_pick_answers_where_the_controller_is_only_when_nobody_knows() {
         let b = bench();
         b.add_console(&json!({"name": "Switch 1", "model": "switch1"})).unwrap();
         b.set_controller_on(Some("switch-2")).unwrap();
-        assert!(b.follow_view("switch-1").unwrap(), "moved to the console on screen");
+        assert!(b.follow_view("switch-1").is_err(), "known to be in the other one");
+        b.set_controller_on(None).unwrap();
+        assert!(b.follow_view("switch-1").unwrap(), "unknown, and the page asked: this is the answer");
         assert_eq!(b.controller_console().unwrap().id, "switch-1");
         assert!(!b.follow_view("switch-1").unwrap(), "already there");
         // the board says a Switch 2 is driving it: it can't be in the Switch 1
-        b.set_controller_on(Some("switch-2")).unwrap();
+        b.set_controller_on(None).unwrap();
         b.hub.backend.status.lock().unwrap().host = Some("switch2".into());
-        assert!(b.follow_view("switch-1").unwrap_err().to_string().contains("still plugged into Switch 2"));
-        assert_eq!(b.controller_console().unwrap().id, "switch-2");
+        assert!(b.follow_view("switch-1").unwrap_err().to_string().contains("still plugged into a Switch 2"));
+        assert!(b.controller_console().is_none());
+        b.set_controller_on(Some("switch-2")).unwrap();
         // a console that doesn't use the shared controller, or following turned off: nothing moves
         b.hub.backend.status.lock().unwrap().host = None;
         b.update_console("switch-1", &json!({"uses_controller": false})).unwrap();

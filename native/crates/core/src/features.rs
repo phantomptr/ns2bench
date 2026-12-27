@@ -235,6 +235,7 @@ async fn watch_power(b: Arc<crate::Bench>, c: Arc<crate::console::Console>) {
 async fn watch_controller(b: Arc<crate::Bench>) {
     let mut was_connected: Option<bool> = None;
     let mut unplugged = false;
+    let mut waited = 0;
     let mut down_since: Option<std::time::Instant> = None;
     let mut detector: Option<crate::detect::Detector> = None;
     let mut gave_up = false;
@@ -283,6 +284,13 @@ async fn watch_controller(b: Arc<crate::Bench>) {
         let mut slept = false;
         let mut unplug_seen = false;     // (the board saw its cable out and in: a real move)
         if was_connected == Some(true) && !connected { down_since = Some(std::time::Instant::now()); }
+        // (a console was picked meanwhile: whether the board ran on, it says within a second or so)
+        if was_connected == Some(false) && connected && waited < 3
+            && b.hub.pending_follow.lock().unwrap().is_some() && b.hub.backend.status.lock().unwrap().ran_on.is_none() {
+            waited += 1;
+            continue;
+        }
+        waited = 0;
         if was_connected == Some(false) && connected {
             slept = down_since.is_some_and(|d| b.controller_slept_since(d));
             // The board reconnected: anything could have happened meanwhile, unless the person
@@ -319,11 +327,12 @@ async fn watch_controller(b: Arc<crate::Bench>) {
         }
         // our own mode switch makes the board drop off and come back: that's not the cable
         if b.hub.switching_mode() { moved = false; unplugged = false; }
-        if moved { *b.hub.cable_event.lock().unwrap() = Some(std::time::Instant::now()); }
         if moved && b.list().len() > 1 && b.controller_console().is_some() {
             // The person picked another console on screen while the cable was still in this one,
-            // and now the cable moved: that is where it went.
-            if let Some(c) = if slept && !unplug_seen { None } else { b.take_pending_follow() } {
+            // and now the cable moved: that is where it went. (Not when only the connection was
+            // gone for a moment, and the board ran on.)
+            let ran_on = b.hub.backend.status.lock().unwrap().ran_on == Some(true);
+            if let Some(c) = if (slept || ran_on) && !unplug_seen { None } else { b.take_pending_follow() } {
                 if b.set_controller_on(Some(&c.id)).is_ok() {
                     b.logs.add("bench", format!("controller: its cable moved; now on {} (the console picked on screen)", c.name()));
                     continue;
@@ -334,10 +343,7 @@ async fn watch_controller(b: Arc<crate::Bench>) {
             // check below still corrects it if a Switch 2 turns out to be driving it.
             if let Some(a) = b.active_console() {
                 if b.controller_console().is_some_and(|c| c.id == a.id) {
-                    // (picked on screen, and then the cable was seen to move or the board came
-                    // back: from here on it counts as being there)
                     *b.hub.placed.lock().unwrap() = Some(std::time::Instant::now());
-                    b.hub.placed_sure.store(true, std::sync::atomic::Ordering::SeqCst);
                     b.apply_mode();
                 } else {
                     let _ = b.set_controller_on(Some(&a.id));

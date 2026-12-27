@@ -267,7 +267,7 @@ Ein Arbeitsplatz kann mehrere Konsolen gleichzeitig betreiben. Jede hat ihre eig
 **Der Controller**
 
 - 🎮 markiert die Konsole, an der der Controller steckt. Tasten, Tastatur und Agenten-Eingaben gehen nur dorthin.
-- **Der Controller geht an die Konsole, die du auswählst.** Klicke auf das Bild einer Konsole und stecke das Controller-Kabel dort ein: NS2Bench lässt alles Gehaltene los und richtet die Platine für diese Konsole ein. Die Auswahl bleibt erhalten, auch nach einem Neustart der Platine oder von NS2Bench. (Abschaltbar unter Einstellungen → Konsolen.)
+- **Der Controller geht an die Konsole, die du auswählst.** Klicke auf das Bild einer Konsole und stecke das Controller-Kabel dort ein: NS2Bench lässt alles Gehaltene los und richtet die Platine für diese Konsole ein. Die Auswahl bleibt erhalten, auch nach einem Neustart der Platine oder von NS2Bench. Solange das Kabel nicht umgesteckt ist, gehen Tastendrücke an die Konsole, in der es steckt. Bemerkt NS2Bench das Umstecken nicht, klicke auf **Der Controller steckt hier**. (Abschaltbar unter Einstellungen → Konsolen.)
 - **Jede Konsole hat ihre eigene Controller-Wahl** (Einstellungen → Konsolen → Controller oder die Controller-Karte): **Pro Controller**, also der des jeweiligen Konsolentyps (Switch 1 oder Switch 2), oder **Controller + Tastatur** zum Tippen.
 - **Sicherheitsnetz:** Startet eine Switch 2 die Platine als ihren Pro Controller, während eine andere Konsole ausgewählt ist, weiß NS2Bench, dass das Kabel in dieser Switch 2 steckt, sagt es und folgt ihr. Auf der falschen Konsole wird nichts gedrückt.
 

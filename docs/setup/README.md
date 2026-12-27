@@ -270,7 +270,7 @@ One bench can run several consoles at once. Each has its own **capture card** (p
 **The controller**
 
 - 🎮 marks the console the controller is plugged into. Buttons, keys and agent input go only there.
-- **The controller goes to the console you pick.** Click a console's picture and move the controller's cable to it: NS2Bench lets go of everything held and sets the board up for that console. It remembers your pick, also after the board or NS2Bench restarts. (Turn this off in Settings → Consoles to pick the controller's console separately.)
+- **The controller goes to the console you pick.** Click a console's picture and move the controller's cable to it: when NS2Bench sees the cable move, it lets go of everything held and sets the board up for that console. Until then, presses keep going to the console the cable is in. If it doesn't notice (a CH9329 never shows it, and a sleeping console can hide it), click **The controller is plugged in here**. The place is remembered, also after the board or NS2Bench restarts. (Turn this off in Settings → Consoles to pick the controller's console separately.)
 - **Each console has its own controller choice** (Settings → Consoles → Controller, or the Controller card): **Pro Controller**, which is that console type's own (Switch 1 or Switch 2), or **Controller + keyboard** for typing.
 - **Safety net:** if a Switch 2 starts the board as its Pro Controller while another console is picked, NS2Bench knows the cable is in that Switch 2, says so and follows it. Nothing is pressed on the wrong console.
 

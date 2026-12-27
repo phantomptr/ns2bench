@@ -201,6 +201,9 @@ pub struct BackendStatus {
     /// Any other return (a console that woke, a blip, the start) is only a log line.
     #[serde(skip)]
     pub loss_told: bool,
+    /// The board that connected last had been running all along (its clock went on): only the
+    /// connection was gone, so its cable has not moved. None: not known yet, or it doesn't say.
+    pub ran_on: Option<bool>,
 }
 
 pub struct Backend {
@@ -286,6 +289,7 @@ async fn run_board(
 ) {
     let mut delay = Duration::from_millis(300);
     let mut log_seq: u64 = 0;
+    let mut clock: Option<(f64, Instant)> = None;      // the board's own clock (since it started), and when it said so
     let mut up_since: Option<Instant> = None;
     let mut short_drops: u32 = 0;      // connections in a row that lasted under two minutes
     let mut pace = crate::pause::Pace::default();
@@ -311,6 +315,7 @@ async fn run_board(
             {
                 let mut s = status.lock().unwrap();
                 s.connected = true;
+                s.ran_on = None;
                 s.detail = None;
                 s.usb = h["udc"].as_str().map(str::to_string);
                 s.usb_mode = Some(h["mode"].as_str().unwrap_or("standard").to_string());
@@ -399,6 +404,12 @@ async fn run_board(
                             // the difference between the board's "now" and ours
                             let ours = crate::logs::now();
                             let shift = m["now"].as_f64().map_or(0.0, |b| ours - b);
+                            // (an older Bridge says the time of day here, which goes on through a restart)
+                            if let Some(up) = m["now"].as_f64().filter(|t| *t < 1e9) {
+                                let mut s = status.lock().unwrap();
+                                if s.ran_on.is_none() { s.ran_on = clock.map(|(was, at)| up + 2.0 >= was + at.elapsed().as_secs_f64()); }
+                                clock = Some((up, Instant::now()));
+                            }
                             // (the board boots again at every power burst of a sleeping console:
                             // the same start-up lines hundreds of times a day, details then)
                             let asleep = status.lock().unwrap().console_asleep.is_some();
@@ -628,15 +639,7 @@ pub struct InputHub {
     pub mode_switched: Mutex<Option<std::time::Instant>>,
     /// When the person last said which console the controller is on.
     pub placed: Mutex<Option<std::time::Instant>>,
-    /// The last time the controller's cable could have moved: the board came (back) on, or its
-    /// USB cable was out and in again. No such moment since it was placed, with the board there
-    /// all along, means it is still in the console it was placed on.
-    pub cable_event: Mutex<Option<std::time::Instant>>,
-    /// Whether the last placement was more than a guess: the person said where the cable is, it
-    /// was found, or the cable was seen to move after a console was picked. Following the screen
-    /// with nothing seen is a guess: it must not later count as proof of where the cable is.
-    pub placed_sure: std::sync::atomic::AtomicBool,
-    /// The console the person picked on screen while the cable was provably still in another
+    /// The console the person picked on screen while the cable was still in another
     /// one (and when): the controller goes there once the cable is seen to move.
     pub pending_follow: Mutex<Option<(String, std::time::Instant)>>,
     /// The person picked the board's mode by hand: automatic mode changes leave it alone until
@@ -680,7 +683,7 @@ impl InputHub {
             paused: Mutex::new(None),
             generation: 0.into(),
             mode_switched: Mutex::new(None),
-            placed: Mutex::new(None), cable_event: Mutex::new(None), placed_sure: false.into(), pending_follow: Mutex::new(None),
+            placed: Mutex::new(None), pending_follow: Mutex::new(None),
             manual_mode: false.into(),
             mode_tries: 0.into(), mode_check: false.into(),
         })
@@ -1359,6 +1362,30 @@ pub(crate) mod tests {
         assert_eq!(told[0].notify.as_deref(), Some("Bridge connected"));
         let asleep = connect_with(|s| { s.loss_told = true; s.console_asleep = Some(("Switch 2".into(), Instant::now())); }).await;
         assert!(asleep[0].notify.is_none() && asleep[0].level == "debug", "{asleep:?}");
+    }
+
+    /// A dropped connection to a board that ran on is not its cable moving; a board that started
+    /// anew (its clock too) may be in another console.
+    #[tokio::test]
+    async fn a_board_that_ran_on_is_told_from_one_that_started_anew() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (_tx, rx) = mpsc::unbounded_channel();
+        let (connected, mut events) = mpsc::unbounded_channel();
+        let st = Arc::new(Mutex::new(BackendStatus::default()));
+        let task = tokio::spawn(run_board(crate::transport::Link::Tcp { host: "127.0.0.1".into(), port },
+            None, rx, st.clone(), LogHub::new(None), connected));
+        // (the last two: the time of day, as an older Bridge says it, tells nothing)
+        for (now, ran_on) in [(40.0, None), (60.0, Some(true)), (9.0, Some(false)), (1.8e9, None), (1.8e9, None)] {
+            let (mut s, _) = listener.accept().await.unwrap();
+            s.write_all(b"{\"ok\":\"ready\",\"udc\":\"configured\"}\n").await.unwrap();
+            events.recv().await.unwrap();
+            assert_eq!(st.lock().unwrap().ran_on, None, "not known before the board said its clock");
+            s.write_all(format!("{{\"logs\":[],\"seq\":0,\"now\":{now}}}\n").as_bytes()).await.unwrap();
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            assert_eq!(st.lock().unwrap().ran_on, ran_on, "clock {now}");
+        }
+        task.abort();
     }
 
     #[test]

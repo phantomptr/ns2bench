@@ -267,7 +267,7 @@ Un mismo banco puede manejar varias consolas a la vez. Cada una tiene su propia 
 **El mando**
 
 - 🎮 marca la consola a la que está conectado el mando. Los botones, las teclas y la entrada de agentes solo van ahí.
-- **El mando va a la consola que elijas.** Haz clic en la imagen de una consola y pasa a ella el cable del mando: NS2Bench suelta todo lo pulsado y prepara la placa para esa consola. Recuerda tu elección, también tras reiniciar la placa o NS2Bench. (Se puede desactivar en Ajustes → Consolas.)
+- **El mando va a la consola que elijas.** Haz clic en la imagen de una consola y pasa a ella el cable del mando: NS2Bench suelta todo lo pulsado y prepara la placa para esa consola. Recuerda tu elección, también tras reiniciar la placa o NS2Bench. Mientras no cambies el cable, las pulsaciones van a la consola en la que está. Si NS2Bench no nota el cambio, haz clic en **El mando está conectado aquí**. (Se puede desactivar en Ajustes → Consolas.)
 - **Cada consola tiene su propia elección de mando** (Ajustes → Consolas → Mando, o la tarjeta Mando): **Mando Pro**, el propio de ese tipo de consola (Switch 1 o Switch 2), o **Mando + teclado** para escribir.
 - **Red de seguridad:** si una Switch 2 inicia la placa como su Mando Pro mientras hay otra consola elegida, NS2Bench sabe que el cable está en esa Switch 2, lo dice y la sigue. No se pulsa nada en la consola equivocada.
 

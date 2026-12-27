@@ -6,6 +6,12 @@ What's new in NS2Bench, written for humans.
 
 ## Unreleased
 
+**Several consoles**
+
+- **Presses no longer go to the wrong console.** Looking at another console could make NS2Bench think the controller had moved there, right after adding a second console, while the first one slept, or after a short network dropout. Presses then arrived in the console the cable was still in. Now the controller only moves when its cable is seen to move, or when you click **The controller is plugged in here**.
+- With a CH9329, which can't show its cable moving, that click is always needed after you move the cable.
+- **A sound device that is gone is called that** in the log, instead of "Input/output error" (Linux).
+
 **Help**
 
 - Found a security problem? **Help → Report a security problem (private)** opens a report that only you and PhantomPtr can see.

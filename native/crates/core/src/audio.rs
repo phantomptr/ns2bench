@@ -34,6 +34,20 @@ struct St {
     error: Option<String>,
 }
 
+/// Why ffmpeg stopped, from what it says: the last line that names a device's trouble, else
+/// simply its last line. (It ends with "Input/output error" even when the device is gone.)
+#[derive(Default)]
+struct Why { last: String, device: String }
+impl Why {
+    fn line(&mut self, l: &str) {
+        let l: String = l.trim().chars().take(300).collect();
+        if l.is_empty() { return; }
+        if l.contains("cannot open audio device") || l.contains("ALSA read error") { self.device.clone_from(&l); }
+        self.last = l;
+    }
+    fn text(self) -> String { if self.device.is_empty() { self.last } else { self.device } }
+}
+
 pub struct AudioHub {
     pub enabled: bool,
     pub tx: broadcast::Sender<Bytes>,
@@ -160,12 +174,13 @@ impl AudioHub {
         logs.add("bench", format!("audio: {}", self.st.lock().unwrap().device.clone().unwrap_or_default()));
         self.st.lock().unwrap().error = None;
         let mut out = child.stdout.take().unwrap();
-        // the last thing it said, for when it stops (read all along: a full pipe would stall it)
+        // the last thing it said, for when it stops; a line that names the reason in brackets, like
+        // "cannot open audio device ... (No such device)", beats ffmpeg's general one after it (read all along: a full pipe would stall it)
         let said = child.stderr.take().map(|err| tokio::spawn(async move {
             use tokio::io::AsyncBufReadExt;
-            let (mut lines, mut last) = (tokio::io::BufReader::new(err).lines(), String::new());
-            while let Ok(Some(l)) = lines.next_line().await { if !l.trim().is_empty() { last = l.trim().chars().take(300).collect(); } }
-            last
+            let (mut lines, mut why) = (tokio::io::BufReader::new(err).lines(), Why::default());
+            while let Ok(Some(l)) = lines.next_line().await { why.line(&l); }
+            why.text()
         }));
         let mut win: Vec<i16> = Vec::with_capacity(RATE * CHANNELS / 5);
         loop {
@@ -303,6 +318,17 @@ async fn audio_socket(c: std::sync::Arc<crate::console::Console>, sock: WebSocke
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_sound_device_that_is_gone_is_called_that() {
+        let mut w = Why::default();
+        for l in ["[alsa @ 0x1] cannot open audio device hw:CARD=Capture,DEV=0 (No such device)", "[in#0 @ 0x2] Error opening input: Input/output error",
+            "Error opening input file hw:CARD=Capture,DEV=0.", "Error opening input files: Input/output error", ""] { w.line(l); }
+        assert!(w.text().ends_with("(No such device)"));
+        let mut w = Why::default();
+        for l in ["something", " the end "] { w.line(l); }
+        assert_eq!(w.text(), "the end");
+    }
     fn d(kind: &str, id: &str, name: &str) -> Dev {
         Dev { kind: kind.into(), id: id.into(), name: name.into() }
     }

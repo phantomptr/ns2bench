@@ -486,10 +486,18 @@ test('several consoles: add one, switch the view, input only goes where the cont
   // a script can't move the controller or add consoles: only the person at the page
   const w = await fetch(`${BASE}/api/consoles`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'controller', id: first.id }) });
   assert.equal(w.status, 403);
-  // following on (the default): switching consoles takes the shared controller along
+  // following on (the default): looking at another console says where the cable still is, and
+  // moves nothing: a press would arrive in the wrong console. The person saying so moves it.
   await p.evaluate(async (on) => (await import('/static/client.js')).apiFetch('/api/consoles', { method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ action: 'settings', controller_follows_view: on }) }), true);
+  const followed = p.waitForResponse((r) => r.url().endsWith('/api/consoles') && r.request().method() === 'POST' && /"follow"/.test(r.request().postData()));
   await p.click('.console-thumb[data-console] >> nth=0');
+  const said = await followed;
+  assert.equal(said.status(), 409);
+  assert.match(await said.text(), /still plugged into .* move its cable to .*The controller is plugged in here/);
+  assert.equal((await (await fetch(`${BASE}/api/consoles`)).json()).controller_on, second.id);
+  if (await p.locator('#confirm[open]').count()) await p.click('#confirm-ok');
+  await p.click('#console-note-actions button');
   await waitFor(async () => (await (await fetch(`${BASE}/api/consoles`)).json()).controller_on === first.id);
   // the pictures can be hidden: name chips, still one click to switch, remembered
   await p.click('.strip-toggle');
