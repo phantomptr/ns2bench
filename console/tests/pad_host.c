@@ -15,7 +15,7 @@ static volatile sig_atomic_t over;
 uint32_t pad_attach(void) { return refuse ? 0x1015 : (attached = 1, puts("attach"), 0); }
 void pad_detach(void) { if (attached) puts("detach"); attached = 0; }
 int pad_attached(void) { return attached; }
-uint32_t pad_set(const pad_state_t *s) { return printf("pad %d %d %d %d %d %d\n", s->buttons, s->hat, s->lx, s->ly, s->rx, s->ry), 0; }
+uint32_t pad_set(const pad_state_t *s) { return !attached ? 1 : printf("pad %d %d %d %d %d %d\n", s->buttons, s->hat, s->lx, s->ly, s->rx, s->ry), 0; }
 int kbd_available(void) { return 0; }
 uint32_t kbd_set(const kbd_state_t *s) { return printf("kbd %d %d\n", s->modifiers, s->keys[0]), 0; }
 double uptime_s(void) {

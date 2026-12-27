@@ -74,8 +74,15 @@ uint32_t pad_set(const pad_state_t *s) {
     HiddbgHdlsState h = {.battery_level = 4, .flags = 1};
     static int refused;
     static double since;
+    static double tried = -10;
     Result rc;
-    if (!attached) return 1;
+    if (!attached) {
+        /* The console sends a controller away when a program wants fewer players: a press brings it back. */
+        if (!s->buttons && s->hat == 8 && !memcmp(&s->lx, &PAD_NEUTRAL.lx, 4 * sizeof s->lx)) return 1;
+        if (uptime_s() - tried < 2) return 1;
+        tried = uptime_s();
+        if ((rc = pad_attach())) return rc;
+    }
     for (int i = 0; i < 17; i++) if (s->buttons & (1 << i)) h.buttons |= bits[i];
     h.buttons |= hats[s->hat];
     h.analog_stick_l = (HidAnalogStickState){axis(s->lx), -axis(s->ly)};

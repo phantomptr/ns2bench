@@ -130,7 +130,7 @@ static void take_pad(session_t *s, const value_t *v) {
     for (int i = 2; ok && i < 6; i++) ok = within(a[i], 0, 255);
     if (!ok) { put(s, "{\"error\":\"bad pad\"}\n"); return; }
     p = (pad_state_t){(int32_t)a[0], (int32_t)a[1], (int32_t)a[2], (int32_t)a[3], (int32_t)a[4], (int32_t)a[5]};
-    if (pad_attached() && pad_set(&p) == 0) s->pads++;
+    if (pad_set(&p) == 0) s->pads++;
 }
 static void take_kbd(session_t *s, const value_t *v) {
     kbd_state_t k;
