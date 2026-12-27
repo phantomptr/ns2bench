@@ -45,9 +45,13 @@ uint32_t pad_attach(void) {
         rc = hiddbgAttachHdlsVirtualDevice(&handle, &info);
         say("a virtual controller of type %u: 0x%x", types[i], rc);
         if (R_SUCCEEDED(rc)) {
-            attached = 1;
-            pad_set(&PAD_NEUTRAL);
-            return 0;
+            /* Seen on a Switch 2 (23.0.1): it takes no state yet right after it was added (0x1c24ca) */
+            int tries = 0;
+            for (attached = 1; R_FAILED(rc = hiddbgSetHdlsState(handle, &(HiddbgHdlsState){.battery_level = 4, .flags = 1})) && tries < 100; tries++) svcSleepThread(10000000);
+            say("it takes input after %d ms: 0x%x", tries * 10, rc);
+            if (R_SUCCEEDED(rc)) return 0;
+            hiddbgDetachHdlsVirtualDevice(handle);
+            attached = 0;
         }
     }
     close_all();
@@ -68,6 +72,8 @@ uint32_t pad_set(const pad_state_t *s) {
     static const u64 up = HidNpadButton_Up, right = HidNpadButton_Right, down = HidNpadButton_Down, left = HidNpadButton_Left;
     const u64 hats[9] = {up, up | right, right, right | down, down, down | left, left, left | up, 0};
     HiddbgHdlsState h = {.battery_level = 4, .flags = 1};
+    static int refused;
+    static double since;
     Result rc;
     if (!attached) return 1;
     for (int i = 0; i < 17; i++) if (s->buttons & (1 << i)) h.buttons |= bits[i];
@@ -76,10 +82,13 @@ uint32_t pad_set(const pad_state_t *s) {
     h.analog_stick_r = (HidAnalogStickState){axis(s->rx), -axis(s->ry)};
     rc = hiddbgSetHdlsState(handle, &h);
     if (R_FAILED(rc)) {
-        static Result told;
-        if (told != rc) say("a press was refused: 0x%x", told = rc);
-        pad_detach(); /* the next login makes a new one; until then NS2Bench sees that there is none */
-    }
+        if (!refused++) since = uptime_s(), say("a press was refused: 0x%x", rc);
+        if (refused > 3 && uptime_s() - since > 2) {
+            say("the controller is gone");
+            refused = 0;
+            pad_detach(); /* the next login makes a new one; until then NS2Bench sees that there is none */
+        }
+    } else refused = 0;
     return rc;
 }
 

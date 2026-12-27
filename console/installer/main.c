@@ -28,7 +28,7 @@ static int put(const char *path, const void *p, size_t n) {
 static int running(void) {
     HenPluginName name = {.name = NAME};
     HenPluginProcess p = {0};
-    return R_SUCCEEDED(henGetPluginProcess(&hen, &name, &p));
+    return R_SUCCEEDED(henGetPluginProcess(&hen, &name, &p)) && p.process_id;
 }
 static int act(HenPluginAction a, const char *what) {
     HenPluginName name = {.name = NAME};
@@ -91,8 +91,8 @@ int main(int argc, char **argv) {
     Result rc;
     HenStatus st = {0};
     consoleInit(NULL);
-    padConfigureInput(1, HidNpadStyleSet_NpadStandard);
-    padInitializeDefault(&pad);
+    padConfigureInput(8, HidNpadStyleSet_NpadStandard); /* with one player the plugin's controller would be sent away */
+    padInitializeAny(&pad);
     socketInitializeDefault();
     printf("NS2Bench console plugin (test)\n\n");
     rc = kaihenGetRoSession(&ro);
@@ -105,6 +105,7 @@ int main(int argc, char **argv) {
         u64 k;
         padUpdate(&pad);
         k = padGetButtonsDown(&pad);
+        if (k) printf("%llx from players %x\n", (unsigned long long)k, pad.active_id_mask);
         if (k & HidNpadButton_Plus) break;
         if (have && (k & HidNpadButton_X)) act(HenPluginAction_Restart, "Restart"), state();
         if (have && (k & HidNpadButton_Y)) halt(), state();
