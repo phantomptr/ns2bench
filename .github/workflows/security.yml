@@ -57,8 +57,8 @@ jobs:
             # and notification stacks are reported but don't fail the run.
             # RUSTSEC-2026-0724 (zbus 5, Linux): a program of the same user can cut the app off from
             # the desktop's message bus: no notifications, and a second start doesn't show the window.
-            # Fixed in zbus 6.9, which notify-rust uses here; Tauri's notification and single-instance
-            # plugins still need zbus 5. Take this out when they move:
-            # https://github.com/tauri-apps/plugins-workspace/issues/3716
+            # Fixed in our copy: notify-rust uses zbus 6.9, and Tauri's notification and
+            # single-instance plugins get third_party/zbus, 5.19.0 with the fix. cargo audit only
+            # sees the version number. Take this out with that copy (its README says when).
             cargo audit --file "$lock" --ignore RUSTSEC-2026-0724
           done
