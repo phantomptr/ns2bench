@@ -41,6 +41,19 @@ pub mod video;
 pub use bench::Bench;
 pub use config::Config;
 
+/// Linux: keep the memory of old pictures from piling up. glibc gives threads their own pools of
+/// 64 MB, up to 8 per processor core, and a picture made in one and dropped by another thread
+/// leaves holes there that are hardly ever given back: after a day the app held 14 GB. Two pools
+/// for all threads: what one drops, the next picture takes. (Giving each picture back at once,
+/// with M_MMAP_THRESHOLD, saves a little more and costs a third more processor time.)
+/// Call it first thing in `main`.
+pub fn steady_memory() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    // SAFETY: sets one limit of the C library's allocator. The library reads it once, when the
+    // second thread first takes memory: call this before any thread is started.
+    unsafe { libc::mallopt(libc::M_ARENA_MAX, 2); }
+}
+
 static RUNNING: std::sync::OnceLock<std::sync::Arc<Bench>> = std::sync::OnceLock::new();
 
 /// The app is quitting: let go of everything on the console first (a CH9329 keeps its last key

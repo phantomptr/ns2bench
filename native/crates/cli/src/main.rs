@@ -910,8 +910,12 @@ fn junit_case(file: &str, r: &Value, error: &str) -> String {
     format!("{head}>\n    <failure message=\"{}\">{}\n{}</failure>\n  </testcase>\n", esc(text.lines().next().unwrap_or("failed")), esc(&text), esc(r["dir"].as_str().unwrap_or("")))
 }
 
-#[tokio::main]
-async fn main() -> ExitCode {
+fn main() -> ExitCode {
+    ns2bench_core::steady_memory();         // (before the first thread: later it has no effect)
+    tokio::runtime::Builder::new_multi_thread().enable_all().build().expect("the async runtime").block_on(start())
+}
+
+async fn start() -> ExitCode {
     ns2bench_core::crashlog::install("cli", |p| eprintln!("ns2bench stopped unexpectedly. Details: {}", p.display()));
     let cli = Cli::parse();
     // `ns2bench logs | head`: the reader closing the pipe ends the command quietly, as with any

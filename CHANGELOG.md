@@ -20,6 +20,10 @@ What's new in NS2Bench, written for humans.
 - With a CH9329, which can't show its cable moving, that click is always needed after you move the cable.
 - **A sound device that is gone is called that** in the log, instead of "Input/output error" (Linux).
 
+**Linux**
+
+- **NS2Bench no longer fills up the computer's memory.** On a computer with many processor cores it could reach more than 10 GB after a day. It now stays level.
+
 **Help**
 
 - Found a security problem? **Help → Report a security problem (private)** opens a report that only you and PhantomPtr can see.

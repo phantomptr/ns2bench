@@ -176,6 +176,7 @@ fn open_logs() {
 }
 
 fn main() {
+    ns2bench_core::steady_memory();
     ns2bench_core::crashlog::install("app", crash_notice);
     let args: Vec<String> = std::env::args().collect();
     // `ns2bench-app report`: a diagnostic zip in Downloads, without opening the window (for when
