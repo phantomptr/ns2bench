@@ -8,6 +8,7 @@ What's new in NS2Bench, written for humans.
 
 **Console plugin**
 
+- **Switch between board and plugin in the main window.** The **Controller** panel has a new choice, **Buttons go through**: **Board** or **Console plugin**. It appears for a Switch 2 whose network address is set. Until now this was only in Settings.
 - **It can start with the console.** Open **NS2Bench console plugin** in hbmenu and press **A**. If it ends within a minute of its start twice in a row, it switches this off again by itself. Updates keep your choice.
 - **It says when the console takes no presses.** A program that allows only one controller sends the plugin's away. NS2Bench went on saying "connected"; now the Controller panel tells you, and the press itself fails with the reason.
 - When the plugin doesn't answer, the Controller panel now says what to do: start it again in hbmenu. It used to tell you to check the board's cable.

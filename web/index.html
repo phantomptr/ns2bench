@@ -224,6 +224,12 @@
       <h2><svg class="hi" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="6"/><path d="M7 10v4M5 12h4M16 11h.01M18 13h.01"/></svg>Controller<span class="pc-sum" id="chain-sum" data-no-i18n></span></h2>
       <ol class="chain" id="chain" aria-label="Connection"></ol>
       <div class="callout" id="chain-callout" hidden><p id="chain-why"></p><div class="field-row wrap" id="chain-actions"></div></div>
+      <div id="via" hidden>
+        <span class="seg-label" id="via-label">Buttons go through</span>
+        <div class="seg" role="radiogroup" aria-labelledby="via-label" id="seg-via">
+          <button type="button" role="radio" data-v="board">Board</button><button type="button" role="radio" data-v="plugin">Console plugin</button>
+        </div>
+      </div>
       <span class="seg-label" id="usb-label">The console sees</span>
       <div class="seg" role="radiogroup" aria-labelledby="usb-label" id="seg-usb">
         <button type="button" role="radio" data-v="pro">Pro Controller</button><button type="button" role="radio" data-v="standard">Controller + keyboard</button>

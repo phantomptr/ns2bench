@@ -151,6 +151,31 @@ function chain(s) {
   keyed($('#chain-actions'), [fixKey, document.documentElement.lang], fixes);
   modePick(s, target);
 }
+// Board or console plugin, for the console this page shows: the same choice as Settings → Consoles
+// → Controller. Only for a Switch 2 whose address is known, as the plugin needs both.
+const boardChoice = new Map();            // console → what its board was (pro / keyboard), to go back to
+let viaBusy = false;
+function viaPick(v) {
+  const plugin = v?.controller === 'plugin';
+  $('#via').hidden = !v || !(plugin || (v.model === 'switch2' && v.network_ip));
+  if (v && !plugin) boardChoice.set(v.id, v.controller || 'pro');
+  for (const b of $('#seg-via').children) {
+    b.setAttribute('aria-checked', String((b.dataset.v === 'plugin') === plugin));
+    b.disabled = viaBusy;
+  }
+}
+$('#seg-via').onclick = async (e) => {
+  const b = e.target.closest('button[data-v]'), v = viewed();
+  if (!b || !v || viaBusy || b.getAttribute('aria-checked') === 'true') return;
+  viaBusy = true;
+  viaPick(v);
+  try {
+    await post('/api/consoles', { action: 'update', id: v.id, controller: b.dataset.v === 'plugin' ? 'plugin' : boardChoice.get(v.id) || 'pro' });
+  } catch (err) { failed(err); } finally {
+    viaBusy = false;                      // (the next status, within a second, shows the new choice)
+    viaPick(viewed());
+  }
+};
 // The mode the controller's console needs (its model), and a one-click fix when the board is in
 // the other one. The engine switches by itself when the controller moves between consoles.
 function modePick(s, target) {
@@ -262,6 +287,7 @@ export function updatePanel(s) {
   last = { s, v };
   consoleCard(s, v);
   chain(s);
+  viaPick(v);
   videoSummary(v);
   if (Date.now() - netAt > 30000) loadNetwork();
   else network(v);

@@ -93,6 +93,32 @@ test('chosen for a console in Settings, it presses there; the board goes on in t
   await p.close();
 });
 
+test('switched in the main window, to the board and back', { skip, timeout: 40000 }, async () => {
+  const p = await browser.newPage(), errors = [];
+  p.on('pageerror', (e) => errors.push(String(e)));
+  await p.goto(`${BASE}/?ui=${UI}`, { waitUntil: 'domcontentloaded' });
+  const list = async () => (await (await consoles()).json()).consoles;
+  const two = (await list()).find((c) => c.model === 'switch2').id, one = (await list()).find((c) => c.name === 'One').id;
+  const tile = (id) => p.click(`.console-thumb[data-console="${id}"], .console-chip[data-console="${id}"]`);
+  const via = (v) => p.locator(`#seg-via [data-v="${v}"]`), on = async (v) => await via(v).getAttribute('aria-checked') === 'true';
+  await tile(one);                                                       // a Switch 1 has no such choice
+  await until(async () => (await p.textContent('#pc-name')) === 'One' && await p.locator('#via').isHidden(), 5000, 'no choice on a Switch 1');
+  await tile(two);
+  await until(async () => await p.locator('#via').isVisible() && await on('plugin'), 5000, 'the plugin shown as chosen');
+  if (process.env.SHOT) await p.locator('#controller-card').screenshot({ path: process.env.SHOT });
+  await via('board').click();
+  await until(async () => (await list()).find((c) => c.id === two).controller === 'pro' && await on('board'), 5000, 'the board');
+  await until(async () => (await status()).backend === 'hidd', 10000, 'the board in use');
+  await via('plugin').click();
+  await until(async () => (await list()).find((c) => c.id === two).controller === 'plugin' && await on('plugin'), 5000, 'the plugin');
+  await until(async () => { const i = await status(); return i.backend === 'plugin' && i.connected; }, 10000, 'the plugin in use');
+  heard = [];
+  assert.equal((await press(['A'], `?console=${two}`)).status, 200);
+  await until(() => heard.includes('pad 4 8 128 128 128 128'), 3000, 'the press');
+  assert.deepEqual(errors, []);
+  await p.close();
+});
+
 test('the console restarts: it comes back, and the buttons still go there', { skip, timeout: 60000 }, async () => {
   const was = (await (await consoles()).json()).controller_on;
   const p = await browser.newPage();

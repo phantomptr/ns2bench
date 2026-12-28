@@ -184,6 +184,7 @@ button[type=submit]:hover, button.primary:hover { background: var(--accent); }
 .seg button[aria-checked=true] { background: var(--raised); color: var(--text); font-weight: 600; box-shadow: var(--shadow-1); }
 .seg button:disabled { opacity: .45; }
 .seg + .hint { margin: 6px 0 10px; }
+#via { margin-bottom: 10px; }
 .toggles { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 6px; }
 .welcome { border-color: color-mix(in srgb, var(--accent-strong) 45%, var(--line)); }
 .steps { margin: 0 0 12px; padding: 0; list-style: none; counter-reset: s; display: grid; gap: 8px; font-size: 13px; }
