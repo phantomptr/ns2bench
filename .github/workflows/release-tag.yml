@@ -68,8 +68,11 @@ jobs:
         run: |
           set -euo pipefail
           # (a release commit left by an earlier try that could not push its tag has no ci run
-          # of its own: the commit under it is the one ci checked)
-          if [ "$(git log -1 --format=%s)" = "Release $VERSION" ]; then GITHUB_SHA="$(git rev-parse HEAD^)"; fi
+          # of its own: the commit under it is the one ci checked. One pushed by hand has its own.)
+          if [ "$(git log -1 --format=%s)" = "Release $VERSION" ]; then
+            own="$(gh run list --workflow ci.yml --commit "$GITHUB_SHA" --json databaseId --jq length)"
+            if [ "$own" = 0 ]; then GITHUB_SHA="$(git rev-parse HEAD^)"; fi
+          fi
           for _ in $(seq 1 60); do
             c="$(gh run list --workflow ci.yml --commit "$GITHUB_SHA" --json status,conclusion --jq '.[0] | "\(.status) \(.conclusion)"' || true)"
             case "$c" in
