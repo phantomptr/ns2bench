@@ -946,20 +946,27 @@ impl InputHub {
             }
             let _ = self.flush();
         });
+        let was_away = self.sent_away();
         let r = self.flush();
         // (a press that couldn't be sent isn't held: the caller hears why right away)
         if r.is_ok() { tokio::time::sleep(Duration::from_millis(hold)).await; }
         drop(release);
         r?;
-        self.check_taken().await
+        self.check_taken(was_away).await
+    }
+
+    fn sent_away(&self) -> bool {
+        let s = self.backend.status.lock().unwrap();
+        s.backend == "plugin" && s.connected && s.usb.as_deref() == Some("not attached")
     }
 
     /// The console plugin says when the console took nothing: a program that wants fewer controllers sent ours away.
     /// (The press may just have brought it back; an older plugin says that only with its next pong.)
-    async fn check_taken(&self) -> Result<()> {
-        let away = || { let s = self.backend.status.lock().unwrap(); s.backend == "plugin" && s.connected && s.usb.as_deref() == Some("not attached") };
+    /// A new controller takes one state before the console sends it away too: then the answer to the letting go counts.
+    async fn check_taken(&self, was_away: bool) -> Result<()> {
+        if was_away { tokio::time::sleep(Duration::from_millis(150)).await; }
         for _ in 0..12 {
-            if !away() { return Ok(()); }
+            if !self.sent_away() { return Ok(()); }
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
         bail!(Conflict("The console didn't take the press: it sent NS2Bench's controller away. The program on it may allow only one controller. Close it with another controller, or use a board".into()))

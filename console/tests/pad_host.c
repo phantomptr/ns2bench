@@ -17,8 +17,9 @@ uint32_t pad_attach(void) { return refuse ? 0x1015 : (attached = 1, puts("attach
 void pad_detach(void) { if (attached) puts("detach"); attached = 0; }
 int pad_attached(void) { return attached; }
 uint32_t pad_set(const pad_state_t *s) {
-    if (one_player) return pad_detach(), 0x1c24ca;
-    if (!attached && (s->buttons || s->hat != 8)) pad_attach();
+    int fresh = !attached && (s->buttons || s->hat != 8) && pad_attach() == 0;
+    /* seen on a Switch 2: a new controller takes one state, then it is sent away too */
+    if (one_player && !fresh) return pad_detach(), 0x1c24ca;
     return !attached ? 1 : printf("pad %d %d %d %d %d %d\n", s->buttons, s->hat, s->lx, s->ly, s->rx, s->ry), 0;
 }
 int kbd_available(void) { return 0; }
