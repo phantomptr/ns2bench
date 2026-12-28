@@ -222,14 +222,13 @@ Ein Controller **in** der Konsole: ein kleines Programm, das hinter Spielen und 
 
 1. Öffne auf der Konsole **hbmenu** und drücke **Y**. Es erscheint *NetLoader*.
 2. In der NS2Bench-App: **Konsolen-Plugin** auf der Installationsseite der Einstellungen. Gib die IP-Adresse der Konsole ein und klicke auf **Auf der Konsole installieren**.
-3. Die Konsole zeigt, dass das Plugin läuft, und NS2Bench benutzt es ab jetzt. Drücke **+**, um das Installationsprogramm zu schließen; das Plugin läuft weiter.
+3. Die Konsole zeigt, dass das Plugin läuft, und NS2Bench benutzt es ab jetzt. Drücke **+**, um das Installationsprogramm zu schließen; das Plugin läuft weiter. Soll es mit der Konsole starten, drücke dort **A** (noch einmal **A** schaltet das wieder aus).
 
 NS2Bench erzeugt einen Schlüssel und gibt ihn der Konsole (`~/.ns2bench/plugin.token`). Ohne ihn kann niemand in deinem Netzwerk Tasten drücken.
 
 **Was es nicht kann**
 
 - Eine schlafende Konsole wecken. Nimm dafür die Taste der Konsole, HDMI-CEC oder ein Board.
-- Nach einem Neustart der Konsole von selbst starten. Öffne in hbmenu wieder **NS2Bench console plugin**.
 - Tastatur oder Maus.
 
 **Häufige Probleme**

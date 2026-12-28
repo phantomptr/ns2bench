@@ -4,12 +4,12 @@
 #include <stdio.h>
 #include <string.h>
 #include <switch.h>
-#include <sys/stat.h>
 #include <unistd.h>
 
 #include "names.h"
 #include "proto.h"
 #include "server.h"
+#include "start.h"
 
 u32 __nx_applet_type = AppletType_None;
 size_t __nx_heap_size = 4u << 20;
@@ -18,7 +18,13 @@ void __appInit(void) {}
 void __appExit(void) {}
 
 static Handle leave = INVALID_HANDLE;
-static int stop(void) { return R_SUCCEEDED(svcWaitSynchronizationSingle(leave, 0)); }
+static double since;
+/* Asked 10 times a second (every 2 s without a network), so it also sees when the first minute is over. */
+static int stop(void) {
+    static int well;
+    if (!well && uptime_s() - since > START_WELL_S) well = 1, unlink(CARD GUARD);
+    return R_SUCCEEDED(svcWaitSynchronizationSingle(leave, 0));
+}
 
 static int token(char *out, unsigned size) {
     FILE *f = fopen(CARD TOKEN, "r");
@@ -27,10 +33,6 @@ static int token(char *out, unsigned size) {
     while (n && (out[n - 1] == '\n' || out[n - 1] == '\r' || out[n - 1] == ' ')) n--;
     out[n] = 0;
     return n >= 16;
-}
-static int touch(const char *path) {
-    FILE *f = fopen(path, "w");
-    return f && fclose(f) == 0;
 }
 static Result no_commands(u32 id, const void *in, size_t n, void *out, size_t *out_n, void *ctx) {
     (void)id, (void)in, (void)n, (void)out, (void)ctx;
@@ -50,7 +52,6 @@ static Result network(void) {
 int main(void) {
     static PluginService service;
     Handle ready = INVALID_HANDLE, control = INVALID_HANDLE;
-    struct stat st;
     int run = 0;
     Result rc = pluginRuntimeInitializeWithService(&ready, &control);
     if (R_FAILED(rc)) return 0;
@@ -58,11 +59,8 @@ int main(void) {
     if (R_SUCCEEDED(rc)) rc = pluginServiceAcceptExit(&service, &leave);
     if (R_SUCCEEDED(rc)) rc = fsInitialize();
     if (R_SUCCEEDED(rc)) rc = fsdevMountSdmc();
-    if (R_SUCCEEDED(rc)) {
-        /* After a bad end it does not start with the console again, until somebody switches it on. */
-        if (stat(CARD GUARD, &st) == 0) touch(CARD MANUAL);
-        run = touch(CARD GUARD);
-    }
+    since = uptime_s();
+    if (R_SUCCEEDED(rc)) run = start_begin(CARD GUARD, CARD MANUAL);
     svcSignalEvent(ready);
     if (run) {
         while (!stop() && R_FAILED(rc = network())) svcSleepThread(2000000000);

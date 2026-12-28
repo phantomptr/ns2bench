@@ -222,14 +222,13 @@ Un mando **dentro** de la consola: un pequeño programa que funciona detrás de 
 
 1. En la consola, abre **hbmenu** y pulsa **Y**. Aparece *NetLoader*.
 2. En la aplicación NS2Bench: **Plugin de la consola**, en la página de instalación de los ajustes. Escribe la dirección IP de la consola y haz clic en **Instalar en la consola**.
-3. La consola indica que el plugin está en marcha y NS2Bench lo usa desde ese momento. Pulsa **+** para cerrar el instalador; el plugin sigue.
+3. La consola indica que el plugin está en marcha y NS2Bench lo usa desde ese momento. Pulsa **+** para cerrar el instalador; el plugin sigue. Si quieres que se inicie con la consola, pulsa ahí **A** (otra vez **A** lo desactiva).
 
 NS2Bench crea una clave y se la da a la consola (`~/.ns2bench/plugin.token`). Sin ella nadie de tu red puede pulsar botones.
 
 **Lo que no puede hacer**
 
 - Despertar una consola en reposo. Usa el botón de la consola, HDMI-CEC o una placa.
-- Iniciarse solo después de reiniciar la consola. Vuelve a abrir **NS2Bench console plugin** en hbmenu.
 - Un teclado o un ratón.
 
 **Problemas frecuentes**

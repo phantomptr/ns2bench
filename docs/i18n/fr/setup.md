@@ -222,14 +222,13 @@ Une manette **à l’intérieur** de la console : un petit programme qui fonctio
 
 1. Sur la console, ouvrez **hbmenu** et appuyez sur **Y**. *NetLoader* s’affiche.
 2. Dans l’application NS2Bench : **Plugin de la console**, sur la page d’installation des réglages. Saisissez l’adresse IP de la console et cliquez sur **Installer sur la console**.
-3. La console indique que le plugin fonctionne et NS2Bench l’utilise dès lors. Appuyez sur **+** pour fermer l’installateur ; le plugin continue.
+3. La console indique que le plugin fonctionne et NS2Bench l’utilise dès lors. Appuyez sur **+** pour fermer l’installateur ; le plugin continue. Pour qu’il démarre avec la console, appuyez-y sur **A** (un nouvel appui sur **A** l’annule).
 
 NS2Bench crée une clé et la donne à la console (`~/.ns2bench/plugin.token`). Sans elle, personne sur votre réseau ne peut appuyer sur les boutons.
 
 **Ce qu’il ne peut pas faire**
 
 - Réveiller une console en veille. Utilisez le bouton de la console, HDMI-CEC ou une carte.
-- Démarrer seul après un redémarrage de la console. Rouvrez **NS2Bench console plugin** dans hbmenu.
 - Un clavier ou une souris.
 
 **Problèmes courants**

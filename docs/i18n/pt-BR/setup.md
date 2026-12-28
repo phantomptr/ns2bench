@@ -222,14 +222,13 @@ Um controle **dentro** do console: um pequeno programa que roda por trás dos jo
 
 1. No console, abra o **hbmenu** e aperte **Y**. Aparece *NetLoader*.
 2. No app NS2Bench: **Plugin do console**, na página de instalação das configurações. Digite o endereço IP do console e clique em **Instalar no console**.
-3. O console mostra que o plugin está rodando, e o NS2Bench passa a usá-lo. Aperte **+** para fechar o instalador; o plugin continua.
+3. O console mostra que o plugin está rodando, e o NS2Bench passa a usá-lo. Aperte **+** para fechar o instalador; o plugin continua. Para que ele inicie com o console, aperte **A** ali (apertar **A** de novo desativa).
 
 O NS2Bench cria uma chave e a entrega ao console (`~/.ns2bench/plugin.token`). Sem ela, ninguém na sua rede consegue apertar botões.
 
 **O que ele não faz**
 
 - Acordar um console em repouso. Use o botão do console, HDMI-CEC ou uma placa.
-- Iniciar sozinho depois de reiniciar o console. Abra de novo **NS2Bench console plugin** no hbmenu.
 - Teclado ou mouse.
 
 **Problemas comuns**

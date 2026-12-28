@@ -8,7 +8,8 @@ What's new in NS2Bench, written for humans.
 
 **Console plugin**
 
-- When the plugin doesn't answer, the Controller panel now says what to do: after a restart of the console, start it again in hbmenu. It used to tell you to check the board's cable.
+- **It can start with the console.** Open **NS2Bench console plugin** in hbmenu and press **A**. If it ends within a minute of its start twice in a row, it switches this off again by itself. Updates keep your choice.
+- When the plugin doesn't answer, the Controller panel now says what to do: start it again in hbmenu. It used to tell you to check the board's cable.
 - Installing the plugin no longer leaves "a login was refused" in the log.
 
 **Linux**

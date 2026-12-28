@@ -12,14 +12,14 @@ endif
 $(BUILD)/ns2bench-plugin.nro: $(BUILD)/installer.elf
 	nacptool --create "NS2Bench console plugin" "phantomptr" "$(shell cat ../VERSION)" $(BUILD)/installer.nacp
 	elf2nro $< $@ --nacp=$(BUILD)/installer.nacp --icon=$(LIBNX)/default_icon.jpg
-$(BUILD)/installer.elf: installer/main.c source/names.h $(BUILD)/plugin_nso.s
+$(BUILD)/installer.elf: installer/main.c source/start.c source/names.h source/start.h $(BUILD)/plugin_nso.s
 	$(CC) $(CFLAGS) -I$(BUILD) $(LDFLAGS) $(filter-out %.h,$^) -o $@ -L$(LIBNX)/lib -lnx
 $(BUILD)/plugin_nso.s: $(BUILD)/plugin.nso
 	cd $(BUILD) && bin2s -a 8 -H plugin_nso.h plugin.nso > plugin_nso.s
 $(BUILD)/plugin.nso: $(BUILD)/plugin.elf
 	elf2nso $< $@
 # Without libounce's large allocator, whose fixed costs do not fit into a plugin.
-$(BUILD)/plugin.elf: $(patsubst %,$(BUILD)/%.o,main proto server pad_nx plugin_runtime plugin_server)
+$(BUILD)/plugin.elf: $(patsubst %,$(BUILD)/%.o,main start proto server pad_nx plugin_runtime plugin_server)
 	$(CC) $(LDFLAGS) $^ -o $@ -L$(LIBNX)/lib -lounce_core
 $(BUILD)/%.o: source/%.c $(wildcard source/*.h) Makefile
 	@mkdir -p $(BUILD)
@@ -34,6 +34,7 @@ host:
 	$(PC) tests/pad_host.c source/proto.c source/server.c -o $(BUILD)/plugin-host
 test: host
 	$(PC) tests/proto_test.c source/proto.c -o $(BUILD)/proto_test && $(BUILD)/proto_test
+	$(PC) tests/start_test.c source/start.c -o $(BUILD)/start_test && $(BUILD)/start_test
 clean:
 	rm -rf $(BUILD)
 .PHONY: host test clean

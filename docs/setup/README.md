@@ -226,14 +226,13 @@ A controller **inside** the console: a small program that runs behind games and 
 
 1. On the console, open **hbmenu** and press **Y**. It shows *NetLoader*.
 2. In the NS2Bench app: **Settings → Install → Console plugin**. Enter the console's IP address and click **Install on the console**.
-3. The console shows that the plugin is running, and NS2Bench uses it for this console from now on (**Settings → Consoles → Controller**). Press **+** on the console to close the installer; the plugin goes on.
+3. The console shows that the plugin is running, and NS2Bench uses it for this console from now on (**Settings → Consoles → Controller**). Press **+** on the console to close the installer; the plugin goes on. If it should start with the console, press **A** there (**A** again switches that off).
 
 NS2Bench makes a key and gives it to the console (`~/.ns2bench/plugin.token`). Without it nobody on your network can press buttons.
 
 **What it can't do**
 
 - Wake a sleeping console. Use the console's own button, HDMI-CEC or a board for that.
-- Start by itself after a restart of the console. Open **NS2Bench console plugin** in hbmenu again.
 - A keyboard or a mouse.
 
 **Common problems**

@@ -1,4 +1,5 @@
-/* Puts the plugin on the card, starts and stops it, and takes it away again. As it comes it does not start with the console.
+/* Puts the plugin on the card, starts and stops it, and takes it away again. A switches on that it starts with the console;
+ * as it comes it does not, and an update keeps the choice.
  * A key given as its first word (nxlink) is saved; without one it makes a new one and shows it. */
 #include <kaihen.h>
 #include <stdio.h>
@@ -8,6 +9,7 @@
 #include <unistd.h>
 
 #include "../source/names.h"
+#include "../source/start.h"
 #include "plugin_nso.h"
 
 static Service ro, hen;
@@ -61,12 +63,27 @@ static int key(const char *given) {
     printf("Key for NS2Bench: %s\n", now);
     return put(CARD TOKEN, now, 32);
 }
+static int there(const char *path) {
+    struct stat st;
+    return stat(path, &st) == 0;
+}
+static void start(HenPluginAction a, const char *what) {
+    unlink(CARD GUARD); /* somebody asks for it: earlier bad starts are forgotten */
+    act(a, what);
+}
+static void with_console(void) {
+    if (!there(CARD MANUAL)) put(CARD MANUAL, "", 0);
+    else if (running()) unlink(CARD GUARD), unlink(CARD MANUAL);
+    else printf("Start it first (X): only what runs may start with the console.\n");
+}
 static void install(const char *given) {
+    int update = there(CARD DIR "/" NAME ".nso"), bad = !update ? 0 : start_bad(CARD GUARD);
+    if (bad >= START_TRIES && there(CARD MANUAL)) printf("It ended soon after its start %d times, so it no longer starts with the console.\n", bad);
     halt();
     mkdir(CARD "/kaihen/plugins", 0755), mkdir(CARD DIR, 0755), mkdir(CARD DIR "/flags", 0755);
     mkdir(CARD "/config", 0755), mkdir(CARD CONFIG, 0755);
-    /* The flag first: whatever happens next, the console does not start it by itself. */
-    if (put(CARD MANUAL, "", 0) && key(given) && put(CARD DIR "/" NAME ".nso", plugin_nso, plugin_nso_size)) act(HenPluginAction_Start, "Start");
+    /* A new one, the flag first: the console does not start it by itself until somebody says so. */
+    if ((update || put(CARD MANUAL, "", 0)) && key(given) && put(CARD DIR "/" NAME ".nso", plugin_nso, plugin_nso_size)) start(HenPluginAction_Start, "Start");
 }
 static void take_away(void) {
     static const char *const files[] = {DIR "/" NAME ".nso", DIR "/" NAME ".nsp", MANUAL, TOKEN, GUARD};
@@ -82,8 +99,9 @@ static void take_away(void) {
 static void state(void) {
     u32 ip = 0;
     if (R_SUCCEEDED(nifmInitialize(NifmServiceType_User))) nifmGetCurrentIpAddress(&ip), nifmExit();
-    printf("The plugin is %s. This console: %u.%u.%u.%u, port 7631\n\nX  Start again    Y  Stop    -  Take it away    +  Close (it goes on)\n\n",
-           running() ? "running" : "NOT running", ip & 255, ip >> 8 & 255, ip >> 16 & 255, ip >> 24);
+    printf("The plugin is %s. This console: %u.%u.%u.%u, port 7631\nStarts with the console: %s\n\nA  Switch that %s\nX  Start again    Y  Stop    -  Take it away    +  Close (it goes on)\n\n",
+           running() ? "running" : "NOT running", ip & 255, ip >> 8 & 255, ip >> 16 & 255, ip >> 24,
+           there(CARD MANUAL) ? "no" : "YES", there(CARD MANUAL) ? "on" : "off");
 }
 
 int main(int argc, char **argv) {
@@ -101,13 +119,15 @@ int main(int argc, char **argv) {
     if (have) rc = henGetStatus(&hen, &st);
     printf("kaiHEN: 0x%x, protocol %u (built for %u)\n", rc, st.protocol_version, HEN_PROTOCOL_VERSION);
     if (have) install(argc > 1 ? argv[1] : NULL), svcSleepThread(1000000000), state();
+    padUpdate(&pad); /* the A that opened this may still be held */
     while (appletMainLoop()) {
         u64 k;
         padUpdate(&pad);
         k = padGetButtonsDown(&pad);
         if (k) printf("%llx from players %x\n", (unsigned long long)k, pad.active_id_mask);
         if (k & HidNpadButton_Plus) break;
-        if (have && (k & HidNpadButton_X)) act(HenPluginAction_Restart, "Restart"), state();
+        if (have && (k & HidNpadButton_A)) with_console(), state();
+        if (have && (k & HidNpadButton_X)) start(HenPluginAction_Restart, "Restart"), state();
         if (have && (k & HidNpadButton_Y)) halt(), state();
         if (have && (k & HidNpadButton_Minus)) take_away(), state();
         consoleUpdate(NULL);

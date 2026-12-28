@@ -115,7 +115,7 @@ function chain(s) {
   } else if (!inp.connected) {
     step(via, 'bad');
     step(name, '');
-    why = plugin ? t('The plugin on %1 doesn’t answer. The console must be awake and on the network. After a restart of the console, start the plugin again: open “NS2Bench console plugin” in hbmenu.').replace('%1', () => name)
+    why = plugin ? t('The plugin on %1 doesn’t answer. The console must be awake and on the network. After a restart of the console, start the plugin again: open “NS2Bench console plugin” in hbmenu. Press A there to have it start with the console from then on.').replace('%1', () => name)
       : t('The computer can’t reach the board. Check its network cable, and that it has power (a console’s USB port powers it).');
     if (inp.detail) why += ` (${inp.detail})`;
   } else {
