@@ -808,7 +808,7 @@
   "The console is in its dock and awake.": "콘솔이 독에 있고 깨어 있습니다.",
   "the console reacts in about": "콘솔 반응 시간은 약",
   "The console sees": "본체 인식",
-  "The console sent the controller away, or refused it. Press a button to connect it again.": "콘솔이 컨트롤러 연결을 끊었거나 거부했습니다. 버튼을 누르면 다시 연결됩니다.",
+  "The console sent the controller away, or refused it. The program on it may allow only one controller. Press a button to connect it again. If that doesn’t help, close the program with another controller, or choose a board here: Settings → Consoles → Controller.": "콘솔이 컨트롤러 연결을 끊었거나 거부했습니다. 실행 중인 프로그램이 컨트롤러를 하나만 허용할 수 있습니다. 버튼을 누르면 다시 연결됩니다. 그래도 안 되면 다른 컨트롤러로 프로그램을 닫거나 설정 → 본체 → 컨트롤러에서 보드를 선택하세요.",
   "The console the Bridge is plugged into is asleep. It powers the Bridge, so the Bridge is off too, and comes back when the console wakes.": "Bridge가 연결된 본체가 절전 모드입니다. 본체가 Bridge에 전원을 주기 때문에 Bridge도 꺼져 있으며 본체가 깨어나면 돌아옵니다.",
   "The console’s IP address": "콘솔의 IP 주소",
   "The console’s offline network stops: no more local addresses or connectivity test. Capture and USB input keep working.": "콘솔의 오프라인 네트워크가 중지됩니다. 로컬 주소와 연결 테스트가 더 이상 제공되지 않습니다. 캡처와 USB 입력은 계속 작동합니다.",

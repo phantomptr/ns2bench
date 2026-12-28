@@ -808,7 +808,7 @@
   "The console is in its dock and awake.": "主機在底座上且已喚醒。",
   "the console reacts in about": "主機回應時間約為",
   "The console sees": "主機識別為",
-  "The console sent the controller away, or refused it. Press a button to connect it again.": "主機中斷或拒絕了控制器。按任意鍵即可重新連線。",
+  "The console sent the controller away, or refused it. The program on it may allow only one controller. Press a button to connect it again. If that doesn’t help, close the program with another controller, or choose a board here: Settings → Consoles → Controller.": "主機中斷或拒絕了控制器。正在執行的程式可能只允許一個控制器。按任意鍵即可重新連線。如果沒有用，請用其他控制器關閉該程式，或在 設定 → 主機 → 控制器 中選擇開發板。",
   "The console the Bridge is plugged into is asleep. It powers the Bridge, so the Bridge is off too, and comes back when the console wakes.": "Bridge 所連接的主機正在休眠。Bridge 由主機供電，所以也一起關閉了，主機喚醒後會自動恢復。",
   "The console’s IP address": "主機的 IP 位址",
   "The console’s offline network stops: no more local addresses or connectivity test. Capture and USB input keep working.": "主機的離線網路將停止：不再提供本機位址和連線測試。擷取和 USB 輸入仍可正常運作。",

@@ -76,8 +76,6 @@ uint32_t pad_set(const pad_state_t *s) {
     static const u64 up = HidNpadButton_Up, right = HidNpadButton_Right, down = HidNpadButton_Down, left = HidNpadButton_Left;
     const u64 hats[9] = {up, up | right, right, right | down, down, down | left, left, left | up, 0};
     HiddbgHdlsState h = {.battery_level = 4, .flags = 1};
-    static int refused;
-    static double since;
     static double tried = -10;
     Result rc;
     if (!attached) {
@@ -93,13 +91,10 @@ uint32_t pad_set(const pad_state_t *s) {
     h.analog_stick_r = (HidAnalogStickState){axis(s->rx), -axis(s->ry)};
     rc = hiddbgSetHdlsState(handle, &h);
     if (R_FAILED(rc)) {
-        if (!refused++) since = uptime_s(), say("a press was refused: 0x%x", rc);
-        if (refused > 3 && uptime_s() - since > 2) {
-            say("the controller is gone");
-            refused = 0;
-            pad_detach(); /* the next login makes a new one; until then NS2Bench sees that there is none */
-        }
-    } else refused = 0;
+        /* This one stays refused for good, so the next press makes a new one. */
+        say("the console sent the controller away: 0x%x", rc);
+        pad_detach();
+    }
     return rc;
 }
 

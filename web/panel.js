@@ -127,7 +127,7 @@ function chain(s) {
       why = t('%1 is asleep. A button press wakes it.').replace('%1', () => name);
     } else if (usb === 'not attached') {
       step(name, 'bad');
-      why = plugin ? t('The console sent the controller away, or refused it. Press a button to connect it again.') : t('The board has power but %1 hasn’t connected to it. Wake the console, reseat the cable, or try another USB port.').replace('%1', () => name);
+      why = plugin ? t('The console sent the controller away, or refused it. The program on it may allow only one controller. Press a button to connect it again. If that doesn’t help, close the program with another controller, or choose a board here: Settings → Consoles → Controller.') : t('The board has power but %1 hasn’t connected to it. Wake the console, reseat the cable, or try another USB port.').replace('%1', () => name);
     } else if (inp.usb == null) step(name, '');
     else {
       step(name, 'warn');

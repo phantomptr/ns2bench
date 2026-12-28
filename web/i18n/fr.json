@@ -808,7 +808,7 @@
   "The console is in its dock and awake.": "La console est sur sa station et allumée.",
   "the console reacts in about": "la console réagit en environ",
   "The console sees": "La console voit",
-  "The console sent the controller away, or refused it. Press a button to connect it again.": "La console a déconnecté ou refusé la manette. Appuyez sur un bouton pour la reconnecter.",
+  "The console sent the controller away, or refused it. The program on it may allow only one controller. Press a button to connect it again. If that doesn’t help, close the program with another controller, or choose a board here: Settings → Consoles → Controller.": "La console a déconnecté ou refusé la manette. Le programme ouvert n’accepte peut-être qu’une seule manette. Appuyez sur un bouton pour la reconnecter. Si cela ne suffit pas, fermez le programme avec une autre manette ou choisissez une carte dans Réglages → Consoles → Manette.",
   "The console the Bridge is plugged into is asleep. It powers the Bridge, so the Bridge is off too, and comes back when the console wakes.": "La console à laquelle le Bridge est branché est en veille. Elle alimente le Bridge, qui est donc éteint aussi et revient quand la console se réveille.",
   "The console’s IP address": "Adresse IP de la console",
   "The console’s offline network stops: no more local addresses or connectivity test. Capture and USB input keep working.": "Le réseau hors ligne de la console s’arrête : plus d’adresses locales ni de test de connexion. La capture et l’entrée USB continuent de fonctionner.",

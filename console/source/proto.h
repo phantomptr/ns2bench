@@ -27,7 +27,7 @@ void say(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 unsigned long say_seq(void);
 
 typedef struct {
-    int authed;
+    int authed, away; /* away: the console took no press lately, because it sent the controller away */
     unsigned long pads;
     char out[PROTO_OUT];
     size_t out_n;

@@ -808,7 +808,7 @@
   "The console is in its dock and awake.": "主机在底座上且已唤醒。",
   "the console reacts in about": "主机响应时间约为",
   "The console sees": "主机识别为",
-  "The console sent the controller away, or refused it. Press a button to connect it again.": "主机断开或拒绝了手柄。按任意键即可重新连接。",
+  "The console sent the controller away, or refused it. The program on it may allow only one controller. Press a button to connect it again. If that doesn’t help, close the program with another controller, or choose a board here: Settings → Consoles → Controller.": "主机断开或拒绝了手柄。正在运行的程序可能只允许一个手柄。按任意键即可重新连接。如果没有用，请用其他手柄关闭该程序，或在 设置 → 主机 → 手柄 中选择开发板。",
   "The console the Bridge is plugged into is asleep. It powers the Bridge, so the Bridge is off too, and comes back when the console wakes.": "Bridge 所连接的主机正在休眠。Bridge 由主机供电，所以也一起关闭了，主机唤醒后会自动恢复。",
   "The console’s IP address": "主机的 IP 地址",
   "The console’s offline network stops: no more local addresses or connectivity test. Capture and USB input keep working.": "主机的离线网络将停止：不再提供本地地址和连接测试。采集和 USB 输入仍可正常工作。",

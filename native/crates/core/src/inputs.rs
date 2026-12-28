@@ -439,6 +439,8 @@ async fn run_board(
                             drop(s);
                             logs.add("bench", format!("NS2Bench Bridge: now in {mode} mode (switched without reconnecting)"));
                             let _ = on_connect.send(());     // re-send what's held, as after a reconnect
+                        } else if let Some(udc) = m["udc"].as_str().filter(|_| m.get("ok").is_none()) {
+                            status.lock().unwrap().usb = Some(udc.to_string());     // (the console plugin, between two pongs)
                         } else if let Some(err) = m.get("error") {
                             // (a refused mode switch isn't under way: presses go through again.
                             // Other errors, like a mouse move while the devices are closed, or
@@ -948,7 +950,19 @@ impl InputHub {
         // (a press that couldn't be sent isn't held: the caller hears why right away)
         if r.is_ok() { tokio::time::sleep(Duration::from_millis(hold)).await; }
         drop(release);
-        r
+        r?;
+        self.check_taken().await
+    }
+
+    /// The console plugin says when the console took nothing: a program that wants fewer controllers sent ours away.
+    /// (The press may just have brought it back; an older plugin says that only with its next pong.)
+    async fn check_taken(&self) -> Result<()> {
+        let away = || { let s = self.backend.status.lock().unwrap(); s.backend == "plugin" && s.connected && s.usb.as_deref() == Some("not attached") };
+        for _ in 0..12 {
+            if !away() { return Ok(()); }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        bail!(Conflict("The console didn't take the press: it sent NS2Bench's controller away. The program on it may allow only one controller. Close it with another controller, or use a board".into()))
     }
 
     pub fn hold(&self, names: &[String], source: &str) -> Result<()> {

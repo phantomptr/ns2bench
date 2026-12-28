@@ -113,6 +113,27 @@ test('the console restarts: it comes back, and the buttons still go there', { sk
   await until(() => heard.includes('pad 2 8 128 128 128 128'), 3000, 'the press');
 });
 
+test('a program that takes one controller only: said at once, and over when it closes', { skip, timeout: 40000 }, async () => {
+  const p = await browser.newPage();
+  await p.goto(`${BASE}/?ui=${UI}`, { waitUntil: 'domcontentloaded' });
+  assert.equal((await press(['A'])).status, 200);
+  plugin.kill('SIGUSR1');
+  await sleep(200);
+  for (let i = 0; i < 2; i++) {
+    const r = await press(['HOME']);
+    assert.equal(r.status, 409);
+    assert.match(await r.text(), /sent NS2Bench's controller away/);
+  }
+  await until(async () => /only one controller/.test(await p.textContent('#chain-why')), 5000, 'the panel to say it');
+  plugin.kill('SIGUSR1');
+  await sleep(200);
+  heard = [];
+  assert.equal((await press(['A'])).status, 200);
+  await until(() => heard.includes('pad 4 8 128 128 128 128'), 3000, 'the press');
+  await until(async () => !/only one controller/.test(await p.textContent('#chain-why')), 5000, 'the panel to forget it');
+  await p.close();
+});
+
 test('a look whether it is up is no refused login; a wrong key is', { skip, timeout: 30000 }, async () => {
   const refused = async () => (JSON.stringify(await (await fetch(`${BASE}/api/logs?limit=500`)).json()).match(/a login was refused/g) || []).length;
   const knock = (text) => new Promise((r) => { const c = connect(7631, '127.0.0.1', () => c.end(text)); c.on('error', r); c.on('close', r); c.resume(); });

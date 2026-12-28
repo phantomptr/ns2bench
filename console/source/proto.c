@@ -123,6 +123,8 @@ static int same(const char *a, size_t n, const char *b) {
     return d == 0;
 }
 
+static const char *state(const session_t *s) { return pad_attached() && !s->away ? "configured" : "not attached"; }
+
 static void take_pad(session_t *s, const value_t *v) {
     const long *a = v->list;
     pad_state_t p;
@@ -130,7 +132,10 @@ static void take_pad(session_t *s, const value_t *v) {
     for (int i = 2; ok && i < 6; i++) ok = within(a[i], 0, 255);
     if (!ok) { put(s, "{\"error\":\"bad pad\"}\n"); return; }
     p = (pad_state_t){(int32_t)a[0], (int32_t)a[1], (int32_t)a[2], (int32_t)a[3], (int32_t)a[4], (int32_t)a[5]};
-    if (pad_set(&p) == 0) s->pads++;
+    ok = pad_set(&p) == 0;
+    if (ok) s->pads++;
+    /* Said at once, not with the next pong: whoever pressed is told that nothing happened. */
+    if (s->away == ok) s->away = !ok, put(s, "{\"udc\":\"%s\"}\n", state(s));
 }
 static void take_kbd(session_t *s, const value_t *v) {
     kbd_state_t k;
@@ -188,7 +193,7 @@ int proto_line(session_t *s, const char *token, char *line, size_t n) {
     if (!s->authed) return 0;
     if (logs) put_logs(s, (unsigned long)logs_n);
     if (ping) put(s, "{\"pong\":%ld,\"udc\":\"%s\",\"writes\":{\"pad\":%lu},\"mode\":\"pro\",\"host\":\"" CONSOLE_HOST "\"}\n",
-                  ping_n, pad_attached() ? "configured" : "not attached", s->pads);
+                  ping_n, state(s), s->pads);
     return 1;
 }
 
