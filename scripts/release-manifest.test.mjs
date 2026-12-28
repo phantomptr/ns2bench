@@ -20,17 +20,18 @@ test('Tauri installer names map to updater platform names', () => {
   assert.equal(platformFor('NS2Bench-0.0.1-win-arm64-setup.exe'), 'windows-aarch64');
   assert.equal(platformFor('NS2Bench-0.0.1-linux-x64.AppImage'), 'linux-x86_64');
   assert.equal(platformFor('NS2Bench-0.0.1-linux-arm64.AppImage'), 'linux-aarch64');
-  assert.equal(platformFor('NS2Bench-0.0.1-linux-x64.deb'), null);
+  assert.equal(platformFor('NS2Bench-0.0.1-linux-x64.deb'), 'linux-x86_64-deb');
+  assert.equal(platformFor('NS2Bench-0.0.1-linux-arm64.deb'), 'linux-aarch64-deb');
   assert.equal(platformFor('ns2bench-cli-0.0.1-windows-x64.exe'), null);
 });
 test('release requires every supported installer and hashes the actual bytes', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'ns2bench-manifest-'));
   try {
     await assert.rejects(manifest(dir, 'v0.3.0', pem), /Missing installer/);
-    for (const name of ['NS2Bench_aarch64.dmg', 'NS2Bench_x64.dmg', 'NS2Bench_x64-setup.exe', 'NS2Bench_arm64-setup.exe', 'NS2Bench_amd64.AppImage']) await writeFile(join(dir, name), 'abc');
+    for (const name of ['NS2Bench_aarch64.dmg', 'NS2Bench_x64.dmg', 'NS2Bench_x64-setup.exe', 'NS2Bench_arm64-setup.exe', 'NS2Bench_amd64.AppImage', 'NS2Bench_amd64.deb']) await writeFile(join(dir, name), 'abc');
     await assert.rejects(manifest(dir, 'v0.3.0', ''), /NS2BENCH_UPDATE_KEY/);
     const m = await manifest(dir, 'v0.3.0', pem);
-    assert.equal(Object.keys(m.assets).length, 5);
+    assert.equal(Object.keys(m.assets).length, 6);
     assert.equal(m.sha256['darwin-aarch64'], 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
     for (const p of Object.keys(m.assets)) {
       assert.ok(verify(null, Buffer.from(signedText('0.3.0', p, m.assets[p], m.sha256[p])), publicKey, Buffer.from(m.signatures[p], 'base64')), p);

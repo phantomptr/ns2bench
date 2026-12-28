@@ -34,7 +34,7 @@ async function showTab(tab) {
   if (tab === 'network') await network();
   if (tab === 'consoles') await consolesPaneRetrying();
   // Opening Updates looks again (at most every 10 minutes), instead of showing an old answer.
-  if (tab === 'updates' && invoke && Date.now() - lastAttempt > 600000) updateAction('check').then(automaticUpdates).catch(() => {});
+  if (tab === 'updates' && invoke && Date.now() - (nextCheck - 6 * 3600000) > 600000) updateAction('check', true).then(automaticUpdates).catch(() => {});
   if (tab === 'devices') serialPorts();
 }
 for (const b of dialog.querySelectorAll('[data-tab]')) b.onclick = run(() => showTab(b.dataset.tab));
@@ -340,42 +340,66 @@ const ls = {
   set(k, v) { try { localStorage.setItem(k, v); } catch { /* blocked */ } },
 };
 const pref = (key) => ls.get(`ns2bench.update.${key}`) === 'true';
-let update = null, busy = false, lastActivity = Date.now(), failedAutoInstall = false, lastAttempt = 0, failedDownload = false;
+let update = null, busy = false, lastActivity = Date.now(), failedAutoInstall = false, nextCheck = 0, nextDownload = 0;
 for (const event of ['keydown', 'pointerdown', 'pointermove']) addEventListener(event, () => { lastActivity = Date.now(); }, { passive: true });
 // The app's own commands, only in the app window whose engine the app itself started (attached
 // to an engine started elsewhere, the commands exist but are refused: nothing to offer there).
 const invoke = typeof window.__NS2BENCH_UI__ === 'string' ? window.__TAURI__?.core?.invoke : undefined;
 // Defaults: find, download in the background, install when NS2Bench closes.
 // (A choice saved before these existed keeps its value; "download" was off by default then.)
-const quitInstall = () => invoke?.('update_action', { action: $('#update-auto-quit').checked ? 'quit_install_on' : 'quit_install_off' }).catch(() => {});
+const quitInstall = () => invoke?.('update_action', { action: $('#update-auto-quit').checked && !skipped() ? 'quit_install_on' : 'quit_install_off' }).catch(() => {});
 for (const [id, key, fallback] of [['#update-auto-check', 'check', true], ['#update-auto-download', 'download2', true], ['#update-auto-quit', 'quit', true], ['#update-auto-install', 'install', false]]) {
   const el = $(id); el.checked = ls.get(`ns2bench.update.${key}`) === null ? fallback : pref(key);
-  el.onchange = () => { ls.set(`ns2bench.update.${key}`, String(el.checked)); failedAutoInstall = false; if (id === '#update-auto-quit') quitInstall(); };
+  el.onchange = () => { ls.set(`ns2bench.update.${key}`, String(el.checked)); failedAutoInstall = false; if (id === '#update-auto-quit') { quitInstall(); renderUpdate(); } };
 }
 prefsReady.then(() => {
   for (const [id, key, fallback] of [['#update-auto-check', 'check', true], ['#update-auto-download', 'download2', true], ['#update-auto-quit', 'quit', true], ['#update-auto-install', 'install', false]]) $(id).checked = ls.get(`ns2bench.update.${key}`) === null ? fallback : pref(key);
   quitInstall();
 });
+const skipped = () => !!update?.available && ls.get('ns2bench.update.skipped') === update.latest_version;
+const failedNow = () => (update?.failed && (!update.available || update.failed.version === update.latest_version) ? update.failed : null);
+// The update to tell about: found, and not one the person skipped.
+const offered = () => !!update?.available && !skipped();
+const quits = () => $('#update-auto-quit').checked && !update?.password;
+let step = '';
 function renderUpdate() {
-  const ready = update?.downloaded && $('#update-auto-quit').checked ? ` · ${t('installs when you quit NS2Bench')}` : '';
-  $('#update-status').textContent = update ? `${t('Installed')} ${update.current_version}${update.latest_version ? ` · ${t('Latest')} ${update.latest_version}` : ''} · ${t(update.message)}${ready}` : 'Updates are available in the NS2Bench desktop app.';
+  const v = (s) => t(s).replace('%1', update?.latest_version || update?.failed?.version || '');
+  const failed = failedNow(), ready = !!update?.downloaded, found = !!update?.available;
+  const show = (id, on, label) => { $(id).hidden = !on || !invoke; $(id).disabled = busy && id !== '#update-cancel'; if (label) $(id).textContent = t(label); };
+  // One line that says where it stands, one that says what happens next, and the button for it.
+  $('#update-title').textContent = !invoke || !update ? '' : step === 'download' ? v('Downloading NS2Bench %1…') : step === 'install' ? t('Installing…') : step === 'check' ? t('Checking…')
+    : failed ? t('NS2Bench %1 didn’t install').replace('%1', failed.version) : skipped() ? v('You skipped NS2Bench %1') : ready ? v('NS2Bench %1 is ready') : found ? v('NS2Bench %1 is available') : problem ? t('Couldn’t check for updates') : t(update.message);
+  const next = !found || busy || update.manual || skipped() ? '' : update.password ? t('Your computer asks for your password, then NS2Bench opens again.') : ready && !failed && quits() ? t('It installs when you quit NS2Bench, or right away with Restart now.') : '';
+  $('#update-status').textContent = !invoke ? t('Updates are available in the NS2Bench desktop app.') : !update ? t('Checking desktop updater…')
+    : [`${t('Installed')} ${update.current_version}${found ? ` · ${t('Latest')} ${update.latest_version}` : ''}`, failed ? failed.reason : '', found && update.manual ? t(update.message) : next, !busy && problem ? t(problem) : ''].filter(Boolean).join(' · ');
   renderNotes($('#update-notes'), update?.notes || '');
-  $('#update-check').disabled = busy || !invoke;
-  $('#update-download').disabled = busy || !update?.available || update.downloaded || update.manual;
-  $('#update-install').disabled = busy || !update?.downloaded;
+  show('#update-install', ready && !skipped() && step !== 'download', failed ? 'Try again' : quits() ? 'Restart now' : 'Install and restart');
+  show('#update-download', found && !ready && !update.manual && !skipped() && step !== 'download', failed ? 'Try again' : 'Download update');
+  show('#update-cancel', step === 'download');
+  show('#update-page', !!failed || (found && update.manual));
+  show('#update-check', step !== 'download');
+  show('#update-skip', found && !busy, skipped() ? 'Offer it again' : 'Skip this version');
   for (const id of ['#update-auto-check', '#update-auto-download', '#update-auto-quit', '#update-auto-install']) $(id).disabled = !invoke;
+  // (a .deb asks for the password, so it only installs from the button)
+  if (update?.password) $('#update-auto-quit').disabled = $('#update-auto-install').disabled = true;
+  const title = !offered() ? t('Updates') : ready ? v('NS2Bench %1 is ready') : t('Update available');
+  $('#btn-update').classList.toggle('badge', offered()); $('#btn-update').title = title;
+  $('#btn-settings').classList.toggle('badge', offered());
 }
 // quiet: a background check or download (at start, every 6 h). Its error stays in the Updates
-// pane instead of a toast that sticks (an offline start, a .deb install).
+// pane instead of a toast that sticks (an offline start), and it is tried again in 15 minutes.
+const SOON = 15 * 60000, EVERY = 6 * 3600000;
+let problem = '';
 async function updateAction(action, quiet = false) {
   if (busy || !invoke) return;
-  if (action === 'check') { lastAttempt = Date.now(); failedDownload = false; }
-  busy = true; renderUpdate(); $('#update-status').textContent = `${action === 'download' ? 'Downloading and verifying update…' : action === 'install' ? 'Preparing installation…' : 'Checking update…'}`;
+  if (action === 'check') { nextCheck = Date.now() + EVERY; nextDownload = 0; }
+  busy = true; problem = ''; step = action === 'status' ? '' : action; renderUpdate();
   // While downloading, show how far it got (the download itself holds the updater, so it is asked separately).
   const MB = (n) => (n / 1048576).toFixed(1);
-  let poll = 0;
+  let poll = 0, cancelled = false;
   if (action === 'download') {
     $('#update-progress').hidden = false; $('#update-bar').removeAttribute('value'); $('#update-bytes').textContent = '';
+    $('#update-cancel').onclick = () => { cancelled = true; $('#update-cancel').disabled = true; invoke('update_action', { action: 'cancel' }).catch(() => {}); };
     poll = setInterval(async () => {
       const p = await invoke('update_action', { action: 'progress' }).catch(() => null);
       if (!p?.received) return;
@@ -383,45 +407,83 @@ async function updateAction(action, quiet = false) {
       $('#update-bytes').textContent = p.total ? `${MB(p.received)} / ${MB(p.total)} MB · ${Math.floor((p.received / p.total) * 100)}%` : `${MB(p.received)} MB`;
     }, 400);
   }
+  let ok = true;
   try { update = await invoke('update_action', { action }); if (action === 'check') ls.set('ns2bench.update.lastCheck', String(Date.now())); }
-  catch (e) { if (action === 'download') failedDownload = true; if (!quiet) message(String(e), 'error'); if (update) update.message = String(e); }
+  catch (e) {
+    ok = false; problem = String(e);
+    if (action === 'check') nextCheck = Date.now() + SOON;
+    if (action === 'download') nextDownload = Date.now() + SOON;
+    if (!quiet) message(problem, 'error');
+    // (where it stands now: a failed install keeps its download and says why)
+    update = await invoke('update_action', { action: 'status' }).catch(() => update);
+    if (failedNow()?.reason === problem) problem = '';
+  }
   finally {
     clearInterval(poll);
     $('#update-progress').hidden = true;
-    busy = false; renderUpdate();
-    if (action === 'download' && update?.downloaded) {
-      toast($('#update-auto-quit').checked ? `NS2Bench ${update.latest_version} ${t('is ready. It installs when you quit NS2Bench.')}` : `NS2Bench ${update.latest_version} ${t('is ready to install.')}`,
+    // Cancelled: not started again by itself until the next check.
+    if (cancelled && !update?.downloaded) nextDownload = Infinity;
+    busy = false; step = ''; renderUpdate();
+    if (ok && action === 'download' && update?.downloaded && !failedNow()) {
+      toast(quits() ? `NS2Bench ${update.latest_version} ${t('is ready. It installs when you quit NS2Bench.')}` : `NS2Bench ${update.latest_version} ${t('is ready to install.')}`,
         'ok', { label: t('Restart now'), run: () => $('#update-install').click() });
     }
   }
 }
-$('#update-check').onclick = run(() => updateAction('check'));
-$('#update-download').onclick = run(() => updateAction('download'));
-$('#update-install').onclick = run(async () => (await ask({ title: t('Install the update now?'), body: t('NS2Bench closes, installs the new version and opens again. Held buttons are released and agents lose the connection until it is back.'), confirm: t('Install and restart') })) && updateAction('install'));
+// (the pane says what went wrong with a check: no toast on top)
+$('#update-check').onclick = run(() => updateAction('check', true).then(automaticUpdates));
+$('#update-download').onclick = run(async () => { const again = !!failedNow(); await updateAction('download'); if (again && update?.downloaded) await updateAction('install'); });
+$('#update-skip').onclick = () => { ls.set('ns2bench.update.skipped', skipped() ? '' : update.latest_version); quitInstall(); renderUpdate(); };
+// Asked first only when a restart would cut something short; otherwise the click is the answer.
+$('#update-install').onclick = run(async () => {
+  const s = await api('/api/status').catch(() => ({}));
+  if ((s.recording || s.test || s.active_operations || s.input?.agent_busy) && !(await ask({ title: t('Install the update now?'), body: t('NS2Bench closes, installs the new version and opens again. Held buttons are released and agents lose the connection until it is back.'), confirm: t('Install and restart') }))) return;
+  await updateAction('install');
+});
+// Closed to the tray, NS2Bench keeps running, so the update keeps waiting for a quit: said once per version.
+document.addEventListener('ns2bench:to-tray', () => setTimeout(() => {
+  if (!offered() || !update.downloaded || !quits() || failedNow() || ls.get('ns2bench.update.trayHint') === update.latest_version) return;
+  ls.set('ns2bench.update.trayHint', update.latest_version);
+  notify('Update available', t('NS2Bench %1 installs when you quit it from the tray icon.').replace('%1', update.latest_version));
+}, 500));
 async function automaticUpdates() {
   if (!invoke || busy) return;
   await prefsReady;
   // Once at start, then every 6 hours (a result is not kept across restarts, so start always asks).
-  if ($('#update-auto-check').checked && (!lastAttempt || Date.now() - lastAttempt > 6 * 3600000)) await updateAction('check', true);
-  $('#btn-settings').classList.toggle('badge', !!update?.available);
-  $('#btn-update').classList.toggle('badge', !!update?.available);
-  $('#btn-update').title = update?.available ? t('Update available') : t('Updates');
-  if (update?.available && update.latest_version && ls.get('ns2bench.update.notified') !== update.latest_version) {
-    ls.set('ns2bench.update.notified', update.latest_version);
-    inboxAdd('Update available', `NS2Bench ${update.latest_version} ${t('is ready to install from Settings → Updates.')}`);
-    notify('Update available', `NS2Bench ${update.latest_version} ${t('is ready to install from Settings → Updates.')}`);
+  if ($('#update-auto-check').checked && Date.now() >= nextCheck) await updateAction('check', true);
+  quitInstall();
+  const v = update?.latest_version;
+  // (a copy that can't update itself shows where to get the new one)
+  const load = offered() && !update.manual && !update.downloaded && Date.now() >= nextDownload && $('#update-auto-download').checked;
+  if (load) await updateAction('download', true);
+  // Told once per version and at most once a day, after the download so "ready" is true.
+  if (offered() && !failedNow() && ls.get('ns2bench.update.notified') !== v && Date.now() - Number(ls.get('ns2bench.update.notifiedAt') || 0) > 86400000) {
+    ls.set('ns2bench.update.notified', v); ls.set('ns2bench.update.notifiedAt', String(Date.now()));
+    const text = `NS2Bench ${v} ${update.downloaded && quits() ? t('is ready. It installs when you quit NS2Bench.') : t('is ready to install from Settings → Updates.')}`;
+    inboxAdd('Update available', text); notify('Update available', text);
   }
-  $('#btn-settings').title = update?.available ? 'Update available' : 'Connections, appearance, API, MCP and updates';
-  // (a system package, like a Linux .deb, isn't downloaded: it shows where to get the new one)
-  if (update?.available && !update.manual && !update.downloaded && !failedDownload && $('#update-auto-download').checked) await updateAction('download', true);
-  if (update?.downloaded && $('#update-auto-install').checked && !failedAutoInstall && Date.now() - lastActivity > 60000 && !document.querySelector('dialog[open]')) {
+  if (offered() && update.downloaded && !update.password && !failedNow() && $('#update-auto-install').checked && !failedAutoInstall && Date.now() - lastActivity > 60000 && !document.querySelector('dialog[open]')) {
     const s = await api('/api/status');
     const gpActive = [...(navigator.getGamepads?.() || [])].some((p) => p && (p.buttons.some((b) => b.pressed) || p.axes.some((a) => Math.abs(a) > 0.12)));
     if (!gpActive && !s.recording && !s.test && (s.input.idle_s ?? 0) > 60 && !s.active_operations && !s.input.agent_busy && s.input.pad?.[0] === 0 && s.input.pad?.[1] === 8 && s.input.pad.slice(2).every((v) => v === 128) && s.input.kbd?.every((v) => v === 0)) { failedAutoInstall = true; await updateAction('install'); }
   }
 }
 renderUpdate();
-if (invoke) updateAction('status').then(automaticUpdates).catch((e) => message(String(e)));
+// What the last install came to, told once. (The Windows setup may still be at work: asked again.)
+async function lastInstall() {
+  await updateAction('status', true);
+  const f = update?.failed;
+  if (!f?.new) return;
+  const text = `${t('NS2Bench %1 didn’t install').replace('%1', f.version)}. ${t('You still have %1. Try again in Settings → Updates.').replace('%1', update.current_version)}`;
+  inboxAdd('Update didn’t install', text);
+  toast(text, 'error', { label: t('Updates'), run: () => $('#btn-update').click() });
+}
+if (invoke) {
+  lastInstall().then(automaticUpdates).catch((e) => message(String(e)));
+  setTimeout(() => lastInstall().catch(() => {}), 100000);
+  const look = () => { if (document.visibilityState === 'visible') automaticUpdates().catch((e) => message(e.message)); };
+  document.addEventListener('visibilitychange', look); addEventListener('focus', look);
+}
 setInterval(() => automaticUpdates().catch((e) => message(e.message)), 60000);
 // (one message when the engine goes away, not one every 5 s)
 let networkFailing = false;

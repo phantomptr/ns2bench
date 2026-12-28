@@ -158,6 +158,10 @@ pub fn on_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
         WindowEvent::CloseRequested { api, .. } if CLOSE.load(Ordering::SeqCst) => {
             api.prevent_close();
             hide_main(window);
+            // (the page says so when an update is waiting for the quit that this wasn't)
+            if let Some(w) = window.app_handle().get_webview_window("main") {
+                let _ = w.eval("document.dispatchEvent(new CustomEvent('ns2bench:to-tray'))");
+            }
         }
         // Minimizing shows up as a resize on Windows and Linux; on macOS it stays the Dock's.
         WindowEvent::Resized(_) if !cfg!(target_os = "macos") && MINIMIZE.load(Ordering::SeqCst) && window.is_minimized().unwrap_or(false) => {

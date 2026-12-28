@@ -6,8 +6,9 @@ import { pathToFileURL } from 'node:url';
 export function platformFor(name) {
   const arch = /(?:aarch64|arm64)/i.test(name) ? 'aarch64' : /(?:x64|x86_64|amd64)/i.test(name) ? 'x86_64' : null;
   if (!arch) return null;
-  const os = name.endsWith('.dmg') ? 'darwin' : name.endsWith('-setup.exe') ? 'windows' : name.endsWith('.AppImage') ? 'linux' : null;
-  return os ? `${os}-${arch}` : null;
+  const os = name.endsWith('.dmg') ? 'darwin' : name.endsWith('-setup.exe') ? 'windows' : /\.(AppImage|deb)$/.test(name) ? 'linux' : null;
+  // (a .deb copy of the app updates with the next .deb: updates.rs installer_key)
+  return os ? `${os}-${arch}${name.endsWith('.deb') ? '-deb' : ''}` : null;
 }
 // What the app verifies for each platform (native/crates/app/src/updates.rs signed_text).
 export const signedText = (version, platform, url, hash) => `ns2bench update\n${version}\n${platform}\n${url}\n${hash}\n`;
@@ -24,7 +25,7 @@ export async function manifest(dir, tag, keyPem = process.env.NS2BENCH_UPDATE_KE
     assets[platform] = `https://github.com/phantomptr/ns2bench/releases/download/${tag}/${encodeURIComponent(name)}`;
     sha256[platform] = createHash('sha256').update(await readFile(join(dir, name))).digest('hex');
   }
-  for (const platform of ['darwin-aarch64', 'darwin-x86_64', 'windows-x86_64', 'windows-aarch64', 'linux-x86_64']) {
+  for (const platform of ['darwin-aarch64', 'darwin-x86_64', 'windows-x86_64', 'windows-aarch64', 'linux-x86_64', 'linux-x86_64-deb']) {
     if (!assets[platform]) throw new Error(`Missing installer for ${platform}`);
   }
   const version = tag.slice(1), signatures = {};
