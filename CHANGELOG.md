@@ -6,10 +6,12 @@ What's new in NS2Bench, written for humans.
 
 ## Unreleased
 
+## 0.0.49
+
 **Updates**
 
-- **One button that fits the moment.** **Settings → Updates** now says in one line where the update stands, and shows only what you can do next: **Download update**, **Restart now** or **Try again**.
-- **The Linux .deb updates from inside the app too.** Click **Restart now**: Ubuntu asks for your password, then NS2Bench installs the new version and opens again. Until now you had to download each new .deb yourself.
+- **One button that fits the moment.** **Settings → Updates** now says in one line where the update stands, and shows only what you can do next: for example **Download update**, **Restart now** or **Try again**.
+- **The Linux .deb updates from inside the app too.** Click **Install and restart**: Ubuntu asks for your password, then NS2Bench installs the new version and opens again. Until now you had to download each new .deb yourself. This works from this version on, so get this one by hand once more.
 - **If an update doesn't install, NS2Bench says so and why.** You keep the version you have, and it isn't tried again on every quit: choose **Try again**, or get the file from the download page.
 - **Cancel** stops a download, and **Skip this version** stops NS2Bench from offering it until a newer one comes out.
 - If you close NS2Bench to the tray while an update waits for you to quit, it tells you once.
