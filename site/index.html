@@ -114,7 +114,7 @@
     <div class="wrap">
       <p class="kicker" data-i18n="features.kicker">What it does</p>
       <h2 id="features-title" data-i18n="features.title">Your Switch 2, on your desk</h2>
-      <p class="section-lead" data-i18n="features.lead">Everything a TV sees and a controller presses, on your computer. Nothing is installed on the console and nothing is uploaded.</p>
+      <p class="section-lead" data-i18n="features.lead">Everything a TV sees and a controller presses, on your computer. Nothing has to be installed on the console, and nothing is uploaded.</p>
       <div class="grid features">
         <article class="card">
           <span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg></span>
@@ -124,7 +124,7 @@
         <article class="card">
           <span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="6"/><path d="M6 12h4M8 10v4M15 11h.01M18 13h.01"/></svg></span>
           <h3 data-i18n="features.drive.title">Drive</h3>
-          <p data-i18n="features.drive.text">Keyboard, mouse or your own gamepad, through a small input device on the console's USB port. On-screen Joy-Con light up with every press.</p>
+          <p data-i18n="features.drive.text">Keyboard, mouse or your own gamepad, through a small input device on the console's USB port or a plugin on a Switch 2 with kaiHEN. On-screen Joy-Con light up with every press.</p>
         </article>
         <article class="card">
           <span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/></svg></span>
@@ -231,9 +231,9 @@
     <div class="wrap">
       <p class="kicker" data-i18n="connect.kicker">How it connects</p>
       <h2 id="connect-title" data-i18n="connect.title">Eyes and hands</h2>
-      <p class="section-lead" data-i18n="connect.lead">The console's HDMI goes into a USB capture card on your computer. For input, a small device plugs into the console's USB port. Pick the one that suits you.</p>
+      <p class="section-lead" data-i18n="connect.lead">The console's HDMI goes into a USB capture card on your computer. For input, a small device plugs into the console's USB port, or a plugin runs on a Switch 2 with kaiHEN. Pick the one that suits you.</p>
       <figure class="diagram"><img src="setup/overview.svg" data-i18n-attr="alt:alt.diagram" alt="Console in its dock: HDMI to a capture card on the computer, an input device on the console's USB port, NS2Bench on the computer for you and your agents" width="900" height="590" loading="lazy"></figure>
-      <div class="grid community">
+      <div class="grid features">
         <a class="card link-card" href="setup/#linux-usb-gadget-board">
           <h3 data-i18n="connect.board.title">Linux board</h3>
           <p data-i18n="connect.board.text">Luckfox, Raspberry Pi Zero 2 W, Pi 4/5. Every button, including C, GL and GR in Pro Controller mode. Keyboard and mouse too. The app installs it over SSH.</p>
@@ -242,6 +242,11 @@
         <a class="card link-card" href="setup/#raspberry-pi-pico">
           <h3 data-i18n="connect.pico.title">Raspberry Pi Pico</h3>
           <p data-i18n="connect.pico.text">The cheapest controller option, with a 3.3 V USB-to-UART adapter. Keyboard and mouse too. The app flashes the firmware for you.</p>
+          <span class="go" data-i18n="connect.guide">Setup guide →</span>
+        </a>
+        <a class="card link-card" href="setup/#console-plugin-switch-2-with-kaihen">
+          <h3 data-i18n="connect.plugin.title">Console plugin</h3>
+          <p data-i18n="connect.plugin.text">For a Switch 2 with kaiHEN: no device and no cable, the presses go over your home network. Every button, including C, GL and GR, but no keyboard or mouse, and it can't wake a sleeping console.</p>
           <span class="go" data-i18n="connect.guide">Setup guide →</span>
         </a>
         <a class="card link-card" href="setup/#ch9329-module">

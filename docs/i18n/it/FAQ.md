@@ -10,7 +10,7 @@ A sviluppatori che testano software su hardware reale, a chi automatizza control
 
 ## Modifica la mia console?
 
-No. NS2Bench fa solo ciò che fanno una TV e un controller con cavo: riceve l’HDMI e preme pulsanti via USB. Sulla console non viene installato nulla. Funziona con qualsiasi Switch 2 così com’è appena tolta dalla scatola, con qualsiasi versione di sistema: non servono jailbreak, modifiche né homebrew. Funziona anche una console con jailbreak.
+No. NS2Bench fa solo ciò che fanno una TV e un controller con cavo: riceve l’HDMI e preme pulsanti via USB. Sulla console non viene installato nulla. Funziona con qualsiasi Switch 2 così com’è appena tolta dalla scatola, con qualsiasi versione di sistema: non servono jailbreak, modifiche né homebrew. Funziona anche una console con jailbreak. Unica eccezione, e solo se lo vuoi: su una Switch 2 con kaiHEN puoi installare il plugin della console, un piccolo programma, al posto di un dispositivo di input.
 
 ## La console va online?
 
@@ -32,7 +32,8 @@ Una scheda di acquisizione per video e audio (sempre) e un dispositivo di input 
 
 - una scheda Linux con porta USB device (Luckfox Pico Pro/Max, Raspberry Pi Zero 2 W, Pi 4/5),
 - oppure un Raspberry Pi Pico con un adattatore USB-UART a 3,3 V,
-- oppure un modulo CH9329 (solo tastiera e mouse).
+- oppure un modulo CH9329 (solo tastiera e mouse),
+- oppure, su una Switch 2 con kaiHEN, il plugin della console: nessun dispositivo di input, ma nemmeno tastiera e mouse.
 
 La [guida alla configurazione](docs/setup/README.md) ha uno schema e i passaggi per ciascuno.
 
@@ -46,7 +47,7 @@ Vedi [Prima di iniziare](docs/setup/README.md#before-you-start-your-computer).
 
 ## Quale dispositivo di input scelgo?
 
-Se vuoi tutti i pulsanti, compresi C, GL e GR, usa una scheda Linux: la sua modalità Pro presenta alla console un vero Controller Pro di Switch 2. Un Pico è l’opzione controller più economica (tutti i pulsanti tranne C, GL e GR). Un CH9329 offre solo tastiera e mouse. Puoi iniziare con la sola visualizzazione e aggiungere un dispositivo di input più avanti.
+Se vuoi tutti i pulsanti, compresi C, GL e GR, usa una scheda Linux: la sua modalità Pro presenta alla console un vero Controller Pro di Switch 2. Un Pico è l’opzione controller più economica (tutti i pulsanti tranne C, GL e GR). Un CH9329 offre solo tastiera e mouse. Puoi iniziare con la sola visualizzazione e aggiungere un dispositivo di input più avanti. Su una Switch 2 con kaiHEN puoi fare a meno del dispositivo: il plugin della console ha tutti i pulsanti del controller, ma non tastiera e mouse, e non può riattivare una console in riposo.
 
 ## Mi serve la base?
 
@@ -58,7 +59,7 @@ Sì. Dai a ogni console la propria scheda di acquisizione e aggiungila in **Impo
 
 ## Posso usarlo senza dispositivo di input?
 
-Sì. Scegli **Sola visualizzazione (nessun dispositivo di input)** in Impostazioni → Dispositivi. Puoi guardare, ascoltare, fare screenshot, salvare clip e leggere il testo sullo schermo.
+Sì. Scegli **Sola visualizzazione (nessun dispositivo di input)** in Impostazioni → Dispositivi. Puoi guardare, ascoltare, fare screenshot, salvare clip e leggere il testo sullo schermo. Su una Switch 2 con kaiHEN puoi premere i pulsanti anche senza dispositivo, con il plugin della console.
 
 ## Dove imposto la scheda di acquisizione?
 
@@ -70,7 +71,7 @@ In **Impostazioni → Dispositivi**. Le modifiche si applicano senza riavviare; 
 
 ## L’app può installare il Bridge, il firmware del Pico o l’helper di rete?
 
-Sì, in **Impostazioni → Installa**. **Flasha Pico** mette il firmware Bridge su un Raspberry Pi Pico (tieni premuto BOOTSEL mentre lo colleghi). **Installa sulla scheda** installa o aggiorna il Bridge su una scheda Linux via SSH (configura prima l’accesso con chiave). **Installa helper** esegue l’helper di rete offline come servizio su macOS o Linux. I download provengono dalla release corrispondente all’app e vengono verificati prima dell’uso.
+Sì, in **Impostazioni → Installa**. **Flasha Pico** mette il firmware Bridge su un Raspberry Pi Pico (tieni premuto BOOTSEL mentre lo colleghi). **Installa sulla scheda** installa o aggiorna il Bridge su una scheda Linux via SSH (configura prima l’accesso con chiave). **Installa helper** esegue l’helper di rete offline come servizio su macOS o Linux. I download provengono dalla release corrispondente all’app e vengono verificati prima dell’uso. **Installa sulla console** mette il plugin della console su una Switch 2 con kaiHEN.
 
 ## Come capisco che funziona?
 
@@ -116,7 +117,7 @@ Switch 2 richiede che una pressione duri almeno circa 50 ms. NS2Bench tiene ogni
 
 ## Come ottengo C, GL e GR?
 
-GL e GR sono i due pulsanti posteriori del Controller Pro di Nintendo Switch 2; i Joy-Con 2 non li hanno. Per usarli (insieme a C), usa una scheda Linux e scegli **La console vede → Controller Pro** nel pannello Comando attivo. La console vedrà allora un Controller Pro di Switch 2. Altrimenti C funziona come scorciatoia di GameChat.
+GL e GR sono i due pulsanti posteriori del Controller Pro di Nintendo Switch 2; i Joy-Con 2 non li hanno. Per usarli (insieme a C), usa una scheda Linux e scegli **La console vede → Controller Pro** nel pannello Comando attivo. La console vedrà allora un Controller Pro di Switch 2. Altrimenti C funziona come scorciatoia di GameChat. Anche il plugin della console li ha tutti e tre. Che cosa fanno GL e GR si imposta sulla console.
 
 ## Posso usare il mio gamepad?
 
@@ -146,6 +147,14 @@ Sì, con un piccolo aiuto. Uno schermo oscurato si riattiva con qualsiasi pressi
 - **Un comando del pulsante di accensione:** per un premi-pulsante come SwitchBot, un webhook di Home Assistant o un relè. È l'unico modo per tornare da un crash o dalla console spenta.
 
 Poi **Riattiva la console** (nella schermata senza immagine, nella ricerca, nell'API `POST /api/power`, nello strumento MCP `power` e con `ns2bench power wake`) prova CEC, poi il pulsante di accensione se lo consenti, poi una pressione. Switch 2 non ha il Wake-on-LAN, e una scheda alimentata dalla porta USB della console si spegne circa 7 secondi dopo la modalità standby; si riavvia quando la console si risveglia, e NS2Bench si ricollega da solo in circa 30 secondi.
+
+## Come passo dalla scheda al plugin della console?
+
+Nella finestra principale: **I pulsanti passano da** nel pannello del controller, **Scheda** o **Plugin della console**. Compare per una Switch 2 di cui è impostato l’indirizzo di rete. Puoi sceglierlo anche in **Impostazioni → Console → Controller**. NS2Bench ricorda la scelta per ogni console.
+
+## Il plugin della console non risponde.
+
+Di solito la console è stata riavviata: apri di nuovo **NS2Bench console plugin** in hbmenu. Se vuoi che si avvii con la console, premi lì **A**; non è ancora stato provato con un vero riavvio. Controlla anche che la console sia attiva, nella stessa rete del computer e che abbia ancora l’indirizzo IP inserito. Se si collega ma un programma ignora i pulsanti, forse accetta un solo controller: spegni gli altri.
 
 # Rete offline per la console
 

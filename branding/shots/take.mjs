@@ -1,6 +1,6 @@
 // The pictures of the README and the website, taken from the real app.
 //   node branding/shots/take.mjs http://127.0.0.1:7466/?ui=KEY [name…]
-// Start NS2Bench with a pretend Switch 2 first (the console testbed: testbed up --switch --ns2bench FILE --port 7466)
+// Start NS2Bench with a pretend Switch 2 first (Emutron: emutron up --switch --ns2bench FILE --port 7466)
 // and run a test or two, so there are results to show. The console's picture is the demo screen in screen.html:
 // no profiles, no real games. Needs playwright and cwebp.
 import { execFileSync } from 'node:child_process';
@@ -50,7 +50,7 @@ async function app(theme, { lang = 'en', width = 1200, height = 750, path = '/',
   if (!phone) await p.evaluate(() => document.querySelector('#welcome-hide')?.click());
   return p;
 }
-// The pretend capture card gives 720p at 15 fps and the port is the testbed's: the pictures show what a real
+// The pretend capture card gives 720p at 15 fps and the port is Emutron's: the pictures show what a real
 // card gives (1080p at 60 fps, seen on hardware) and the usual port.
 const tidy = (p) => p.evaluate(() => {
   const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);

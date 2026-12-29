@@ -26,7 +26,7 @@ People use the NS2Bench page in a browser or the desktop app. Agents use the HTT
 | You also want the console on a local network (homebrew tools) | [Offline network](#optional-offline-console-network) | (Network tab) |
 | Several consoles, each with its own capture card | [Several consoles](#several-consoles) | (Consoles tab) |
 
-Not sure? Start with **view only**, then add an input device later. Input settings change without restarting the app.
+Not sure? Start with **view only**, then add a way to press buttons later. Input settings change without restarting the app.
 
 ### How an input device connects
 
@@ -40,7 +40,7 @@ An input device needs two connections: **USB to the console** (where it acts as 
 
 Pick a **Linux board like the Luckfox** if you can: it needs nothing else, it is the setup tested on real consoles, and it offers the Switch 2 Pro Controller mode. Some cheap RP2040 boards with a USB-C port aren't seen by a Mac over a USB-C-to-USB-C cable; use a USB-A to USB-C cable to flash them.
 
-If you want every controller button, including C, GL and GR, use a Linux board. Its **Pro** mode shows the console a Switch 2 Pro Controller. The Pico and the board's standard mode cover all buttons except C, GL and GR. CH9329 has no controller at all.
+If you want every controller button, including C, GL and GR, use a Linux board. Its **Pro** mode shows the console a Switch 2 Pro Controller. The Pico and the board's standard mode cover all buttons except C, GL and GR. CH9329 has no controller at all. The console plugin has every button, C, GL and GR included, and needs no device.
 
 ## Before you start: your computer
 
@@ -212,6 +212,8 @@ Optional: build with `NS2BENCH_TOKEN=... make pico` to make the Pico require a t
 - *Never use a 5 V adapter.* The Pico's pins are 3.3 V only.
 
 ## Console plugin (Switch 2 with kaiHEN)
+
+![Console plugin: button presses go over your network to the console, no board](input-plugin.svg)
 
 A controller **inside** the console: a small program that runs behind games and other apps and takes button presses over your network. No board and no cable. You still need the capture card for the picture and sound.
 

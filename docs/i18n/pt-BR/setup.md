@@ -209,6 +209,8 @@ Opcional: compile com `NS2BENCH_TOKEN=... make pico` para que o Pico exija um to
 
 ## Plugin do console (Switch 2 com kaiHEN)
 
+![Plugin do console: os toques vão pela rede até o console, sem placa](input-plugin.svg)
+
 Um controle **dentro** do console: um pequeno programa que roda por trás dos jogos e de outros apps e recebe os botões pela sua rede. Sem placa e sem cabo. Para imagem e som você ainda precisa da placa de captura.
 
 > Esta é uma primeira versão de teste. Em um Switch 2 real (sistema 23.0.1), foi testada em homebrew, no menu HOME e até a tela de título de um jogo. Relatos são bem-vindos.
@@ -222,7 +224,7 @@ Um controle **dentro** do console: um pequeno programa que roda por trás dos jo
 
 1. No console, abra o **hbmenu** e aperte **Y**. Aparece *NetLoader*.
 2. No app NS2Bench: **Plugin do console**, na página de instalação das configurações. Digite o endereço IP do console e clique em **Instalar no console**.
-3. O console mostra que o plugin está rodando, e o NS2Bench passa a usá-lo. Aperte **+** para fechar o instalador; o plugin continua. Para que ele inicie com o console, aperte **A** ali (apertar **A** de novo desativa).
+3. O console mostra que o plugin está rodando, e o NS2Bench passa a usá-lo. Aperte **+** para fechar o instalador; o plugin continua. Para que ele inicie com o console, aperte **A** ali (apertar **A** de novo desativa). Você pode trocar quando quiser na janela principal: **Os botões passam por** no painel do controle.
 
 O NS2Bench cria uma chave e a entrega ao console (`~/.ns2bench/plugin.token`). Sem ela, ninguém na sua rede consegue apertar botões.
 

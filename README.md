@@ -92,7 +92,7 @@ The console's screen in these pictures is a drawn example.
 
 NS2Bench lets you use, develop for and test a Nintendo Switch 2 without touching it. The console sits in its dock; your computer shows its screen, plays its sound and presses its buttons. Anything you could do with the console in your hands, you or a script or an AI agent can do from the computer, and repeat exactly.
 
-It needs nothing from the console but its HDMI and USB ports. To the console, NS2Bench is a TV and a wired controller, so it works with a stock console on any system version, and with a jailbroken one too.
+It needs nothing from the console but its HDMI and USB ports, and a Switch 2 with [kaiHEN](https://github.com/ouncebrew/kaihen) doesn't even need the USB port: a small plugin on the console takes the button presses over your network. Otherwise NS2Bench is a TV and a wired controller to the console, so it works with a stock console on any system version, and with a jailbroken one too.
 
 Good for:
 
@@ -102,9 +102,9 @@ Good for:
 - **Remote and hands-free use:** a console in another room, an accessibility setup, or a demo you control from a laptop.
 
 - **See and hear the console:** live 1080p60 video and sound from any USB HDMI capture card. Screenshots, 30-second clips, and reading on-screen text (OCR).
-- **Drive it:** keyboard, mouse or your own gamepad, sent through a small input device on the console's USB port. On-screen Joy-Con light up with every press.
+- **Drive it:** keyboard, mouse or your own gamepad, sent through a small input device on the console's USB port, or the console plugin on a Switch 2 with kaiHEN. On-screen Joy-Con light up with every press.
 - **Your own controls:** change any key or gamepad button, turbo, buttons that stay down, and macros on a key.
-- **Several consoles:** a Switch 2 and a Switch 1 side by side, each with its own capture card. They can share one input device.
+- **Several consoles:** a Switch 2 and a Switch 1 side by side, each with its own capture card. They can share one input device, and a console with the plugin needs none.
 - **On your phone:** scan a code and see, hear and play the console on a phone or tablet in your home network.
 - **Let agents drive it:** an HTTP API and an MCP server (Claude Code, Codex, opencode and others). You watch every agent action live, and one switch blocks agent input.
 - **Catch crashes:** when the console shows an error screen, NS2Bench keeps the last 30 seconds, the screen and the last buttons pressed.
@@ -112,20 +112,20 @@ Good for:
 - **Wakes the console:** HDMI-CEC (a USB-CEC adapter, nothing mechanical) or a power-button presser you set up, so agents and tests recover from Sleep Mode or a crash.
 - **Remembers your setup:** theme, text size, language, layout and notification choices are saved on your computer and are the same in the app and in a browser.
 - **Know what's going on:** logs with levels, and for known problems what happened and what to do. Desktop notifications when the Bridge or the picture drops, a test finishes or an update is ready. **Help → Run the check** tests every part.
-- **Set up the rest from the app:** **Settings → Install** puts the `ns2bench` command on your PATH, flashes a Pico, installs the Bridge on a Linux board over SSH, and runs the offline network helper as a service.
+- **Set up the rest from the app:** **Settings → Install** puts the `ns2bench` command on your PATH, flashes a Pico, installs the Bridge on a Linux board over SSH, puts the console plugin on a Switch 2 with kaiHEN, and runs the offline network helper as a service.
 - **Keep it offline:** an optional console network with local DHCP and a DNS that answers only the connectivity test. No forwarding, no NAT, no internet.
 
 </details>
 
 ## Start in three steps
 
-1. **Connect.** The console's HDMI goes into a USB capture card on your computer, and a small input device goes into the console's USB port. The [setup guide](https://ns2bench.phantomptr.com/setup/) shows which one fits you.
-2. **Open NS2Bench.** [Download it](https://github.com/phantomptr/ns2bench/releases/latest), pick your capture card under **Picture & sound** and your input device under **Settings → Devices**.
+1. **Connect.** The console's HDMI goes into a USB capture card on your computer, and a small input device goes into the console's USB port. A Switch 2 with kaiHEN can use the console plugin instead of the device. The [setup guide](https://ns2bench.phantomptr.com/setup/) shows which one fits you.
+2. **Open NS2Bench.** [Download it](https://github.com/phantomptr/ns2bench/releases/latest), pick your capture card under **Picture & sound** and your input device under **Settings → Devices** (the plugin installs under **Settings → Install**).
 3. **Play.** Click the picture and use the keyboard, or plug in a gamepad. Something isn't right? **Help → Run the check** tells you what.
 
 ## What it doesn't do
 
-- It doesn't need to modify the console or install anything on it: no jailbreak, mods or homebrew required. If your console is jailbroken, it works the same.
+- It doesn't need to modify the console or install anything on it: no jailbreak, mods or homebrew required. If your console is jailbroken, it works the same; the console plugin is an extra you can choose.
 - It never gives the console internet access or talks to Nintendo's servers.
 - It doesn't bypass any protection. It sees what a TV sees and presses what a controller presses.
 
@@ -133,12 +133,13 @@ Good for:
 
 <img width="900" alt="Console in its dock: HDMI to a capture card on the computer, an input device on the console's USB port, and NS2Bench on the computer for you and your agents" src="docs/setup/overview.svg" />
 
-You need a **capture card** for video and sound, and one **input device** to press buttons:
+You need a **capture card** for video and sound, and one way to press buttons:
 
 | You have | Use | Controller buttons | Keyboard and mouse |
 |---|---|---|---|
 | A Linux board with a USB device port (Luckfox Pico, Raspberry Pi Zero 2 W, Pi 4/5) | [Network Bridge](docs/setup/README.md) | all (Pro Controller mode adds C, GL, GR) | yes |
 | A Raspberry Pi Pico and a 3.3 V USB-to-UART adapter | [Serial Bridge](docs/setup/README.md) | all except C, GL, GR | yes |
+| A Switch 2 with kaiHEN, and no device | [Console plugin](docs/setup/README.md#console-plugin-switch-2-with-kaihen) | all, over your network; can't wake a sleeping console | no |
 | A CH9329 module | [CH9329](docs/setup/README.md) | no | yes |
 | Only a capture card | [View only](docs/setup/README.md) | no | no |
 
@@ -155,7 +156,7 @@ Download the app for your computer from the **[latest release](https://github.co
 | Windows | `NS2Bench-<version>-win-x64-setup.exe` (or `win-arm64` for Snapdragon/ARM PCs) |
 | Linux | `NS2Bench-<version>-linux-x64.AppImage` or `.deb` (also `arm64`) |
 
-For the input device: `ns2bench-board-*` (Linux boards, installed with `board/install.sh`) or `ns2bench-pico-*.uf2` (Raspberry Pi Pico). Every file is listed in `SHA256SUMS`, and the app checks the checksum of every update it installs.
+For the input device: `ns2bench-board-*` (Linux boards, installed with `board/install.sh`) or `ns2bench-pico-*.uf2` (Raspberry Pi Pico). The console plugin is `ns2bench-plugin-*.nro`; the app downloads and installs it for you. Every file is listed in `SHA256SUMS`, and the app checks the checksum of every update it installs.
 
 ### First-launch warnings (and why they're there)
 
@@ -196,7 +197,7 @@ Details for each system are in the setup guide's **[Before you start](docs/setup
 
 1. Connect the console, capture card and input device as shown in the [setup guide](docs/setup/README.md).
 2. Open NS2Bench. Under **Picture & sound** pick your capture card.
-3. Open **Settings → Devices**, choose your input device and **Apply**. The **Bridge** pill in the top bar turns green when the console sees the controller.
+3. Open **Settings → Devices**, choose your input device and **Apply**. The **Bridge** pill in the top bar turns green when the console sees the controller. For the console plugin, use **Settings → Install → Console plugin** instead; **Buttons go through** in the Controller panel changes between the board and the plugin.
 4. Click the video and drive with the keyboard, or plug in a gamepad. If something isn't right, click **Help** in the top bar and **Run the check**: it says which part is broken and how to fix it.
 
 To let an AI agent drive, open **Settings → API & MCP** and click **Add** next to Claude Code, Codex or OpenCode. Or run it yourself:

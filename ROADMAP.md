@@ -24,6 +24,8 @@ are welcome on [GitHub](https://github.com/phantomptr/ns2bench/issues/new/choose
 
 - **More Bridges.** Verified guides for Raspberry Pi Zero 2 W and Pi 4/5, an ESP32-S3 USB
   firmware, and a Pico W over Wi-Fi so the Pico needs no UART adapter.
+- **The console plugin, proven further.** Sleep and waking, starting with the console, and long sessions in real
+  games; then a keyboard and a mouse through it.
 - **Pro mode on more devices.** The Switch 2 Pro Controller identity on the Pico.
 - **Several controllers at once,** and consoles that share one capture card through an HDMI switch.
 

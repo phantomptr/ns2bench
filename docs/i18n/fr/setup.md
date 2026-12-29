@@ -209,6 +209,8 @@ Facultatif : compilez avec `NS2BENCH_TOKEN=... make pico` pour que le Pico exige
 
 ## Plugin de la console (Switch 2 avec kaiHEN)
 
+![Plugin de la console : les appuis passent par votre réseau, sans carte](input-plugin.svg)
+
 Une manette **à l’intérieur** de la console : un petit programme qui fonctionne derrière les jeux et les autres applications et reçoit les appuis par votre réseau. Sans carte et sans câble. La carte d’acquisition reste nécessaire pour l’image et le son.
 
 > C’est une première version de test. Sur une vraie Switch 2 (système 23.0.1), elle a été essayée dans des homebrews, dans le menu HOME et jusqu’à l’écran titre d’un jeu. Vos retours sont les bienvenus.
@@ -222,7 +224,7 @@ Une manette **à l’intérieur** de la console : un petit programme qui fonctio
 
 1. Sur la console, ouvrez **hbmenu** et appuyez sur **Y**. *NetLoader* s’affiche.
 2. Dans l’application NS2Bench : **Plugin de la console**, sur la page d’installation des réglages. Saisissez l’adresse IP de la console et cliquez sur **Installer sur la console**.
-3. La console indique que le plugin fonctionne et NS2Bench l’utilise dès lors. Appuyez sur **+** pour fermer l’installateur ; le plugin continue. Pour qu’il démarre avec la console, appuyez-y sur **A** (un nouvel appui sur **A** l’annule).
+3. La console indique que le plugin fonctionne et NS2Bench l’utilise dès lors. Appuyez sur **+** pour fermer l’installateur ; le plugin continue. Pour qu’il démarre avec la console, appuyez-y sur **A** (un nouvel appui sur **A** l’annule). Vous pouvez changer à tout moment dans la fenêtre principale : **Les boutons passent par** dans le panneau de la manette.
 
 NS2Bench crée une clé et la donne à la console (`~/.ns2bench/plugin.token`). Sans elle, personne sur votre réseau ne peut appuyer sur les boutons.
 

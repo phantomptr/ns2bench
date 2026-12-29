@@ -10,7 +10,7 @@ Para desarrolladores que prueban software en hardware real, personas que automat
 
 ## ¿Modifica mi consola?
 
-No. NS2Bench solo hace lo que hacen un televisor y un mando con cable: recibe HDMI y pulsa botones por USB. No se instala nada en la consola. Funciona con cualquier Switch 2 tal como viene de fábrica, con cualquier versión del sistema: no hace falta jailbreak, modificaciones ni homebrew. Una consola con jailbreak también funciona.
+No. NS2Bench solo hace lo que hacen un televisor y un mando con cable: recibe HDMI y pulsa botones por USB. No se instala nada en la consola. Funciona con cualquier Switch 2 tal como viene de fábrica, con cualquier versión del sistema: no hace falta jailbreak, modificaciones ni homebrew. Una consola con jailbreak también funciona. La única excepción, y solo si tú quieres: en una Switch 2 con kaiHEN puedes instalar el plugin de la consola, un pequeño programa, en lugar de usar un dispositivo de entrada.
 
 ## ¿La consola se conecta a internet?
 
@@ -32,7 +32,8 @@ Una capturadora para vídeo y sonido (siempre) y un dispositivo de entrada si qu
 
 - una placa Linux con puerto USB de dispositivo (Luckfox Pico Pro/Max, Raspberry Pi Zero 2 W, Pi 4/5),
 - o una Raspberry Pi Pico con un adaptador USB a UART de 3,3 V,
-- o un módulo CH9329 (solo teclado y ratón).
+- o un módulo CH9329 (solo teclado y ratón),
+- o, en una Switch 2 con kaiHEN, el plugin de la consola: sin ningún dispositivo de entrada, pero tampoco teclado ni ratón.
 
 La [guía de configuración](docs/setup/README.md) tiene un diagrama y los pasos para cada uno.
 
@@ -46,7 +47,7 @@ Consulta [Antes de empezar](docs/setup/README.md#before-you-start-your-computer)
 
 ## ¿Qué dispositivo de entrada elijo?
 
-Si quieres todos los botones, incluidos C, GL y GR, usa una placa Linux: su modo Pro muestra a la consola un Mando Pro de Switch 2 real. Una Pico es la opción de mando más barata (todos los botones excepto C, GL y GR). Un CH9329 solo ofrece teclado y ratón. Puedes empezar solo viendo y añadir un dispositivo de entrada más adelante.
+Si quieres todos los botones, incluidos C, GL y GR, usa una placa Linux: su modo Pro muestra a la consola un Mando Pro de Switch 2 real. Una Pico es la opción de mando más barata (todos los botones excepto C, GL y GR). Un CH9329 solo ofrece teclado y ratón. Puedes empezar solo viendo y añadir un dispositivo de entrada más adelante. En una Switch 2 con kaiHEN puedes prescindir del dispositivo: el plugin de la consola tiene todos los botones del mando, pero no teclado ni ratón, y no puede despertar una consola en reposo.
 
 ## ¿Necesito la base?
 
@@ -58,7 +59,7 @@ Sí. Dale a cada consola su propia capturadora y añádela en **Ajustes → Cons
 
 ## ¿Puedo usarlo sin dispositivo de entrada?
 
-Sí. Elige **Solo visualización (sin dispositivo de entrada)** en Ajustes → Dispositivos. Puedes ver, escuchar, hacer capturas, guardar clips y leer texto en pantalla.
+Sí. Elige **Solo visualización (sin dispositivo de entrada)** en Ajustes → Dispositivos. Puedes ver, escuchar, hacer capturas, guardar clips y leer texto en pantalla. En una Switch 2 con kaiHEN también puedes pulsar los botones sin dispositivo, con el plugin de la consola.
 
 ## ¿Dónde configuro la capturadora?
 
@@ -70,7 +71,7 @@ En **Ajustes → Dispositivos**. Los cambios se aplican sin reiniciar; la conexi
 
 ## ¿Puede la app instalar Bridge, el firmware de la Pico o el ayudante de red?
 
-Sí, en **Ajustes → Instalar**. **Flashear Pico** pone el firmware de Bridge en una Raspberry Pi Pico (mantén pulsado BOOTSEL mientras la conectas). **Instalar en la placa** instala o actualiza Bridge en una placa Linux por SSH (configura antes el inicio de sesión con clave). **Instalar ayudante** ejecuta el ayudante de red sin conexión como servicio en macOS o Linux. Las descargas vienen de la versión que corresponde a la app y se comprueban antes de usarse.
+Sí, en **Ajustes → Instalar**. **Flashear Pico** pone el firmware de Bridge en una Raspberry Pi Pico (mantén pulsado BOOTSEL mientras la conectas). **Instalar en la placa** instala o actualiza Bridge en una placa Linux por SSH (configura antes el inicio de sesión con clave). **Instalar ayudante** ejecuta el ayudante de red sin conexión como servicio en macOS o Linux. Las descargas vienen de la versión que corresponde a la app y se comprueban antes de usarse. **Instalar en la consola** pone el plugin de la consola en una Switch 2 con kaiHEN.
 
 ## ¿Cómo sé que funciona?
 
@@ -116,7 +117,7 @@ La Switch 2 necesita que una pulsación dure al menos unos 50 ms. NS2Bench manti
 
 ## ¿Cómo consigo C, GL y GR?
 
-GL y GR son los dos botones traseros del Mando Pro de Nintendo Switch 2; los Joy-Con 2 no los tienen. Para usarlos (y C), usa una placa Linux y elige **La consola ve → Mando Pro** en el panel Controlando. La consola verá entonces un Mando Pro de Switch 2. Si no, C funciona como atajo de GameChat.
+GL y GR son los dos botones traseros del Mando Pro de Nintendo Switch 2; los Joy-Con 2 no los tienen. Para usarlos (y C), usa una placa Linux y elige **La consola ve → Mando Pro** en el panel Controlando. La consola verá entonces un Mando Pro de Switch 2. Si no, C funciona como atajo de GameChat. El plugin de la consola también tiene los tres. Lo que hacen GL y GR se ajusta en la consola.
 
 ## ¿Puedo usar mi propio mando?
 
@@ -146,6 +147,14 @@ Sí, con un poco de ayuda. Una pantalla atenuada se activa con cualquier pulsaci
 - **Un comando de botón de encendido:** para un pulsador de botones como SwitchBot, un webhook de Home Assistant o un relé. Es la única forma de recuperarla tras un bloqueo o si está apagada.
 
 Después, **Activar la consola** (en la pantalla sin imagen, la búsqueda, la API `POST /api/power`, la herramienta MCP `power` y `ns2bench power wake`) prueba CEC, luego el botón de encendido si lo permites, y luego una pulsación. La Switch 2 no tiene Wake-on-LAN, y una placa alimentada por el puerto USB de la consola se apaga unos 7 segundos después del modo de reposo; vuelve a arrancar cuando la consola despierta, y NS2Bench se reconecta solo en unos 30 segundos.
+
+## ¿Cómo cambio entre mi placa y el plugin de la consola?
+
+En la ventana principal: **Los botones van por** en el panel del mando, **Placa** o **Plugin de la consola**. Aparece con una Switch 2 que tiene puesta su dirección de red. También puedes elegirlo en **Ajustes → Consolas → Mando**. NS2Bench recuerda la elección de cada consola.
+
+## El plugin de la consola no responde.
+
+Lo más habitual es que la consola se haya reiniciado: abre otra vez **NS2Bench console plugin** en hbmenu. Si quieres que se inicie con la consola, pulsa ahí **A**; aún no se ha probado con un reinicio real. Comprueba también que la consola esté despierta, en la misma red que el ordenador y con la dirección IP que pusiste. Si se conecta pero un programa no hace caso a los botones, puede que admita un solo mando: apaga los demás.
 
 # Red sin conexión para la consola
 

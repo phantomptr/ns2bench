@@ -209,6 +209,8 @@ Opzionale: compila con `NS2BENCH_TOKEN=... make pico` per fare in modo che il Pi
 
 ## Plugin della console (Switch 2 con kaiHEN)
 
+![Plugin della console: le pressioni passano dalla rete alla console, senza scheda](input-plugin.svg)
+
 Un controller **dentro** la console: un piccolo programma che funziona dietro i giochi e le altre app e riceve i pulsanti tramite la tua rete. Senza scheda e senza cavo. Per immagine e audio serve ancora la scheda di acquisizione.
 
 > È una prima versione di prova. Su una vera Switch 2 (sistema 23.0.1) è stata provata negli homebrew, nel menu HOME e fino alla schermata del titolo di un gioco. Le segnalazioni sono benvenute.
@@ -222,7 +224,7 @@ Un controller **dentro** la console: un piccolo programma che funziona dietro i 
 
 1. Sulla console apri **hbmenu** e premi **Y**. Compare *NetLoader*.
 2. Nell’app NS2Bench: **Plugin della console**, nella pagina di installazione delle impostazioni. Inserisci l’indirizzo IP della console e fai clic su **Installa sulla console**.
-3. La console mostra che il plugin è in funzione e da quel momento NS2Bench lo usa. Premi **+** per chiudere il programma di installazione; il plugin continua. Se vuoi che si avvii con la console, premi lì **A** (premendo di nuovo **A** lo disattivi).
+3. La console mostra che il plugin è in funzione e da quel momento NS2Bench lo usa. Premi **+** per chiudere il programma di installazione; il plugin continua. Se vuoi che si avvii con la console, premi lì **A** (premendo di nuovo **A** lo disattivi). Puoi cambiare quando vuoi nella finestra principale: **I pulsanti passano da** nel pannello del controller.
 
 NS2Bench crea una chiave e la dà alla console (`~/.ns2bench/plugin.token`). Senza di essa nessuno sulla tua rete può premere i pulsanti.
 

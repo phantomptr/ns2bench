@@ -10,7 +10,7 @@ Für Entwickler, die Software auf echter Hardware testen, für Leute, die wieder
 
 ## Verändert es meine Konsole?
 
-Nein. NS2Bench macht nur, was ein Fernseher und ein kabelgebundener Controller machen: Es empfängt HDMI und drückt Tasten über USB. Auf der Konsole wird nichts installiert. Es funktioniert mit jeder Switch 2 genau so, wie sie aus der Verpackung kommt, mit jeder Systemversion: Jailbreak, Mods oder Homebrew sind nicht nötig. Eine gejailbreakte Konsole funktioniert ebenfalls.
+Nein. NS2Bench macht nur, was ein Fernseher und ein kabelgebundener Controller machen: Es empfängt HDMI und drückt Tasten über USB. Auf der Konsole wird nichts installiert. Es funktioniert mit jeder Switch 2 genau so, wie sie aus der Verpackung kommt, mit jeder Systemversion: Jailbreak, Mods oder Homebrew sind nicht nötig. Eine gejailbreakte Konsole funktioniert ebenfalls. Einzige Ausnahme, und nur wenn du es möchtest: Auf einer Switch 2 mit kaiHEN kannst du statt eines Eingabegeräts das Konsolen-Plugin installieren, ein kleines Programm auf der Konsole.
 
 ## Geht die Konsole online?
 
@@ -32,7 +32,8 @@ Eine Capture-Karte für Bild und Ton (immer) und ein Eingabegerät, wenn du Tast
 
 - ein Linux-Board mit USB-Device-Port (Luckfox Pico Pro/Max, Raspberry Pi Zero 2 W, Pi 4/5),
 - oder einen Raspberry Pi Pico plus einen 3,3-V-USB-UART-Adapter,
-- oder ein CH9329-Modul (nur Tastatur und Maus).
+- oder ein CH9329-Modul (nur Tastatur und Maus),
+- oder, auf einer Switch 2 mit kaiHEN, das Konsolen-Plugin: ganz ohne Eingabegerät, aber auch ohne Tastatur und Maus.
 
 Die [Einrichtungsanleitung](docs/setup/README.md) hat für jede Variante ein Schaltbild und die Schritte.
 
@@ -46,7 +47,7 @@ Siehe [Bevor du anfängst](docs/setup/README.md#before-you-start-your-computer).
 
 ## Welches Eingabegerät soll ich nehmen?
 
-Wenn du alle Tasten willst, auch C, GL und GR, nimm ein Linux-Board: Sein Pro-Modus zeigt der Konsole einen echten Switch 2 Pro Controller. Ein Pico ist die günstigste Controller-Option (alle Tasten außer C, GL und GR). Ein CH9329 bietet nur Tastatur und Maus. Du kannst auch nur mit Anzeige anfangen und später ein Eingabegerät ergänzen.
+Wenn du alle Tasten willst, auch C, GL und GR, nimm ein Linux-Board: Sein Pro-Modus zeigt der Konsole einen echten Switch 2 Pro Controller. Ein Pico ist die günstigste Controller-Option (alle Tasten außer C, GL und GR). Ein CH9329 bietet nur Tastatur und Maus. Du kannst auch nur mit Anzeige anfangen und später ein Eingabegerät ergänzen. Auf einer Switch 2 mit kaiHEN geht es auch ohne Gerät: Das Konsolen-Plugin hat alle Controller-Tasten, aber keine Tastatur oder Maus, und es kann eine schlafende Konsole nicht wecken.
 
 ## Brauche ich das Dock?
 
@@ -58,7 +59,7 @@ Ja. Gib jeder Konsole eine eigene Capture-Karte und füge sie unter **Einstellun
 
 ## Geht es auch ohne Eingabegerät?
 
-Ja. Wähle **Nur Anzeige (kein Eingabegerät)** unter Einstellungen → Geräte. Du kannst zusehen, zuhören, Screenshots machen, Clips speichern und Text auf dem Bildschirm lesen.
+Ja. Wähle **Nur Anzeige (kein Eingabegerät)** unter Einstellungen → Geräte. Du kannst zusehen, zuhören, Screenshots machen, Clips speichern und Text auf dem Bildschirm lesen. Auf einer Switch 2 mit kaiHEN kannst du mit dem Konsolen-Plugin auch ohne Eingabegerät Tasten drücken.
 
 ## Wo stelle ich die Capture-Karte ein?
 
@@ -70,7 +71,7 @@ Unter **Einstellungen → Geräte**. Änderungen gelten ohne Neustart; die alte 
 
 ## Kann die App die Bridge, die Pico-Firmware oder den Netzwerkhelfer installieren?
 
-Ja, unter **Einstellungen → Installieren**. **Pico flashen** spielt die Bridge-Firmware auf einen Raspberry Pi Pico (halte beim Einstecken BOOTSEL gedrückt). **Auf Board installieren** richtet die Bridge per SSH auf einem Linux-Board ein oder aktualisiert sie (richte vorher die Anmeldung per Schlüssel ein). **Helfer installieren** lässt den Offline-Netzwerkhelfer unter macOS oder Linux als Dienst laufen. Downloads stammen aus dem Release, das zur App passt, und werden vor der Nutzung geprüft.
+Ja, unter **Einstellungen → Installieren**. **Pico flashen** spielt die Bridge-Firmware auf einen Raspberry Pi Pico (halte beim Einstecken BOOTSEL gedrückt). **Auf Board installieren** richtet die Bridge per SSH auf einem Linux-Board ein oder aktualisiert sie (richte vorher die Anmeldung per Schlüssel ein). **Helfer installieren** lässt den Offline-Netzwerkhelfer unter macOS oder Linux als Dienst laufen. Downloads stammen aus dem Release, das zur App passt, und werden vor der Nutzung geprüft. **Auf der Konsole installieren** bringt das Konsolen-Plugin auf eine Switch 2 mit kaiHEN.
 
 ## Woran erkenne ich, dass es funktioniert?
 
@@ -116,7 +117,7 @@ Die Switch 2 braucht einen Tastendruck von mindestens etwa 50 ms. NS2Bench hält
 
 ## Wie bekomme ich C, GL und GR?
 
-GL und GR sind die zwei Rückseitentasten des Nintendo Switch 2 Pro Controllers; Joy-Con 2 haben sie nicht. Um sie (und C) zu nutzen, nimm ein Linux-Board und wähle **Die Konsole sieht → Pro Controller** im Bereich Steuerung aktiv. Die Konsole sieht dann einen Switch 2 Pro Controller. Sonst dient C als GameChat-Kurzbefehl.
+GL und GR sind die zwei Rückseitentasten des Nintendo Switch 2 Pro Controllers; Joy-Con 2 haben sie nicht. Um sie (und C) zu nutzen, nimm ein Linux-Board und wähle **Die Konsole sieht → Pro Controller** im Bereich Steuerung aktiv. Die Konsole sieht dann einen Switch 2 Pro Controller. Sonst dient C als GameChat-Kurzbefehl. Das Konsolen-Plugin hat alle drei ebenfalls. Was GL und GR tun, stellst du auf der Konsole ein.
 
 ## Kann ich mein eigenes Gamepad nutzen?
 
@@ -146,6 +147,14 @@ Ja, mit etwas Hilfe. Ein abgedunkelter Bildschirm wird mit jedem Tastendruck wac
 - **Ein Power-Knopf-Befehl:** für einen Tastendrücker wie SwitchBot, einen Home-Assistant-Webhook oder ein Relais. Nur so kommt die Konsole nach einem Absturz oder aus dem ausgeschalteten Zustand zurück.
 
 Dann versucht **Konsole aufwecken** (im Bildschirm ohne Bild, in der Suche, über die API `POST /api/power`, das MCP-Werkzeug `power` und `ns2bench power wake`) zuerst CEC, dann den Power-Knopf, falls du ihn erlaubst, und dann einen Tastendruck. Die Switch 2 hat kein Wake-on-LAN, und ein Board, das über den USB-Port der Konsole versorgt wird, schaltet sich etwa 7 Sekunden nach dem Standby-Modus ab; es startet wieder, wenn die Konsole aufwacht, und NS2Bench verbindet sich in etwa 30 Sekunden von selbst neu.
+
+## Wie wechsle ich zwischen meinem Board und dem Konsolen-Plugin?
+
+Im Hauptfenster: **Tasten laufen über** im Controller-Bereich, **Board** oder **Konsolen-Plugin**. Das erscheint bei einer Switch 2, deren Netzwerkadresse eingetragen ist. Du kannst es auch unter **Einstellungen → Konsolen → Controller** wählen. NS2Bench merkt sich die Wahl für jede Konsole.
+
+## Das Konsolen-Plugin antwortet nicht.
+
+Meistens wurde die Konsole neu gestartet: Öffne **NS2Bench console plugin** wieder in hbmenu. Soll es mit der Konsole starten, drücke dort **A**; mit einem echten Neustart wurde das noch nicht ausprobiert. Prüfe auch, ob die Konsole wach ist, im selben Netzwerk wie der Computer ist und noch die eingetragene IP-Adresse hat. Ist es verbunden, aber ein Programm reagiert nicht auf die Tasten, erlaubt es vielleicht nur einen Controller: Schalte die anderen aus.
 
 # Offline-Netzwerk für die Konsole
 

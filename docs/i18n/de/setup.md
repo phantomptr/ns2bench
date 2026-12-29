@@ -209,6 +209,8 @@ Optional: Baue mit `NS2BENCH_TOKEN=... make pico`, damit der Pico ein Token verl
 
 ## Konsolen-Plugin (Switch 2 mit kaiHEN)
 
+![Konsolen-Plugin: Tastendrücke gehen über dein Netzwerk zur Konsole, ohne Board](input-plugin.svg)
+
 Ein Controller **in** der Konsole: ein kleines Programm, das hinter Spielen und anderen Apps läuft und Tastendrücke über dein Netzwerk annimmt. Ohne Board und ohne Kabel. Für Bild und Ton brauchst du weiterhin die Capture-Karte.
 
 > Das ist eine erste Testversion. Auf einer echten Switch 2 (System 23.0.1) wurde sie in Homebrew, im HOME-Menü und bis zum Titelbild eines Spiels ausprobiert. Berichte sind willkommen.
@@ -222,7 +224,7 @@ Ein Controller **in** der Konsole: ein kleines Programm, das hinter Spielen und 
 
 1. Öffne auf der Konsole **hbmenu** und drücke **Y**. Es erscheint *NetLoader*.
 2. In der NS2Bench-App: **Konsolen-Plugin** auf der Installationsseite der Einstellungen. Gib die IP-Adresse der Konsole ein und klicke auf **Auf der Konsole installieren**.
-3. Die Konsole zeigt, dass das Plugin läuft, und NS2Bench benutzt es ab jetzt. Drücke **+**, um das Installationsprogramm zu schließen; das Plugin läuft weiter. Soll es mit der Konsole starten, drücke dort **A** (noch einmal **A** schaltet das wieder aus).
+3. Die Konsole zeigt, dass das Plugin läuft, und NS2Bench benutzt es ab jetzt. Drücke **+**, um das Installationsprogramm zu schließen; das Plugin läuft weiter. Soll es mit der Konsole starten, drücke dort **A** (noch einmal **A** schaltet das wieder aus). Wechseln kannst du jederzeit im Hauptfenster: **Tasten laufen über** im Controller-Bereich.
 
 NS2Bench erzeugt einen Schlüssel und gibt ihn der Konsole (`~/.ns2bench/plugin.token`). Ohne ihn kann niemand in deinem Netzwerk Tasten drücken.
 

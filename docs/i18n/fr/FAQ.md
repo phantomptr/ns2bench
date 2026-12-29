@@ -10,7 +10,7 @@ Aux développeurs qui testent un logiciel sur du vrai matériel, aux personnes q
 
 ## Modifie-t-il ma console ?
 
-Non. NS2Bench fait seulement ce que font une télé et une manette filaire : il reçoit le HDMI et appuie sur des boutons via USB. Rien n’est installé sur la console. Il fonctionne avec n’importe quelle Switch 2 telle qu’elle sort de sa boîte, quelle que soit la version du système : aucun jailbreak, aucune modification ni aucun homebrew n’est nécessaire. Une console jailbreakée fonctionne aussi.
+Non. NS2Bench fait seulement ce que font une télé et une manette filaire : il reçoit le HDMI et appuie sur des boutons via USB. Rien n’est installé sur la console. Il fonctionne avec n’importe quelle Switch 2 telle qu’elle sort de sa boîte, quelle que soit la version du système : aucun jailbreak, aucune modification ni aucun homebrew n’est nécessaire. Une console jailbreakée fonctionne aussi. Seule exception, et seulement si vous le voulez : sur une Switch 2 avec kaiHEN, vous pouvez installer le plugin de la console, un petit programme, au lieu d’utiliser un appareil d’entrée.
 
 ## La console va-t-elle en ligne ?
 
@@ -32,7 +32,8 @@ Une carte de capture pour la vidéo et le son (toujours), et un appareil d’ent
 
 - une carte Linux avec un port USB device (Luckfox Pico Pro/Max, Raspberry Pi Zero 2 W, Pi 4/5),
 - ou un Raspberry Pi Pico avec un adaptateur USB-UART 3,3 V,
-- ou un module CH9329 (clavier et souris uniquement).
+- ou un module CH9329 (clavier et souris uniquement),
+- ou, sur une Switch 2 avec kaiHEN, le plugin de la console : aucun appareil d’entrée, mais pas de clavier ni de souris non plus.
 
 Le [guide d’installation](docs/setup/README.md) contient un schéma et les étapes pour chacun.
 
@@ -46,7 +47,7 @@ Voir [Avant de commencer](docs/setup/README.md#before-you-start-your-computer).
 
 ## Quel appareil d’entrée choisir ?
 
-Si vous voulez tous les boutons, y compris C, GL et GR, utilisez une carte Linux : son mode Pro présente à la console une vraie manette Pro Switch 2. Un Pico est l’option manette la moins chère (tous les boutons sauf C, GL et GR). Un CH9329 ne fournit qu’un clavier et une souris. Vous pouvez commencer en visualisation seule et ajouter un appareil d’entrée plus tard.
+Si vous voulez tous les boutons, y compris C, GL et GR, utilisez une carte Linux : son mode Pro présente à la console une vraie manette Pro Switch 2. Un Pico est l’option manette la moins chère (tous les boutons sauf C, GL et GR). Un CH9329 ne fournit qu’un clavier et une souris. Vous pouvez commencer en visualisation seule et ajouter un appareil d’entrée plus tard. Sur une Switch 2 avec kaiHEN, vous pouvez vous passer d’appareil : le plugin de la console a tous les boutons de la manette, mais pas de clavier ni de souris, et il ne peut pas réveiller une console en veille.
 
 ## Ai-je besoin de la station d’accueil ?
 
@@ -58,7 +59,7 @@ Oui. Donnez à chaque console sa propre carte de capture et ajoutez-la dans **R�
 
 ## Puis-je l’utiliser sans appareil d’entrée ?
 
-Oui. Choisissez **Visualisation seule (sans appareil d’entrée)** dans Réglages → Appareils. Vous pouvez regarder, écouter, faire des captures d’écran, enregistrer des clips et lire le texte à l’écran.
+Oui. Choisissez **Visualisation seule (sans appareil d’entrée)** dans Réglages → Appareils. Vous pouvez regarder, écouter, faire des captures d’écran, enregistrer des clips et lire le texte à l’écran. Sur une Switch 2 avec kaiHEN, vous pouvez aussi appuyer sur les boutons sans appareil, avec le plugin de la console.
 
 ## Où régler la carte de capture ?
 
@@ -70,7 +71,7 @@ Dans **Réglages → Appareils**. Les changements s’appliquent sans redémarre
 
 ## L’app peut-elle installer le Bridge, le firmware du Pico ou l’assistant réseau ?
 
-Oui, dans **Réglages → Installer**. **Flasher le Pico** met le firmware Bridge sur un Raspberry Pi Pico (maintenez BOOTSEL en le branchant). **Installer sur la carte** installe ou met à jour le Bridge sur une carte Linux via SSH (configurez d’abord la connexion par clé). **Installer l’assistant** exécute l’assistant réseau hors ligne comme service sous macOS ou Linux. Les téléchargements proviennent de la version correspondant à l’app et sont vérifiés avant utilisation.
+Oui, dans **Réglages → Installer**. **Flasher le Pico** met le firmware Bridge sur un Raspberry Pi Pico (maintenez BOOTSEL en le branchant). **Installer sur la carte** installe ou met à jour le Bridge sur une carte Linux via SSH (configurez d’abord la connexion par clé). **Installer l’assistant** exécute l’assistant réseau hors ligne comme service sous macOS ou Linux. Les téléchargements proviennent de la version correspondant à l’app et sont vérifiés avant utilisation. **Installer sur la console** met le plugin de la console sur une Switch 2 avec kaiHEN.
 
 ## Comment savoir si ça marche ?
 
@@ -116,7 +117,7 @@ La Switch 2 exige qu’un appui dure au moins 50 ms environ. NS2Bench maintient 
 
 ## Comment obtenir C, GL et GR ?
 
-GL et GR sont les deux boutons arrière de la manette Pro Nintendo Switch 2 ; les Joy-Con 2 n’en ont pas. Pour les utiliser (ainsi que C), utilisez une carte Linux et choisissez **La console voit → manette Pro** dans le panneau Pilotage. La console voit alors une manette Pro Switch 2. Sinon, C sert de raccourci GameChat.
+GL et GR sont les deux boutons arrière de la manette Pro Nintendo Switch 2 ; les Joy-Con 2 n’en ont pas. Pour les utiliser (ainsi que C), utilisez une carte Linux et choisissez **La console voit → manette Pro** dans le panneau Pilotage. La console voit alors une manette Pro Switch 2. Sinon, C sert de raccourci GameChat. Le plugin de la console a aussi les trois. Le rôle de GL et GR se règle sur la console.
 
 ## Puis-je utiliser ma propre manette ?
 
@@ -146,6 +147,14 @@ Oui, avec un peu d’aide. Un écran assombri se réveille à la moindre pressio
 - **Une commande de bouton d’alimentation :** pour un presse-bouton comme un SwitchBot, un webhook Home Assistant ou un relais. C’est le seul moyen de revenir après un plantage ou une console éteinte.
 
 Ensuite, **Réveiller la console** (dans l’écran sans image, la recherche, l’API `POST /api/power`, l’outil MCP `power` et `ns2bench power wake`) essaie CEC, puis le bouton d’alimentation si vous l’autorisez, puis une pression. La Switch 2 n’a pas de Wake-on-LAN, et une carte alimentée par le port USB de la console s’éteint environ 7 secondes après la mise en veille ; elle redémarre quand la console se réveille, et NS2Bench se reconnecte tout seul en 30 secondes environ.
+
+## Comment passer de ma carte au plugin de la console ?
+
+Dans la fenêtre principale : **Les boutons passent par** dans le panneau de la manette, **Carte** ou **Plugin de la console**. Ce choix apparaît pour une Switch 2 dont l’adresse réseau est renseignée. Il se trouve aussi dans **Réglages → Consoles → Manette**. NS2Bench retient le choix pour chaque console.
+
+## Le plugin de la console ne répond pas.
+
+Le plus souvent, la console a été redémarrée : ouvrez de nouveau **NS2Bench console plugin** dans hbmenu. Pour qu’il démarre avec la console, appuyez-y sur **A** ; cela n’a pas encore été essayé avec un vrai redémarrage. Vérifiez aussi que la console est réveillée, sur le même réseau que l’ordinateur, et qu’elle a toujours l’adresse IP indiquée. S’il est connecté mais qu’un programme ignore les boutons, ce programme n’accepte peut-être qu’une seule manette : éteignez les autres.
 
 # Réseau hors ligne pour la console
 

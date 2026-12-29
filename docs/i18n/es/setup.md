@@ -209,6 +209,8 @@ Opcional: compila con `NS2BENCH_TOKEN=... make pico` para que la Pico exija un t
 
 ## Plugin de la consola (Switch 2 con kaiHEN)
 
+![Plugin de la consola: las pulsaciones van por tu red a la consola, sin placa](input-plugin.svg)
+
 Un mando **dentro** de la consola: un pequeño programa que funciona detrás de los juegos y otras aplicaciones y recibe las pulsaciones por tu red. Sin placa y sin cable. Para la imagen y el sonido sigues necesitando la capturadora.
 
 > Es una primera versión de prueba. En una Switch 2 real (sistema 23.0.1) se probó en homebrew, en el menú HOME y hasta la pantalla de título de un juego. Los informes son bienvenidos.
@@ -222,7 +224,7 @@ Un mando **dentro** de la consola: un pequeño programa que funciona detrás de 
 
 1. En la consola, abre **hbmenu** y pulsa **Y**. Aparece *NetLoader*.
 2. En la aplicación NS2Bench: **Plugin de la consola**, en la página de instalación de los ajustes. Escribe la dirección IP de la consola y haz clic en **Instalar en la consola**.
-3. La consola indica que el plugin está en marcha y NS2Bench lo usa desde ese momento. Pulsa **+** para cerrar el instalador; el plugin sigue. Si quieres que se inicie con la consola, pulsa ahí **A** (otra vez **A** lo desactiva).
+3. La consola indica que el plugin está en marcha y NS2Bench lo usa desde ese momento. Pulsa **+** para cerrar el instalador; el plugin sigue. Si quieres que se inicie con la consola, pulsa ahí **A** (otra vez **A** lo desactiva). Puedes cambiar cuando quieras en la ventana principal: **Los botones van por** en el panel del mando.
 
 NS2Bench crea una clave y se la da a la consola (`~/.ns2bench/plugin.token`). Sin ella nadie de tu red puede pulsar botones.
 

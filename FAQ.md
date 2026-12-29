@@ -10,7 +10,7 @@ Developers testing software on real hardware, people automating repetitive check
 
 ## Does it modify my console?
 
-No. NS2Bench only does what a TV and a wired controller do: it receives HDMI and presses buttons over USB. Nothing is installed on the console. It works with any Switch 2 as it comes out of the box, on any system version: no jailbreak, mods or homebrew needed. A jailbroken console works too.
+No. NS2Bench only does what a TV and a wired controller do: it receives HDMI and presses buttons over USB. Nothing has to be installed on the console. It works with any Switch 2 as it comes out of the box, on any system version: no jailbreak, mods or homebrew needed. A jailbroken console works too. On a Switch 2 with kaiHEN you can choose to install the console plugin, a small program, instead of using an input device.
 
 ## Does the console go online?
 
@@ -32,7 +32,8 @@ A capture card for video and sound (always), and one input device if you want to
 
 - a Linux board with a USB device port (Luckfox Pico Pro/Max, Raspberry Pi Zero 2 W, Pi 4/5),
 - or a Raspberry Pi Pico plus a 3.3 V USB-to-UART adapter,
-- or a CH9329 module (keyboard and mouse only).
+- or a CH9329 module (keyboard and mouse only),
+- or, on a Switch 2 with kaiHEN, the console plugin: no input device at all, but no keyboard or mouse either.
 
 The [setup guide](docs/setup/README.md) has a diagram and steps for each.
 
@@ -46,7 +47,7 @@ See [Before you start](docs/setup/README.md#before-you-start-your-computer).
 
 ## Which input device should I pick?
 
-If you want every button, including C, GL and GR, use a Linux board: its Pro mode shows the console a real Switch 2 Pro Controller. A Pico is the cheapest controller option (all buttons except C, GL and GR). A CH9329 gives only a keyboard and mouse. You can start with view only and add an input device later.
+If you want every button, including C, GL and GR, use a Linux board: its Pro mode shows the console a real Switch 2 Pro Controller. A Pico is the cheapest controller option (all buttons except C, GL and GR). A CH9329 gives only a keyboard and mouse. You can start with view only and add an input device later. On a Switch 2 with kaiHEN you can do without a device: the [console plugin](docs/setup/README.md#console-plugin-switch-2-with-kaihen) has every controller button, but no keyboard or mouse, and it can't wake a sleeping console.
 
 ## Do I need the dock?
 
@@ -58,7 +59,7 @@ Yes. Give each console its own capture card and add it under **Settings → Cons
 
 ## Can I use it without an input device?
 
-Yes. Choose **View only** in Settings → Devices. You can watch, listen, take screenshots, save clips and read on-screen text.
+Yes. Choose **View only** in Settings → Devices. You can watch, listen, take screenshots, save clips and read on-screen text. On a Switch 2 with kaiHEN you can also press the buttons without one, with the [console plugin](docs/setup/README.md#console-plugin-switch-2-with-kaihen).
 
 ## Where do I set the capture card?
 
@@ -70,7 +71,7 @@ In **Settings → Devices**. Changes apply without restarting; the old connectio
 
 ## Can the app install the Bridge, the Pico firmware or the network helper?
 
-Yes, in **Settings → Install**. **Flash Pico** puts the Bridge firmware on a Raspberry Pi Pico (hold BOOTSEL while you plug it in). **Install on board** sets up or updates the Bridge on a Linux board over SSH (set up key sign-in first). **Install helper** runs the offline network helper as a service on macOS or Linux. Downloads come from the release that matches the app and are checked before use.
+Yes, in **Settings → Install**. **Flash Pico** puts the Bridge firmware on a Raspberry Pi Pico (hold BOOTSEL while you plug it in). **Install on board** sets up or updates the Bridge on a Linux board over SSH (set up key sign-in first). **Install helper** runs the offline network helper as a service on macOS or Linux. Downloads come from the release that matches the app and are checked before use. **Install on the console** puts the console plugin on a Switch 2 with kaiHEN.
 
 ## How do I know it works?
 
@@ -116,7 +117,7 @@ The Switch 2 needs a press to last at least about 50 ms. NS2Bench holds every pr
 
 ## How do I get C, GL and GR?
 
-GL and GR are the two back buttons on the Nintendo Switch 2 Pro Controller; Joy-Con 2 don't have them. To use them (and C), use a Linux board and choose **The console sees → Pro Controller** in the Controller panel. The console then sees a Switch 2 Pro Controller. Otherwise C works as a GameChat shortcut.
+GL and GR are the two back buttons on the Nintendo Switch 2 Pro Controller; Joy-Con 2 don't have them. To use them (and C), use a Linux board and choose **The console sees → Pro Controller** in the Controller panel. The console then sees a Switch 2 Pro Controller. Otherwise C works as a GameChat shortcut. The console plugin has all three as well. What GL and GR do is set on the console.
 
 ## Can I use my own gamepad?
 
@@ -146,6 +147,14 @@ Yes, with a little help. A dimmed screen wakes with any press, which NS2Bench do
 - **A power-button command:** for a button presser such as a SwitchBot, a Home Assistant webhook or a relay. This is the only way back from a crash or power-off.
 
 Then **Wake the console** (in the no-picture screen, the search, the API `POST /api/power`, the `power` MCP tool and `ns2bench power wake`) tries CEC, then the power button if you allow it, then a press. The Switch 2 has no Wake-on-LAN, and a board powered from the console's USB port switches off about 7 seconds after Sleep Mode; it boots again when the console wakes, and NS2Bench reconnects by itself within about 30 seconds.
+
+## How do I change between my board and the console plugin?
+
+In the main window: **Buttons go through** in the Controller panel, **Board** or **Console plugin**. It appears for a Switch 2 whose network address is set. You can also choose it under **Settings → Consoles → Controller**. NS2Bench remembers the choice for each console.
+
+## The console plugin doesn't answer.
+
+Most often the console was restarted: open **NS2Bench console plugin** in hbmenu again. If it should start with the console, press **A** there; this hasn't been tried with a real restart yet. Also check that the console is awake, in the same network as the computer, and still has the IP address you entered. If it connects but one program ignores the buttons, that program may allow only one controller: turn the others off.
 
 # Offline console network
 

@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 560" width="900" height="560" role="img" aria-labelledby="title desc">
+  <title id="title">Input: console plugin (Switch 2 with kaiHEN)</title>
+  <desc id="desc">A plugin inside a Switch 2 with kaiHEN takes button presses from NS2Bench over your home network at TCP port 7631. The console sees a Pro Controller. No board and no USB cable; picture and sound come from the capture card.</desc>
+  <style>
+    text{font-family:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;fill:#111214}
+    .ti{font-size:22px;font-weight:700}
+    .h{font-size:14px;font-weight:600}
+    .s{font-size:12px;fill:#4a5260}
+    .p{font-size:10px;fill:#4a5260}
+    .m{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px}
+    .c{fill:none;stroke-width:4;stroke-linecap:round;stroke-linejoin:round}
+    .usb{stroke:#16a34a}.lan{stroke:#8b5cf6}
+    .lu{fill:#15803d;font-weight:600}.ll{fill:#6d28d9;font-weight:600}
+    .box{fill:#fff;stroke:#c9ced6;stroke-width:1.5}
+  </style>
+  <defs>
+    <marker id="ag" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="3.5" markerHeight="3.5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#16a34a"/></marker>
+    <marker id="ap" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="3.5" markerHeight="3.5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#8b5cf6"/></marker>
+  </defs>
+
+  <rect width="900" height="560" rx="16" fill="#f6f7f9"/>
+  <text class="ti" x="32" y="48">Input: console plugin</text>
+  <text class="s" x="32" y="70">For a Switch 2 with kaiHEN. A small program on the console is the controller; it runs behind games and apps.</text>
+  <text class="s" x="32" y="88">NS2Bench Settings → Install → Console plugin.</text>
+
+  <!-- console in dock -->
+  <g transform="translate(30,130)">
+    <rect x="10" y="0" width="200" height="92" rx="16" fill="#3a4049"/>
+    <rect x="50" y="0" width="120" height="92" fill="#23272d"/>
+    <rect x="58" y="8" width="104" height="44" rx="3" fill="#cfe0f5"/>
+    <circle cx="30" cy="26" r="8" fill="#23272d"/><circle cx="190" cy="40" r="8" fill="#23272d"/>
+    <circle cx="190" cy="16" r="3" fill="#23272d"/><circle cx="30" cy="46" r="3" fill="#23272d"/>
+    <rect x="30" y="56" width="160" height="100" rx="10" fill="#e3e6eb" stroke="#9aa3ae" stroke-width="1.5"/>
+    <text class="p" x="66" y="140" text-anchor="middle">dock</text>
+    <rect x="186" y="80" width="10" height="8" rx="1.5" fill="#2b2f36"/><text class="p" x="180" y="88" text-anchor="end">HDMI</text>
+    <rect x="186" y="104" width="10" height="8" rx="1.5" fill="#2b2f36"/><text class="p" x="180" y="112" text-anchor="end">USB</text>
+    <rect x="186" y="128" width="10" height="8" rx="1.5" fill="#2b2f36"/><text class="p" x="180" y="136" text-anchor="end">LAN</text>
+    <text class="h" x="110" y="180" text-anchor="middle">Console in its dock</text>
+  </g>
+
+  <!-- plugin, inside the console -->
+  <rect x="98" y="142" width="84" height="36" rx="6" fill="#ede9fe" stroke="#8b5cf6" stroke-width="2"/>
+  <text x="140" y="157" text-anchor="middle" style="font-size:11px;fill:#4c1d95;font-weight:600">NS2Bench</text>
+  <text x="140" y="171" text-anchor="middle" style="font-size:11px;fill:#4c1d95;font-weight:600">plugin</text>
+
+  <!-- home network -->
+  <rect x="360" y="180" width="160" height="76" rx="12" fill="#fff" stroke="#8b5cf6" stroke-width="2"/>
+  <text class="h" x="440" y="212" text-anchor="middle">Your home network</text>
+  <text class="s" x="440" y="232" text-anchor="middle">Wi-Fi or cable, no internet</text>
+  <path class="c lan" d="M192 160 C270 160 290 218 348 218" marker-start="url(#ap)" marker-end="url(#ap)"/>
+  <text class="s ll" x="440" y="284" text-anchor="middle">button presses, TCP 7631</text>
+  <text class="s" x="440" y="356" text-anchor="middle">The console sees a Pro Controller. No board, no USB cable. Picture and sound still come from the capture card.</text>
+
+  <!-- computer -->
+  <path class="c lan" d="M532 218 H628" marker-start="url(#ap)" marker-end="url(#ap)"/>
+  <rect x="640" y="150" width="220" height="120" rx="8" fill="#fff" stroke="#2b2f36" stroke-width="3"/>
+  <text class="h" x="750" y="178" text-anchor="middle">NS2Bench</text>
+  <text class="s" x="750" y="198" text-anchor="middle">Buttons go through</text>
+  <text class="m" x="750" y="218" text-anchor="middle">Console plugin</text>
+  <rect x="664" y="234" width="172" height="22" rx="11" fill="#dcfce7" stroke="#16a34a"/>
+  <text x="750" y="249" text-anchor="middle" style="font-size:11px;fill:#14532d;font-weight:600">Console plugin connected</text>
+  <path d="M620 270 H880 L868 286 H632 Z" fill="#d5dae1" stroke="#2b2f36" stroke-width="2" stroke-linejoin="round"/>
+  <text class="h" x="750" y="308" text-anchor="middle">Your computer</text>
+
+  <!-- set up box -->
+  <rect class="box" x="32" y="380" width="414" height="128" rx="10"/>
+  <text class="h" x="48" y="404">Set up</text>
+  <text class="s" x="48" y="428">1. On the console, open hbmenu and press Y (NetLoader).</text>
+  <text class="s" x="48" y="450">2. In NS2Bench: Settings → Install → Console plugin.</text>
+  <text class="s" x="48" y="472">3. Enter the console's IP address, Install on the console.</text>
+  <text class="s" x="48" y="494">Press A on the console if it should start with it.</text>
+
+  <!-- limits box -->
+  <rect class="box" x="462" y="380" width="406" height="128" rx="10"/>
+  <text class="h" x="478" y="404">Good to know</text>
+  <text class="s" x="478" y="428">Every button, C, GL and GR included. No keyboard or mouse.</text>
+  <text class="s" x="478" y="450">It can't wake a sleeping console.</text>
+  <text class="s" x="478" y="472">After a restart, open it in hbmenu again, unless it starts</text>
+  <text class="s" x="478" y="490">with the console.</text>
+
+  <!-- legend -->
+  <g transform="translate(32,534)">
+    <line x1="0" y1="0" x2="26" y2="0" class="c lan"/><text class="s" x="34" y="4">Home network (button presses)</text>
+  </g>
+</svg>
