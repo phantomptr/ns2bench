@@ -5,7 +5,7 @@
 //!   netd   install the offline console network helper as a service (macOS, Linux)
 //! (The command line tool is in cli_install.rs.)
 //!
-//! Firmware and binaries come from this app version's GitHub release and are checked
+//! Firmware and binaries come from this app version's release (sources.rs) and are checked
 //! against the release's SHA256SUMS before use. Board scripts are built into the app,
 //! so the board always gets the scripts that match the app.
 
@@ -17,7 +17,6 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
-const RELEASE: &str = concat!("https://github.com/phantomptr/ns2bench/releases/download/v", env!("CARGO_PKG_VERSION"), "/");
 const MAX_ASSET: usize = 64 * 1024 * 1024;
 
 // ---------------------------------------------------------------- release downloads
@@ -33,17 +32,16 @@ fn sums_entry(sums: &str, name: &str) -> Option<String> {
 /// verified against the release's SHA256SUMS. A verified copy is reused.
 async fn fetch(name: &str) -> Result<PathBuf> {
     ensure!(!name.contains(['/', '\\']) && !name.starts_with('.'), "bad asset name");
-    let client = crate::updates::client()?;
-    let sums = client.get(format!("{RELEASE}SHA256SUMS")).send().await?;
-    if sums.status() == reqwest::StatusCode::NOT_FOUND {
+    let sources = crate::sources::sources();
+    let Some(sums) = sources.small(Some(VERSION), "SHA256SUMS", 1024 * 1024, |_| Ok(())).await? else {
         bail!("NS2Bench {VERSION} has no published release to download from. Use a released version of the app.");
-    }
-    let sums = sums.error_for_status()?.text().await?;
+    };
+    let sums = String::from_utf8(sums).context("The release's file list is damaged")?;
     // The list itself must carry the release key's signature: a checksum next to a file only
     // proves it wasn't damaged, not who put it there. These files end up running as root.
-    let sig = client.get(format!("{RELEASE}SHA256SUMS.sig")).send().await?.error_for_status()
-        .map_err(|_| anyhow::anyhow!("The {VERSION} release's file list isn't signed; nothing was installed"))?.text().await?;
-    ensure!(crate::updates::signature_ok(crate::updates::UPDATE_KEY, &sums, sig.trim()),
+    let sig = sources.small(Some(VERSION), "SHA256SUMS.sig", 1024, |_| Ok(())).await?
+        .with_context(|| format!("The {VERSION} release's file list isn't signed; nothing was installed"))?;
+    ensure!(crate::updates::signature_ok(crate::updates::UPDATE_KEY, &sums, String::from_utf8_lossy(&sig).trim()),
         "The {VERSION} release's file list doesn't match NS2Bench's signature; nothing was installed");
     let expected = sums_entry(&sums, name).with_context(|| format!("The {VERSION} release has no {name}"))?;
     let dir = ns2bench_core::config::state_dir().join("downloads").join(VERSION);
@@ -54,11 +52,8 @@ async fn fetch(name: &str) -> Result<PathBuf> {
             return Ok(path);
         }
     }
-    let r = client.get(format!("{RELEASE}{name}")).send().await?.error_for_status()?;
-    ensure!(r.content_length().is_none_or(|n| n as usize <= MAX_ASSET), "{name} is too large");
-    let bytes = r.bytes().await?;
-    ensure!(bytes.len() <= MAX_ASSET, "{name} is too large");
-    ensure!(crate::updates::hex(&Sha256::digest(&bytes)) == expected, "{name} failed its SHA-256 check; nothing was installed");
+    let checked = |b: &[u8]| { ensure!(crate::updates::hex(&Sha256::digest(b)) == expected, "{name} failed its SHA-256 check; nothing was installed"); Ok(()) };
+    let bytes = sources.small(Some(VERSION), name, MAX_ASSET, checked).await?.with_context(|| format!("The {VERSION} release has no {name}"))?;
     let tmp = dir.join(format!("{name}.{}.partial", std::process::id()));
     tokio::fs::write(&tmp, &bytes).await?;
     tokio::fs::rename(&tmp, &path).await?;
@@ -502,6 +497,16 @@ pub async fn component_action(component: String, action: String, host: Option<St
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// Against the real release, by hand: `cargo test -p ns2bench-app real_release -- --ignored`,
+    /// with github.com and api.github.com pointed nowhere in /etc/hosts to see SourceForge step in.
+    #[ignore = "needs the internet and a published release of this version"]
+    #[tokio::test]
+    async fn real_release_files_arrive() {
+        let t = Instant::now();
+        let path = fetch(&format!("ns2bench-pico-{VERSION}.uf2")).await.unwrap();
+        println!("{} bytes in {:.1} s, asked first now: {:?}", std::fs::metadata(&path).unwrap().len(), t.elapsed().as_secs_f32(), crate::sources::sources().order()[0]);
+        std::fs::remove_file(path).unwrap();
+    }
     #[test]
     fn every_board_script_is_built_in() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../board");

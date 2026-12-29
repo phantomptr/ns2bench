@@ -147,7 +147,7 @@ The **[setup guide](docs/setup/README.md)** has a diagram, a parts list and step
 
 ## Install
 
-Download the app for your computer from the **[latest release](https://github.com/phantomptr/ns2bench/releases/latest)**:
+Download the app for your computer from the **[latest release](https://github.com/phantomptr/ns2bench/releases/latest)**, or from [SourceForge](https://sourceforge.net/projects/phantomptr/files/NS2Bench/) if GitHub doesn't load for you:
 
 | Computer | File |
 |---|---|

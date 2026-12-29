@@ -29,7 +29,7 @@ after(async () => { await browser?.close(); engine?.kill(); if (home) rmSync(hom
 // fake: {password, manual, failed, checkFails, installFails, slow}; prefs: what the person set before
 async function app(fake = {}, prefs = {}) {
   // (the engine keeps the page's settings: each test starts from its own)
-  const clean = { 'ns2bench.update.skipped': '', 'ns2bench.update.notified': '', 'ns2bench.update.notifiedAt': '0', 'ns2bench.update.trayHint': '', 'ns2bench.update.quit': 'true', 'ns2bench.update.download2': 'true', 'ns2bench.lang': 'en' };
+  const clean = { 'ns2bench.update.skipped': '', 'ns2bench.update.notified': '', 'ns2bench.update.notifiedAt': '0', 'ns2bench.update.trayHint': '', 'ns2bench.update.quit': 'true', 'ns2bench.update.download2': 'true', 'ns2bench.lang': 'en', 'ns2bench.update.source': 'auto' };
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, locale: 'en-US' }), p = await ctx.newPage(), errors = [];
   p.setDefaultTimeout(10000); p.on('pageerror', (e) => errors.push(String(e)));
   await p.addInitScript(({ fake, prefs, UI }) => {
@@ -43,13 +43,14 @@ async function app(fake = {}, prefs = {}) {
       if (a === 'status') { const r = { ...st }; if (st.failed) st.failed = { ...st.failed, new: false }; return r; }
       if (a === 'progress') return { received: 5 * 1048576, total: 10 * 1048576 };
       if (a === 'cancel') { stop?.(); return {}; }
-      if (a === 'check') { if (fake.checkFails) throw 'offline'; Object.assign(st, { latest_version: '0.0.9', available: true, notes: '- new things', message: fake.manual ? 'Get it yourself' : 'Update available', manual: !!fake.manual }); return { ...st }; }
+      if (a === 'check') { if (fake.checkFails) throw typeof fake.checkFails === 'string' ? fake.checkFails : 'offline'; Object.assign(st, { latest_version: '0.0.9', available: true, notes: '- new things', message: fake.manual ? 'Get it yourself' : 'Update available', manual: !!fake.manual, source: fake.source || 'GitHub' }); return { ...st }; }
       if (a === 'download') { const done = !fake.slow || await new Promise((r) => { stop = () => r(false); window.finish = () => r(true); }); st.downloaded = done; return { ...st }; }
       if (a === 'install') { if (fake.installFails) { if (fake.installFails !== 'closed') st.failed = { version: '0.0.9', reason: fake.installFails, new: false }; throw fake.installFails; } return { ...st, downloaded: false }; }
       return {};
     } } };
   }, { fake, prefs: { ...clean, ...prefs }, UI });
-  await fetch(`${BASE}/api/prefs`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...clean, ...prefs }) });
+  // (what is saved on the computer wins over what a fresh browser holds; read anew at every load)
+  writeFileSync(join(home, '.ns2bench', 'ui.json'), JSON.stringify({ ...clean, ...prefs }));
   await p.goto(`${BASE}/`, { waitUntil: 'domcontentloaded' }); // (the picture's stream never ends loading)
   await p.waitForFunction(() => window.calls?.includes('check'), null, { timeout: 15000 });
   await p.evaluate(() => document.dispatchEvent(new CustomEvent('ns2bench:settings', { detail: 'updates' })));
@@ -144,7 +145,7 @@ test('an install that fails while the app is open says why and offers another tr
 test('offline: said in the pane without a toast; a copy that cannot update itself gets the page', async () => {
   const a = await app({ checkFails: true });
   await a.title(/Couldn’t check for updates/);
-  assert.deepEqual(await a.buttons(), ['Check now']);
+  assert.deepEqual(await a.buttons(), ['Download page', 'Check now']);
   assert.ok(!/offline/.test(await a.p.textContent('#toasts')));
   await a.done();
   const b = await app({ manual: true });
@@ -159,5 +160,31 @@ test('closed to the tray with an update waiting: told once', async () => {
   await a.title(/is ready/);
   await a.p.evaluate(() => document.dispatchEvent(new CustomEvent('ns2bench:to-tray')));
   await a.p.waitForFunction(() => localStorage.getItem('ns2bench.update.trayHint') === '0.0.9');
+  await a.done();
+});
+
+test('where updates come from: chosen in Settings, kept, and said when it was SourceForge', async () => {
+  const a = await app({ source: 'SourceForge' });
+  await a.title(/is ready/);
+  assert.match(await a.status(), /from SourceForge$/);
+  assert.ok((await a.calls()).indexOf('source_auto') < (await a.calls()).indexOf('check'), 'told before the first check');
+  await a.p.selectOption('#update-source', 'sourceforge');
+  await a.p.waitForFunction(() => window.calls.lastIndexOf('check') > window.calls.indexOf('source_sourceforge') && window.calls.includes('source_sourceforge'));
+  assert.equal(await a.p.evaluate(() => localStorage.getItem('ns2bench.update.source')), 'sourceforge');
+  await a.done();
+  const b = await app({}, { 'ns2bench.update.source': 'github' });
+  await b.title(/is ready/);
+  assert.equal(await b.p.inputValue('#update-source'), 'github');
+  assert.ok((await b.calls()).includes('source_github') && !(await b.calls()).includes('source_auto'));
+  assert.doesNotMatch(await b.status(), /SourceForge/);
+  await b.done();
+});
+
+test('no answer from anywhere: plain words, and the download page that may still open', async () => {
+  const a = await app({ checkFails: 'No answer from GitHub or SourceForge (GitHub did not answer)' });
+  await a.title(/Couldn’t check for updates/);
+  assert.match(await a.status(), /Neither GitHub nor SourceForge answered/);
+  assert.deepEqual(await a.buttons(), ['Download page', 'Check now']);
+  assert.match(await a.p.getAttribute('#update-page', 'href'), /^https:\/\/sourceforge\.net\//);
   await a.done();
 });

@@ -352,7 +352,11 @@ for (const [id, key, fallback] of [['#update-auto-check', 'check', true], ['#upd
   const el = $(id); el.checked = ls.get(`ns2bench.update.${key}`) === null ? fallback : pref(key);
   el.onchange = () => { ls.set(`ns2bench.update.${key}`, String(el.checked)); failedAutoInstall = false; if (id === '#update-auto-quit') { quitInstall(); renderUpdate(); } };
 }
+// Where updates and the files under Settings → Install come from (the app keeps the order: sources.rs).
+const updateFrom = () => invoke?.('update_action', { action: `source_${$('#update-source').value}` }).catch(() => {});
+$('#update-source').onchange = () => { ls.set('ns2bench.update.source', $('#update-source').value); updateFrom()?.then(() => updateAction('check', true)).then(automaticUpdates).catch(() => {}); };
 prefsReady.then(() => {
+  const from = ls.get('ns2bench.update.source'); $('#update-source').value = ['github', 'sourceforge'].includes(from) ? from : 'auto'; updateFrom();
   for (const [id, key, fallback] of [['#update-auto-check', 'check', true], ['#update-auto-download', 'download2', true], ['#update-auto-quit', 'quit', true], ['#update-auto-install', 'install', false]]) $(id).checked = ls.get(`ns2bench.update.${key}`) === null ? fallback : pref(key);
   quitInstall();
 });
@@ -371,15 +375,17 @@ function renderUpdate() {
     : failed ? t('NS2Bench %1 didn’t install').replace('%1', failed.version) : skipped() ? v('You skipped NS2Bench %1') : ready ? v('NS2Bench %1 is ready') : found ? v('NS2Bench %1 is available') : problem ? t('Couldn’t check for updates') : t(update.message);
   const next = !found || busy || update.manual || skipped() ? '' : update.password ? t('Your computer asks for your password, then NS2Bench opens again.') : ready && !failed && quits() ? t('It installs when you quit NS2Bench, or right away with Restart now.') : '';
   $('#update-status').textContent = !invoke ? t('Updates are available in the NS2Bench desktop app.') : !update ? t('Checking desktop updater…')
-    : [`${t('Installed')} ${update.current_version}${found ? ` · ${t('Latest')} ${update.latest_version}` : ''}`, failed ? failed.reason : '', found && update.manual ? t(update.message) : next, !busy && problem ? t(problem) : ''].filter(Boolean).join(' · ');
+    : [`${t('Installed')} ${update.current_version}${found ? ` · ${t('Latest')} ${update.latest_version}` : ''}`, failed ? failed.reason : '', found && update.manual ? t(update.message) : next, !busy && problem ? (/^No answer from GitHub/.test(problem) ? t('Neither GitHub nor SourceForge answered. Check the internet connection.') : t(problem)) : '', found && update.source === 'SourceForge' ? t('from SourceForge') : ''].filter(Boolean).join(' · ');
   renderNotes($('#update-notes'), update?.notes || '');
   show('#update-install', ready && !skipped() && step !== 'download', failed ? 'Try again' : quits() ? 'Restart now' : 'Install and restart');
   show('#update-download', found && !ready && !update.manual && !skipped() && step !== 'download', failed ? 'Try again' : 'Download update');
   show('#update-cancel', step === 'download');
-  show('#update-page', !!failed || (found && update.manual));
+  show('#update-page', !!failed || (found && update.manual) || (!busy && !!problem));
+  // (GitHub doesn't answer here: its page wouldn't either)
+  $('#update-page').href = /^No answer from GitHub/.test(problem) || update?.source === 'SourceForge' || $('#update-source').value === 'sourceforge' ? 'https://sourceforge.net/projects/phantomptr/files/NS2Bench/' : 'https://github.com/phantomptr/ns2bench/releases/latest';
   show('#update-check', step !== 'download');
   show('#update-skip', found && !busy, skipped() ? 'Offer it again' : 'Skip this version');
-  for (const id of ['#update-auto-check', '#update-auto-download', '#update-auto-quit', '#update-auto-install']) $(id).disabled = !invoke;
+  for (const id of ['#update-auto-check', '#update-auto-download', '#update-auto-quit', '#update-auto-install', '#update-source']) $(id).disabled = !invoke;
   // (a .deb asks for the password, so it only installs from the button)
   if (update?.password) $('#update-auto-quit').disabled = $('#update-auto-install').disabled = true;
   const title = !offered() ? t('Updates') : ready ? v('NS2Bench %1 is ready') : t('Update available');
@@ -479,7 +485,7 @@ async function lastInstall() {
   toast(text, 'error', { label: t('Updates'), run: () => $('#btn-update').click() });
 }
 if (invoke) {
-  lastInstall().then(automaticUpdates).catch((e) => message(String(e)));
+  prefsReady.then(lastInstall).then(automaticUpdates).catch((e) => message(String(e)));
   setTimeout(() => lastInstall().catch(() => {}), 100000);
   const look = () => { if (document.visibilityState === 'visible') automaticUpdates().catch((e) => message(e.message)); };
   document.addEventListener('visibilitychange', look); addEventListener('focus', look);

@@ -1,19 +1,17 @@
 //! Release manifest, verified downloads and platform installers.
-//! Only the fixed project release endpoint is accepted; never accepts a renderer URL/path.
+//! Only the project's own release is accepted (sources.rs says from where); never a URL or path
+//! from the page.
+use crate::sources::{sources, Choice, Progress};
 use anyhow::{bail, ensure, Context, Result};
-use futures::StreamExt;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
-    time::Duration,
+    sync::atomic::{AtomicBool, AtomicU64},
 };
 use tauri::{AppHandle, Manager, State};
-use tokio::io::AsyncWriteExt;
-const MANIFEST: &str =
-    "https://github.com/phantomptr/ns2bench/releases/latest/download/latest.json";
 const MAX_DOWNLOAD: u64 = 1024 * 1024 * 1024;
 /// Designated requirement every released macOS build meets: the app identifier signed by
 /// the NS2Bench certificate (SHA-1 of the certificate in ~/.ns2bench/signing, CI secret).
@@ -59,6 +57,8 @@ pub struct Update {
     /// The last install of a version that is still newer than this one didn't work out. That
     /// version is only installed again when the person asks for it.
     failed: Option<Failed>,
+    /// "GitHub" or "SourceForge": where the last answer came from.
+    source: String,
     #[serde(skip)]
     url: Option<String>,
     #[serde(skip)]
@@ -234,61 +234,27 @@ fn select_with(m: Manifest, key: &str, current: &str, public_key: &str) -> Resul
     .into();
     Ok(u)
 }
-pub(crate) fn client() -> Result<reqwest::Client> {
-    Ok(reqwest::Client::builder()
-        .user_agent(concat!("NS2Bench/", env!("CARGO_PKG_VERSION")))
-        .connect_timeout(Duration::from_secs(10))
-        // Idle timeout, not a total one: a large installer on a slow link must still finish.
-        .read_timeout(Duration::from_secs(60))
-        .redirect(reqwest::redirect::Policy::custom(|a| {
-            let u = a.url();
-            if a.previous().len() < 5
-                && u.scheme() == "https"
-                && matches!(
-                    u.host_str(),
-                    Some(
-                        "github.com"
-                            | "release-assets.githubusercontent.com"
-                            | "objects.githubusercontent.com"
-                    )
-                )
-            {
-                a.follow()
-            } else {
-                a.stop()
-            }
-        }))
-        .build()?)
-}
 async fn check() -> Result<Update> {
-    let response = client()?.get(MANIFEST).send().await?;
-    if response.status() == 404 {
+    let signed = |body: &[u8], sig: &str| std::str::from_utf8(body).is_ok_and(|t| signature_ok(UPDATE_KEY, t, sig));
+    let Some((body, place)) = sources().manifest(signed).await? else {
         return Ok(Update {
             current_version: env!("CARGO_PKG_VERSION").into(),
             message: "No published update manifest yet".into(),
             ..Default::default()
         });
-    }
-    let mut body = Vec::new();
-    let mut chunks = response.error_for_status()?.bytes_stream();
-    while let Some(chunk) = chunks.next().await {
-        body.extend_from_slice(&chunk?);
-        ensure!(body.len() <= 1024 * 1024, "manifest too large");
-    }
+    };
     let mut u = select(
         serde_json::from_slice(&body)?,
         &installer_key(installs_package()),
         env!("CARGO_PKG_VERSION"),
     )?;
     u.password = installs_package();
+    u.source = place.name().into();
     Ok(u)
 }
 /// Bytes of the installer received so far, and its size (0 when the server doesn't say), for
 /// the progress bar in Settings → Updates.
-static RECEIVED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-static TOTAL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-/// Cancel was clicked while downloading.
-static CANCEL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static PROGRESS: Progress = Progress { received: AtomicU64::new(0), total: AtomicU64::new(0), cancel: AtomicBool::new(false) };
 
 async fn download(u: &mut Update) -> Result<()> {
     ensure!(u.available, "Check for an update first");
@@ -324,47 +290,15 @@ async fn download(u: &mut Update) -> Result<()> {
         }
     }
     use std::sync::atomic::Ordering::Relaxed;
-    CANCEL.store(false, Relaxed);
+    PROGRESS.cancel.store(false, Relaxed);
     let tmp = path.with_extension("partial");
-    let response = client()?.get(url).send().await?.error_for_status()?;
-    ensure!(
-        response.content_length().is_none_or(|n| n <= MAX_DOWNLOAD),
-        "installer too large"
-    );
-    TOTAL.store(response.content_length().unwrap_or(0), Relaxed);
-    RECEIVED.store(0, Relaxed);
-    let mut file = tokio::fs::File::create(&tmp).await?;
-    let mut chunks = response.bytes_stream();
-    let mut hash = Sha256::new();
-    let mut size = 0;
-    let result: Result<bool> = async {
-        loop {
-            // (a stalled connection doesn't hold up Cancel)
-            let next = tokio::time::timeout(Duration::from_millis(250), chunks.next()).await;
-            if CANCEL.load(Relaxed) { return Ok(false); }
-            let Ok(next) = next else { continue };
-            let Some(chunk) = next else { break };
-            let chunk = chunk?;
-            size += chunk.len() as u64;
-            RECEIVED.store(size, Relaxed);
-            ensure!(size <= MAX_DOWNLOAD, "installer too large");
-            hash.update(&chunk);
-            file.write_all(&chunk).await?;
-        }
-        file.sync_all().await?;
-        ensure!(
-            hex(&hash.finalize()) == u.hash.as_deref().unwrap_or(""),
-            "SHA-256 mismatch; installer discarded"
-        );
-        Ok(true)
-    }
-    .await;
-    drop(file);
-    if !matches!(result, Ok(true)) {
-        let _ = tokio::fs::remove_file(&tmp).await;
+    let name = url.rsplit('/').next().unwrap_or_default();
+    let (version, want) = (u.latest_version.clone().unwrap_or_default(), u.hash.clone().unwrap_or_default());
+    let Some(place) = sources().save(&version, name, &tmp, &want, MAX_DOWNLOAD, &PROGRESS).await? else {
         u.message = "Update available".into();
-        return result.map(|_| ());
-    }
+        return Ok(());
+    };
+    u.source = place.name().into();
     tokio::fs::rename(tmp, &path).await?;
     u.path = Some(path);
     u.downloaded = true;
@@ -617,13 +551,18 @@ pub async fn update_action(
         INSTALL_ON_QUIT.store(action == "quit_install_on", std::sync::atomic::Ordering::Relaxed);
         return Ok(json!({"install_on_quit": action == "quit_install_on"}));
     }
+    // "Update from" (Settings → Updates), told by the page. Anything else is Automatic.
+    if let Some(from) = action.strip_prefix("source_") {
+        sources().choose(match from { "github" => Choice::GitHub, "sourceforge" => Choice::SourceForge, _ => Choice::Automatic });
+        return Ok(json!({}));
+    }
     // Asked while a download runs (which holds the lock): answered without waiting for it.
     if action == "progress" {
         use std::sync::atomic::Ordering::Relaxed;
-        return Ok(json!({"received": RECEIVED.load(Relaxed), "total": TOTAL.load(Relaxed)}));
+        return Ok(json!({"received": PROGRESS.received.load(Relaxed), "total": PROGRESS.total.load(Relaxed)}));
     }
     if action == "cancel" {
-        CANCEL.store(true, std::sync::atomic::Ordering::Relaxed);
+        PROGRESS.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
         return Ok(json!({}));
     }
     let mut u = state

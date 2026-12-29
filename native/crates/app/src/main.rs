@@ -11,6 +11,7 @@ mod titlebar;
 mod tray;
 mod cli_install;
 mod components;
+mod sources;
 mod updates;
 use tauri::Manager;
 use ns2bench_core::client::Client;

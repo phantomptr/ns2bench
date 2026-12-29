@@ -196,7 +196,7 @@ In [docs/REFERENCE.md](docs/REFERENCE.md#agents-mcp-and-http-api).
 
 ## Come funzionano gli aggiornamenti?
 
-NS2Bench controlla le release su GitHub all’avvio, ogni 6 ore e quando apri Impostazioni → Aggiornamenti. Scarica la nuova versione in background e la installa quando chiudi NS2Bench (o subito con **Riavvia ora**). Ogni download viene verificato con lo SHA-256 della release, e su macOS con la firma di NS2Bench, prima dell’installazione. Ogni parte si può disattivare in Impostazioni → Aggiornamenti. Un .deb per Linux si aggiorna scaricando il nuovo .deb.
+NS2Bench controlla le release su GitHub all’avvio, ogni 6 ore e quando apri Impostazioni → Aggiornamenti. Scarica la nuova versione in background e la installa quando chiudi NS2Bench (o subito con **Riavvia ora**). Ogni download viene verificato con lo SHA-256 della release, e su macOS con la firma di NS2Bench, prima dell’installazione. Ogni parte si può disattivare in Impostazioni → Aggiornamenti. Se GitHub non risponde, NS2Bench prende l’aggiornamento da SourceForge (dalla 0.0.50); puoi cambiarlo in **Aggiorna da**. Il .deb per Linux chiede la password, quindi si installa solo quando fai clic su **Installa e riavvia** (dalla 0.0.49).
 
 ## macOS dice che l’app è danneggiata o non può essere verificata.
 
