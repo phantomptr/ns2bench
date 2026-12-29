@@ -6,6 +6,8 @@ What's new in NS2Bench, written for humans.
 
 ## Unreleased
 
+## 0.0.50
+
 **Updates**
 
 - **Updates arrive even where GitHub doesn't load.** NS2Bench asks GitHub first, as before. If GitHub doesn't answer, it gets the update from SourceForge by itself. The same goes for the files under **Settings → Install** (Bridge, Pico firmware, console plugin, network helper).
