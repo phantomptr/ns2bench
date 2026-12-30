@@ -26,10 +26,6 @@ serde_json = "1"
 tokio = { version = "1", features = ["full"] }
 zip = { version = "9", default-features = false, features = ["deflate"] }
 
-[patch.crates-io]
-# RUSTSEC-2026-0724 for the Tauri plugins, which are still on zbus 5 (third_party/zbus/README.md).
-zbus = { path = "../third_party/zbus" }
-
 [profile.release]
 lto = "thin"
 codegen-units = 4

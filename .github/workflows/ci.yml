@@ -93,10 +93,6 @@ jobs:
           else
             cargo test --locked --workspace
           fi
-      - name: Our fix in third_party/zbus
-        if: runner.os == 'Linux'
-        working-directory: native
-        run: cargo test --locked -p zbus@5.19.0 --lib unknown_field
       # A Mac is waited for once: its UI tests run here, not in a job of their own.
       - name: Mac - ffmpeg and Playwright for the UI tests
         if: runner.os == 'macOS'

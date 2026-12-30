@@ -14,6 +14,10 @@ What's new in NS2Bench, written for humans.
 - **You can choose where updates come from:** **Settings → Updates → Update from**. Every file is checked against NS2Bench's signature, wherever it comes from.
 - If a download breaks off or gets very slow, NS2Bench tries the next place.
 
+**Linux**
+
+- Security: a message from another program can no longer use up NS2Bench's memory or cut it off from the desktop's notifications (RUSTSEC-2026-0740, RUSTSEC-2026-0741).
+
 ## 0.0.49
 
 **Updates**

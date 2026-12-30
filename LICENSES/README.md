@@ -7,7 +7,6 @@ NS2Bench is licensed under the GPL-3.0-or-later ([`LICENSE`](../LICENSE)) with t
 | [`GP2040-CE-MIT.txt`](GP2040-CE-MIT.txt) | Switch 2 Pro Controller descriptors, command replies and flash tables in `native/crates/board/src/pro2.rs` and its golden fixtures, derived from [GP2040-CE](https://github.com/OpenStickCommunity/GP2040-CE) |
 | [`libkaihen-ISC.txt`](libkaihen-ISC.txt) | `console/third_party/libkaihen`, part of the console plugin, from [kaiHEN](https://github.com/ouncebrew/kaihen) |
 | [`libounce-ISC.txt`](libounce-ISC.txt), [`libnx-ISC.txt`](libnx-ISC.txt), [`mimalloc-MIT.txt`](mimalloc-MIT.txt) | libounce, which the console plugin and its installer are linked with, from [ounce-devkit](https://github.com/ouncebrew/ounce-devkit) |
-| [`third_party/zbus/LICENSE`](../third_party/zbus/LICENSE) | `third_party/zbus`, MIT: [zbus](https://github.com/z-galaxy/zbus) 5.19.0 with one fix, part of the Linux app |
 
 Rust packages compiled into the binaries (Tauri, Tokio, axum, embassy and others) keep their
 own licenses, all compatible with the GPL-3.0: permissive ones (MIT, Apache-2.0, BSD, ISC, Zlib,
