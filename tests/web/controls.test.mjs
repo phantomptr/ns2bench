@@ -151,7 +151,8 @@ test('a short press counts even while the page is too busy to draw', async () =>
 test('a gamepad button can be picked without pressing it on the console; what stays down does not come back by itself', async () => {
   const { p, ctx, errors } = await open();
   await p.evaluate(() => { const buttons = Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })); window.pad = (i, on) => { buttons[i].pressed = on; }; navigator.getGamepads = () => [{ buttons, axes: [0, 0, 0, 0] }]; });
-  const pad = (i, on) => p.evaluate(([n, x]) => window.pad(n, x), [i, on]);
+  // (the page reads a gamepad once per frame: two frames later it has seen the change, on a busy computer too)
+  const pad = (i, on) => p.evaluate(([n, x]) => { window.pad(n, x); return new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))); }, [i, on]);
   await settings(p, 'controls');
   downs = [];
   await p.click('[data-bind="pad X"]');
