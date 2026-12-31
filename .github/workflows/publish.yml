@@ -13,10 +13,6 @@ on:
         description: "Tag to publish, vX.Y.Z"
         required: true
         type: string
-      prerelease:
-        description: "Publish as a pre-release"
-        type: boolean
-        default: false
       dry_run:
         description: "Build everything from main without creating a release (tests the pipeline)"
         type: boolean
@@ -253,15 +249,14 @@ jobs:
           # signed: the app installs board, Pico and helper files only from a list signed with the release key
           node scripts/release-manifest.mjs sign release/SHA256SUMS
           ls -la release
-      - name: Is this the newest stable release?
-        # Publishing an older tag again must not move "latest" (and the updater) backwards.
+      - name: Is this the newest release?
+        # Every release goes straight to Latest, there are no pre-releases. Publishing an older tag again must not move "latest" (and the updater) backwards.
         env:
           GH_TOKEN: ${{ github.token }}
-          PRE: ${{ github.event.inputs.prerelease }}
         run: |
           set -euo pipefail
           newest="$( { gh release list --repo "$GITHUB_REPOSITORY" --exclude-pre-releases --exclude-drafts --limit 100 --json tagName -q '.[].tagName'; echo "$TAG"; } | sort -V | tail -n1)"
-          if [ "$PRE" != "true" ] && [ "$newest" = "$TAG" ]; then echo "LATEST=true" >> "$GITHUB_ENV"; else echo "LATEST=false" >> "$GITHUB_ENV"; fi
+          if [ "$newest" = "$TAG" ]; then echo "LATEST=true" >> "$GITHUB_ENV"; else echo "LATEST=false" >> "$GITHUB_ENV"; fi
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
         with:
           subject-path: "release/*"
@@ -270,12 +265,12 @@ jobs:
           tag_name: ${{ env.TAG }}
           name: NS2Bench ${{ env.TAG }}
           body_path: RELEASE_NOTES.md
-          prerelease: ${{ github.event.inputs.prerelease == 'true' }}
+          prerelease: false
           make_latest: ${{ env.LATEST }}
           files: release/*
           fail_on_unmatched_files: true
       - name: Refresh the website's download links
-        # A pre-release must not move the site's download links.
+        # An older tag published again must not move the site's download links.
         if: ${{ env.LATEST == 'true' }}
         env:
           GH_TOKEN: ${{ github.token }}

@@ -16,10 +16,6 @@ on:
         description: "Version to release, X.Y.Z (CHANGELOG.md needs text under '## Unreleased' or '## X.Y.Z')"
         required: true
         type: string
-      prerelease:
-        description: "Publish as a pre-release"
-        type: boolean
-        default: false
       force:
         description: "Tag even if ci has not passed on main's head (emergencies only)"
         type: boolean
@@ -113,10 +109,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ inputs.version }}
-          PRERELEASE: ${{ inputs.prerelease }}
         run: |
           for i in 1 2 3; do
-            if gh workflow run publish.yml --ref "v$VERSION" -f tag="v$VERSION" -f prerelease="$PRERELEASE"; then exit 0; fi
+            if gh workflow run publish.yml --ref "v$VERSION" -f tag="v$VERSION"; then exit 0; fi
             sleep $((i * 10))
           done
           echo "::error::v$VERSION is tagged but publish.yml could not be started: run it by hand for the tag"; exit 1
