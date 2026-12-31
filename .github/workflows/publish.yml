@@ -61,6 +61,8 @@ jobs:
   # anyway. No build cache: one saved by a tag can't be read by any other run, so it never helped.
   app:
     needs: check
+    # The signing keys: only main and v* tags may use this environment.
+    environment: release
     name: app + CLI (${{ matrix.platform }}-${{ matrix.arch }})
     timeout-minutes: 75
     strategy:
@@ -195,6 +197,7 @@ jobs:
 
   release:
     needs: [check, app, board]
+    environment: release
     if: ${{ github.event.inputs.dry_run != 'true' }}
     runs-on: ubuntu-26.04
     permissions:
