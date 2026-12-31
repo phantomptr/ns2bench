@@ -6,6 +6,10 @@ What's new in NS2Bench, written for humans.
 
 ## Unreleased
 
+**Thank you**
+
+- **Everyone who supported the project, as a heart of stars:** in **Settings → About**, and on the website.
+
 ## 0.0.50
 
 **Updates**

@@ -730,36 +730,17 @@ code {
 
 /* ── Thanks & Support ───────────────────────────────────────────────────── */
 
-.thanks-hero {
-  position: relative;
-  text-align: center;
-  padding: 48px 24px 40px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-big);
-  background:
-    radial-gradient(60% 80% at 50% 0%, rgb(255 61 110 / 0.18), transparent 70%),
-    radial-gradient(40% 60% at 90% 100%, rgb(255 154 60 / 0.14), transparent 70%),
-    var(--card);
-  box-shadow: var(--shadow);
-}
-.thanks-hero h2 {
-  margin-top: 12px;
-}
-.thanks-hero .section-lead {
+/* The sky itself: thanksSky.css (from web/). */
+.thanks-sky .section-lead {
   margin-inline: auto;
   max-width: 640px;
 }
-.thanks-heart {
-  display: inline-flex;
-  width: 56px;
-  height: 56px;
-  align-items: center;
-  justify-content: center;
-  border-radius: 50%;
-  color: #fff;
-  font-size: 26px;
-  background: linear-gradient(135deg, #ff3d6e, #ff9a3c);
-  box-shadow: 0 10px 30px -8px rgb(255 61 110 / 0.7);
+.thanks-sky :is(h2, p) {
+  color: inherit;
+}
+.thanks-sky > p {
+  max-width: 640px;
+  margin-inline: auto;
 }
 .thanks-sub {
   margin: 40px 0 14px;

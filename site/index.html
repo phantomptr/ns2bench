@@ -15,6 +15,7 @@
 <link rel="canonical" id="canonical" href="https://ns2bench.phantomptr.com/">
 <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="thanksSky.css">
 <!-- The language and theme, decided before anything is drawn (the same list as app.js): a
      translated page waits for its words instead of flashing English. -->
 <script>
@@ -364,10 +365,14 @@
 
   <section class="section alt" id="thanks" aria-labelledby="thanks-title">
     <div class="wrap">
-      <div class="thanks-hero">
-        <span class="thanks-heart" aria-hidden="true">♥</span>
+      <div class="thanks-sky">
         <h2 id="thanks-title" data-i18n="thanks.title">Thank you</h2>
         <p class="section-lead" data-i18n="thanks.lead">NS2Bench is free and open source, made by PhantomPtr. A coffee for me, or tokens for the AI that writes the code, keeps it going.</p>
+        <div class="star-heart" id="star-heart"></div>
+        <p data-i18n="thanks.family">A gift supports every PhantomPtr project, not just one app. That's why each of them thanks the same people.</p>
+        <ul class="thanks-names" id="thanks-names"><!-- SUPPORTERS: scripts/site-build.mjs puts the names of web/supporters.json here --></ul>
+        <p id="thanks-anon"></p>
+        <p class="small" data-i18n="thanks.names_note">Names are shown as you gave them on Ko-fi, and the list grows with each release. Want yours changed or taken off? Just say so on Discord.</p>
       </div>
       <h3 class="thanks-sub" data-i18n="thanks.support">Support NS2Bench</h3>
       <div class="thanks-ways">

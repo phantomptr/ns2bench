@@ -243,9 +243,35 @@
     if (d?.id && !d.open) history.replaceState(null, "", `#${d.id}`);
   });
 
+  /** The supporters: their names are in the page; this draws the heart of stars over them. */
+  async function thankSupporters() {
+    const list = document.getElementById("thanks-names");
+    if (!list) return;
+    const people = [...list.children];
+    const anonymous = Number(list.dataset.anonymous) || 0;
+    if (anonymous) document.getElementById("thanks-anon").textContent = t("thanks.anonymous", "…and {n} more who chose to stay anonymous. Thank you too.", { n: anonymous });
+    try {
+      const { drawStarHeart } = await import(new URL("starHeart.js", base).href);
+      const heart = drawStarHeart(document.getElementById("star-heart"), {
+        names: people.map((li) => li.textContent),
+        anonymous,
+        rest: t("thanks.count_named", "{n} supporters", { n: people.length }),
+        still: matchMedia("(prefers-reduced-motion: reduce)").matches,
+      });
+      list.addEventListener("pointerover", (e) => {
+        const li = e.target.closest("li");
+        if (li) heart.light(people.indexOf(li));
+      });
+      list.addEventListener("pointerleave", () => heart.light(null));
+    } catch {
+      /* the names stand alone */
+    }
+  }
+
   loadWords().then(() => {
     showArticle();
     translatePage();
+    thankSupporters();
     setupDownloads();
     setupThanks();
     root.classList.remove("i18n-wait");

@@ -1,6 +1,7 @@
 import { apiFetch as fetch, authURL } from './client.js';
 import { retryPrefs } from './prefs.js';
 import './settings.js';
+import './supporters.js';
 import { language, t } from './i18n.js';
 import { fromLog } from './notify.js';
 // NS2Bench browser client: video, Joy-Con, keyboard/mouse/gamepad driving, live activity.

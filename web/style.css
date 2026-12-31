@@ -702,3 +702,6 @@ dialog.library { width: min(800px, calc(var(--vw) - 24px)); max-height: calc(var
 .hint.bad { color: var(--bad); }
 @media (max-width: 620px) { .bind-row, .bind-head { grid-template-columns: 1fr 1fr 1fr; } .bind-row select { grid-column: 2 / -1; } .bind-head span:last-child { display: none; } }
 #macro-list { margin-top: 10px; } #settings .macro .lib-actions button { margin-top: 0; }
+
+/* Settings → About: the heading on the night sky (thanksSky.css) */
+#about-thanks h3 { margin: 0 0 8px; color: inherit; font-size: 24px; font-weight: 700; letter-spacing: 0; text-transform: none; }

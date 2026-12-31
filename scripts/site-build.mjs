@@ -9,6 +9,7 @@ import { dirname, join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Marked } from 'marked';
 import { LANGS, check } from './site-i18n.mjs';
+import { check as supporters } from './supporters.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const out = join(root, '_site');
@@ -271,7 +272,12 @@ export function build({ checkWords = true } = {}) {
     ?? readFileSync(join(root, 'VERSION'), 'utf8').trim();
   rmSync(out, { recursive: true, force: true });
   cpSync(join(root, 'site'), out, { recursive: true });
+  // The heart of stars and its names are the app's (web/).
+  const people = supporters();
+  for (const f of ['starHeart.js', 'thanksSky.css']) cpSync(join(root, 'web', f), join(out, f));
   const index = readFileSync(join(out, 'index.html'), 'utf8')
+    .replace(/<!-- SUPPORTERS[^>]*-->/, () => people.names.map((n) => `<li dir="auto">${esc(n)}</li>`).join(''))
+    .replace('id="thanks-names"', `id="thanks-names" data-anonymous="${people.anonymous}"`)
     .replaceAll('__VERSION__', version)
     .replace(/<!-- NEWS[^>]*-->/, () => news(readFileSync(join(root, 'CHANGELOG.md'), 'utf8'), version))
     .replace('</head>', `<meta name="ns2bench-version" content="${version}">\n</head>`);

@@ -9,6 +9,7 @@
 <script>/* theme before first paint: no flash */try{const t=localStorage.getItem('ns2bench.theme');if(t&&t!=='system')document.documentElement.dataset.theme=t;}catch{}</script>
 <link rel="stylesheet" href="/static/style.css">
 <link rel="stylesheet" href="/static/joycon.css">
+<link rel="stylesheet" href="/static/thanksSky.css">
 </head>
 <body>
 <header class="bar">
@@ -674,7 +675,17 @@ Linux    ./NS2Bench-*.AppImage report</pre>
       <figure><img src="/static/donate/sol.svg" alt="SOL" loading="lazy"><figcaption>SOL<br><span class="copyblock"><code>G1q5XCCn3mePYpcx7uY17CwDsUaAZTcty56huUDvVqjG</code><button type="button" class="copy" title="Copy" aria-label="Copy"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg></button></span></figcaption></figure>
       <figure><img src="/static/donate/xrp.svg" alt="XRP" loading="lazy"><figcaption>XRP (no tag)<br><span class="copyblock"><code>rEVq3si3sm9NuWNuZiUZFKsUtwC3w9SrjR</code><button type="button" class="copy" title="Copy" aria-label="Copy"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg></button></span></figcaption></figure>
     </div>
-    <p>Thank you to everyone who supports the project, reports bugs, tests hardware and translates.</p>
+    <div class="thanks-sky" id="about-thanks">
+      <h3>Thank you</h3>
+      <p>Thank you to everyone who supports the project, reports bugs, tests hardware and translates.</p>
+      <div id="about-people" hidden>
+        <div class="star-heart" id="about-heart" data-no-i18n></div>
+        <p>A gift supports every PhantomPtr project, not just one app. That's why each of them thanks the same people.</p>
+        <ul class="thanks-names" id="about-names" data-no-i18n></ul>
+        <p id="about-anon" data-no-i18n></p>
+        <p class="small">Names are shown as you gave them on Ko-fi, and the list grows with each release. Want yours changed or taken off? Just say so on Discord.</p>
+      </div>
+    </div>
     <p class="hint">Not affiliated with or endorsed by Nintendo. Nintendo Switch is a trademark of Nintendo.</p>
   </section>
   <section data-pane="updates" hidden>
