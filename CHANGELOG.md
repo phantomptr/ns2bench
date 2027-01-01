@@ -6,9 +6,15 @@ What's new in NS2Bench, written for humans.
 
 ## Unreleased
 
+## 0.0.51
+
 **Thank you**
 
 - **Everyone who supported the project, as a heart of stars:** in **Settings → About**, and on the website.
+
+**Linux**
+
+- Security: the library NS2Bench uses to talk to the desktop is updated. In the old one, another program could make an app stop answering (RUSTSEC-2026-0752).
 
 ## 0.0.50
 
